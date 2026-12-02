@@ -43,6 +43,7 @@ export async function POST(request) {
     const email = sanitizeString(formData.get('email'), 160).toLowerCase();
     const password = typeof formData.get('password') === 'string' ? formData.get('password') : '';
     const phone = sanitizeString(formData.get('phone'), 40);
+    const addressInput = sanitizeString(formData.get('address'), 200);
     const country = sanitizeString(formData.get('country'), 80);
     const region = sanitizeString(formData.get('region'), 80);
     const position = sanitizeString(formData.get('position'), 100);
@@ -197,7 +198,7 @@ export async function POST(request) {
             role,
             position,
             phone,
-            address: `${country} ${region}`.trim(),
+            address: addressInput || `${country} ${region}`.trim(),
             profileImage: profileImagePath || undefined,
             employeeId,
             employeeCategory,

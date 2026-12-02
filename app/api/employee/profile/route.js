@@ -126,7 +126,15 @@ export async function PUT(request) {
     } else {
       const formData = await request.formData();
       for (const [key, value] of formData.entries()) {
-        input[key] = value;
+        if (typeof value === 'string' && ['skills', 'qualifications', 'certifications', 'emergencyContact'].includes(key)) {
+          try {
+            input[key] = JSON.parse(value);
+          } catch {
+            input[key] = value;
+          }
+        } else {
+          input[key] = value;
+        }
       }
     }
 
@@ -187,11 +195,25 @@ export async function PUT(request) {
     if (typeof input.experience === 'string') {
       updateData.experience = sanitizeString(input.experience, 80);
     }
+    if (typeof input.academicRank === 'string') {
+      updateData.academicRank = sanitizeString(input.academicRank, 80);
+    }
     if (typeof input.specialization === 'string') {
       updateData.specialization = sanitizeString(input.specialization, 120);
     }
     if (Array.isArray(input.skills)) {
       updateData.skills = input.skills.map((s) => sanitizeString(String(s), 60)).filter(Boolean).slice(0, 30);
+    }
+    if (Array.isArray(input.certifications)) {
+      updateData.certifications = input.certifications
+        .filter((c) => c?.name)
+        .slice(0, 20)
+        .map((c) => ({
+          name: sanitizeString(c.name, 120),
+          issuer: sanitizeString(c.issuer || '', 120),
+          issuedDate: c.issuedDate && !Number.isNaN(new Date(c.issuedDate).getTime()) ? new Date(c.issuedDate) : undefined,
+          expiryDate: c.expiryDate && !Number.isNaN(new Date(c.expiryDate).getTime()) ? new Date(c.expiryDate) : undefined,
+        }));
     }
 
     // Structured or legacy flat emergency contact fields

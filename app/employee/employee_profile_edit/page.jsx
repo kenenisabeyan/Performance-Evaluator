@@ -37,7 +37,7 @@ export default function EmployeeProfileEditPage() {
     skillsText: '',
     qualifications: [],
     certifications: [],
-    emergencyContact: { name: '', relationship: '', phone: '' },
+    emergencyContact: { name: '', relation: '', contact: '', occupation: '' },
   })
   const [photoFile, setPhotoFile] = useState(null)
 
@@ -72,8 +72,9 @@ export default function EmployeeProfileEditPage() {
           certifications: Array.isArray(user.certifications) ? user.certifications : [],
           emergencyContact: {
             name: user.emergencyContact?.name || '',
-            relationship: user.emergencyContact?.relationship || '',
-            phone: user.emergencyContact?.phone || '',
+            relation: user.emergencyContact?.relation || '',
+            contact: user.emergencyContact?.contact || '',
+            occupation: user.emergencyContact?.occupation || '',
           },
         })
       } catch (err) {
@@ -168,7 +169,7 @@ export default function EmployeeProfileEditPage() {
   const addQualification = () => {
     setFormState((p) => ({
       ...p,
-      qualifications: [...p.qualifications, { degree: '', institution: '', fieldOfStudy: '', year: '' }],
+      qualifications: [...p.qualifications, { degree: '', institution: '', field: '', graduationYear: '' }],
     }))
   }
 
@@ -189,7 +190,7 @@ export default function EmployeeProfileEditPage() {
   const addCertification = () => {
     setFormState((p) => ({
       ...p,
-      certifications: [...p.certifications, { name: '', issuer: '', year: '' }],
+      certifications: [...p.certifications, { name: '', issuer: '', issuedDate: '' }],
     }))
   }
 
@@ -245,11 +246,11 @@ export default function EmployeeProfileEditPage() {
             </div>
             <div>
               <span className="block text-gray-500">Organizational Unit</span>
-              <strong>{profile.department?.name || 'Unassigned'}</strong>
+              <strong>{typeof profile.department === 'string' ? profile.department : profile.department?.name || 'Unassigned'}</strong>
             </div>
             <div>
               <span className="block text-gray-500">Team</span>
-              <strong>{profile.team?.name || 'Unassigned'}</strong>
+              <strong>{typeof profile.team === 'string' ? profile.team : profile.team?.name || 'Unassigned'}</strong>
             </div>
             <div>
               <span className="block text-gray-500">Position & Category</span>
@@ -395,7 +396,7 @@ export default function EmployeeProfileEditPage() {
           {/* Emergency contact */}
           <div className="space-y-3 pt-2 border-t border-gray-100">
             <h2 className="text-sm font-bold text-gray-800">Emergency Contact</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <input
                 type="text"
                 placeholder="Contact Name"
@@ -410,12 +411,12 @@ export default function EmployeeProfileEditPage() {
               />
               <input
                 type="text"
-                placeholder="Relationship"
-                value={formState.emergencyContact.relationship}
+                placeholder="Relation"
+                value={formState.emergencyContact.relation}
                 onChange={(e) =>
                   setFormState((p) => ({
                     ...p,
-                    emergencyContact: { ...p.emergencyContact, relationship: e.target.value },
+                    emergencyContact: { ...p.emergencyContact, relation: e.target.value },
                   }))
                 }
                 className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
@@ -423,11 +424,23 @@ export default function EmployeeProfileEditPage() {
               <input
                 type="text"
                 placeholder="Phone"
-                value={formState.emergencyContact.phone}
+                value={formState.emergencyContact.contact}
                 onChange={(e) =>
                   setFormState((p) => ({
                     ...p,
-                    emergencyContact: { ...p.emergencyContact, phone: e.target.value },
+                    emergencyContact: { ...p.emergencyContact, contact: e.target.value },
+                  }))
+                }
+                className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
+              />
+              <input
+                type="text"
+                placeholder="Occupation"
+                value={formState.emergencyContact.occupation}
+                onChange={(e) =>
+                  setFormState((p) => ({
+                    ...p,
+                    emergencyContact: { ...p.emergencyContact, occupation: e.target.value },
                   }))
                 }
                 className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
@@ -466,16 +479,16 @@ export default function EmployeeProfileEditPage() {
                 <input
                   type="text"
                   placeholder="Field of Study"
-                  value={q.fieldOfStudy || ''}
-                  onChange={(e) => updateQualification(idx, 'fieldOfStudy', e.target.value)}
+                  value={q.field || ''}
+                  onChange={(e) => updateQualification(idx, 'field', e.target.value)}
                   className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm"
                 />
                 <div className="flex gap-2">
                   <input
                     type="number"
-                    placeholder="Year"
-                    value={q.year || ''}
-                    onChange={(e) => updateQualification(idx, 'year', e.target.value)}
+                    placeholder="Graduation Year"
+                    value={q.graduationYear || ''}
+                    onChange={(e) => updateQualification(idx, 'graduationYear', e.target.value)}
                     className="w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm"
                   />
                   <button type="button" onClick={() => removeQualification(idx)} className="p-1.5 text-red-600">
@@ -516,10 +529,10 @@ export default function EmployeeProfileEditPage() {
                 />
                 <div className="flex gap-2">
                   <input
-                    type="number"
-                    placeholder="Year"
-                    value={c.year || ''}
-                    onChange={(e) => updateCertification(idx, 'year', e.target.value)}
+                    type="date"
+                    placeholder="Issued Date"
+                    value={c.issuedDate ? String(c.issuedDate).slice(0, 10) : ''}
+                    onChange={(e) => updateCertification(idx, 'issuedDate', e.target.value)}
                     className="w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm"
                   />
                   <button type="button" onClick={() => removeCertification(idx)} className="p-1.5 text-red-600">
