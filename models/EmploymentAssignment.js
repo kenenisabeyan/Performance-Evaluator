@@ -16,7 +16,6 @@ const employmentAssignmentSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: true,
-      index: true,
     },
     department: {
       type: mongoose.Schema.Types.ObjectId,
@@ -118,7 +117,11 @@ employmentAssignmentSchema.index({ employee: 1, effectiveDate: -1 });
 employmentAssignmentSchema.index({ employee: 1, isCurrent: 1 });
 employmentAssignmentSchema.index(
   { employee: 1 },
-  { unique: true, partialFilterExpression: { isCurrent: true } }
+  {
+    name: 'uniq_current_assignment_per_employee',
+    unique: true,
+    partialFilterExpression: { isCurrent: true },
+  }
 );
 
 const EmploymentAssignment =
