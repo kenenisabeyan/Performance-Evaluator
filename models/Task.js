@@ -143,6 +143,10 @@ taskSchema.set('toJSON', {
   virtuals: true
 });
 
+taskSchema.index({ assignedTo: 1, category: 1, status: 1 });
+taskSchema.index({ team: 1, dueDate: 1 });
+taskSchema.index({ department: 1, status: 1 });
+
 const Task = mongoose.models.Task || mongoose.model('Task', taskSchema);
 
 export default Task;

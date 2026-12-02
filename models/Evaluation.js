@@ -106,6 +106,10 @@ evaluationSchema.pre('save', function(next) {
   next();
 });
 
+evaluationSchema.index({ evaluatee: 1, evaluationType: 1, status: 1 });
+evaluationSchema.index({ evaluator: 1, evaluationType: 1 });
+evaluationSchema.index({ status: 1, isActive: 1 });
+
 const Evaluation = mongoose.models.Evaluation || mongoose.model('Evaluation', evaluationSchema);
 
 export default Evaluation;
