@@ -1,16 +1,21 @@
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
-import connectDB from '@/lib/mongodb';
+import connectDB, { withTransaction } from '@/lib/mongodb';
 import User from '@/models/User';
 import Department from '@/models/Department';
 import Team from '@/models/Team';
+import EmploymentAssignment from '@/models/EmploymentAssignment';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { getCorrelationId, recordAudit } from '@/lib/audit';
 import {
   escapeRegex,
   getDefaultPermissionsForRole,
   isValidEmail,
   isValidObjectId,
   sanitizeString,
+  VALID_EMPLOYEE_CATEGORIES,
+  VALID_EMPLOYMENT_STATUSES,
+  VALID_EMPLOYMENT_TYPES,
   VALID_ROLES,
   validatePasswordStrength,
 } from '@/lib/validation';
@@ -42,6 +47,27 @@ export async function POST(request) {
     const team = sanitizeString(formData.get('team'), 100);
     const customEmployeeId = sanitizeString(formData.get('employeeId'), 40);
 
+    // Structured optional enterprise HR fields
+    const employeeCategory = sanitizeString(formData.get('employeeCategory'), 40) || undefined;
+    const employmentType = sanitizeString(formData.get('employmentType'), 40) || undefined;
+    const employmentStatus = sanitizeString(formData.get('employmentStatus'), 40) || undefined;
+    const hireDateRaw = sanitizeString(formData.get('hireDate'), 40);
+    const supervisorId = sanitizeString(formData.get('supervisor'), 40) || undefined;
+    const academicRank = sanitizeString(formData.get('academicRank'), 80) || undefined;
+    const specialization = sanitizeString(formData.get('specialization'), 120) || undefined;
+    const experience = sanitizeString(formData.get('experience'), 80) || undefined;
+
+    // Legacy flat fields mapped cleanly to structured subdocuments
+    const gender = sanitizeString(formData.get('gender'), 30) || undefined;
+    const dobRaw = sanitizeString(formData.get('dob'), 40);
+    const level = sanitizeString(formData.get('level'), 60) || undefined;
+    const field = sanitizeString(formData.get('field'), 120) || undefined;
+    const instName = sanitizeString(formData.get('instName'), 160) || undefined;
+    const emgName = sanitizeString(formData.get('emgName'), 120) || undefined;
+    const emgRelation = sanitizeString(formData.get('emgRelation'), 60) || undefined;
+    const emgContact = sanitizeString(formData.get('emgContact'), 80) || undefined;
+    const emgJob = sanitizeString(formData.get('emgJob'), 80) || undefined;
+
     if (!fullName || !email || !password || !role || !position) {
       return apiError(400, 'Missing required fields: fullName, email, password, role, position');
     }
@@ -52,6 +78,16 @@ export async function POST(request) {
 
     if (!VALID_ROLES.includes(role)) {
       return apiError(422, 'Invalid role specified');
+    }
+
+    if (employeeCategory && !VALID_EMPLOYEE_CATEGORIES.includes(employeeCategory)) {
+      return apiError(422, 'Invalid employeeCategory');
+    }
+    if (employmentType && !VALID_EMPLOYMENT_TYPES.includes(employmentType)) {
+      return apiError(422, 'Invalid employmentType');
+    }
+    if (employmentStatus && !VALID_EMPLOYMENT_STATUSES.includes(employmentStatus)) {
+      return apiError(422, 'Invalid employmentStatus');
     }
 
     const pwCheck = validatePasswordStrength(password);
@@ -101,55 +137,132 @@ export async function POST(request) {
       resolvedTeam = await Team.findOne({ $or: teamQuery });
     }
 
-    const isActiveFlag = formData.get('isActive') !== 'false';
-    const permissions = getDefaultPermissionsForRole(role);
-
-    let newUser = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const employeeId = customEmployeeId || (await generateUniqueEmployeeId());
-      try {
-        const candidate = new User({
-          firstName,
-          lastName,
-          email,
-          password, // Hashed exactly once by User pre('save') hook
-          role,
-          position,
-          phone,
-          address: `${country} ${region}`.trim(),
-          employeeId,
-          isActive: isActiveFlag,
-          approvalStatus: isActiveFlag ? 'approved' : 'pending',
-          approvedBy: isActiveFlag ? auth.user._id : undefined,
-          approvedAt: isActiveFlag ? new Date() : undefined,
-          permissions,
-          department: resolvedDepartment?._id,
-          team: resolvedTeam?._id,
-        });
-        newUser = await candidate.save();
-        break;
-      } catch (err) {
-        if (err?.code === 11000 && !customEmployeeId && err?.keyPattern?.employeeId && attempt < 2) {
-          continue;
-        }
-        if (err?.code === 11000) {
-          return apiError(409, 'User with this email or employee ID already exists');
-        }
-        throw err;
+    if (supervisorId) {
+      if (!isValidObjectId(supervisorId)) return apiError(400, 'Invalid supervisor ID');
+      const supDoc = await User.findById(supervisorId).select('_id isActive');
+      if (!supDoc || !supDoc.isActive) {
+        return apiError(404, 'Supervisor user not found or inactive');
       }
     }
 
-    if (resolvedDepartment) {
-      await Department.findByIdAndUpdate(resolvedDepartment._id, {
-        $addToSet: { employees: newUser._id },
-      });
-    }
+    const isActiveFlag = formData.get('isActive') !== 'false';
+    const permissions = getDefaultPermissionsForRole(role);
+    const hireDate = hireDateRaw && !Number.isNaN(new Date(hireDateRaw).getTime()) ? new Date(hireDateRaw) : undefined;
+    const dateOfBirth = dobRaw && !Number.isNaN(new Date(dobRaw).getTime()) ? new Date(dobRaw) : undefined;
 
-    if (resolvedTeam) {
-      await Team.findByIdAndUpdate(resolvedTeam._id, {
-        $addToSet: { members: newUser._id },
+    const qualifications =
+      field || instName || level
+        ? [{ degree: level || '', field: field || '', institution: instName || '' }]
+        : [];
+
+    const emergencyContact =
+      emgName || emgRelation || emgContact || emgJob
+        ? { name: emgName, relation: emgRelation, contact: emgContact, occupation: emgJob }
+        : undefined;
+
+    const administrativeMetadata =
+      gender || dateOfBirth || country || region || level
+        ? { gender, dateOfBirth, country, region, level }
+        : undefined;
+
+    const correlationId = getCorrelationId(request);
+
+    const newUser = await withTransaction(async (session) => {
+      const opts = session ? { session } : {};
+      let created = null;
+
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const employeeId = customEmployeeId || (await generateUniqueEmployeeId());
+        try {
+          const candidate = new User({
+            firstName,
+            lastName,
+            email,
+            password, // Hashed exactly once by User pre('save')
+            role,
+            position,
+            phone,
+            address: `${country} ${region}`.trim(),
+            employeeId,
+            employeeCategory,
+            employmentType,
+            employmentStatus: employmentStatus || (isActiveFlag ? 'active' : 'inactive'),
+            hireDate,
+            supervisor: supervisorId,
+            academicRank,
+            specialization,
+            experience,
+            qualifications,
+            emergencyContact,
+            administrativeMetadata,
+            isActive: isActiveFlag,
+            approvalStatus: isActiveFlag ? 'approved' : 'pending',
+            approvedBy: isActiveFlag ? auth.user._id : undefined,
+            approvedAt: isActiveFlag ? new Date() : undefined,
+            permissions,
+            department: resolvedDepartment?._id,
+            team: resolvedTeam?._id,
+          });
+          created = await candidate.save(opts);
+          break;
+        } catch (err) {
+          if (err?.code === 11000 && !customEmployeeId && err?.keyPattern?.employeeId && attempt < 2) {
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      if (resolvedDepartment) {
+        await Department.findByIdAndUpdate(
+          resolvedDepartment._id,
+          { $addToSet: { employees: created._id } },
+          opts
+        );
+
+        const initialAssignment = new EmploymentAssignment({
+          employee: created._id,
+          department: resolvedDepartment._id,
+          team: resolvedTeam?._id || null,
+          position,
+          supervisor: supervisorId || null,
+          employeeCategory,
+          employmentType,
+          changeType: 'initial',
+          effectiveDate: hireDate || new Date(),
+          isCurrent: true,
+          reason: 'Initial onboarding assignment',
+          changedBy: auth.user._id,
+        });
+        await initialAssignment.save(opts);
+      }
+
+      if (resolvedTeam) {
+        await Team.findByIdAndUpdate(
+          resolvedTeam._id,
+          { $addToSet: { members: created._id } },
+          opts
+        );
+      }
+
+      await recordAudit({
+        actor: auth.user,
+        action: 'USER_CREATED',
+        targetEntity: 'User',
+        targetId: created._id,
+        summary: `Admin onboarded user ${created.employeeId} (${created.role})`,
+        changes: {
+          employeeId: created.employeeId,
+          role: created.role,
+          department: resolvedDepartment?._id?.toString() || null,
+          team: resolvedTeam?._id?.toString() || null,
+        },
+        correlationId,
+        session,
       });
-    }
+
+      return created;
+    });
 
     return NextResponse.json(
       {

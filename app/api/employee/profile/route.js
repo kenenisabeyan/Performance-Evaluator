@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import User from '@/models/User';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { getCorrelationId, recordAudit } from '@/lib/audit';
 import { sanitizeString } from '@/lib/validation';
 
 const PROTECTED_FIELDS = [
@@ -10,12 +11,18 @@ const PROTECTED_FIELDS = [
   'employeeId',
   'department',
   'team',
+  'supervisor',
   'approvalStatus',
   'approvedBy',
   'approvedAt',
   'tokenVersion',
   'email',
   'position',
+  'employeeCategory',
+  'employmentType',
+  'employmentStatus',
+  'hireDate',
+  'endDate',
 ];
 
 export async function GET() {
@@ -24,13 +31,16 @@ export async function GET() {
     if (!auth.ok) return auth.response;
 
     const user = await User.findById(auth.user._id)
-      .populate('department', 'name')
-      .populate('team', 'name')
+      .populate('department', 'name code unitType')
+      .populate('team', 'name code')
+      .populate('supervisor', 'firstName lastName email position')
       .select('-password');
 
     if (!user) {
       return apiError(404, 'User not found');
     }
+
+    const firstQualification = Array.isArray(user.qualifications) && user.qualifications[0] ? user.qualifications[0] : {};
 
     const profileData = {
       id: user._id,
@@ -41,10 +51,47 @@ export async function GET() {
       phone: user.phone || '',
       address: user.address || '',
       position: user.position || '',
+      employeeCategory: user.employeeCategory || '',
+      employmentType: user.employmentType || '',
+      employmentStatus: user.employmentStatus || (user.isActive ? 'active' : 'inactive'),
+      hireDate: user.hireDate ? user.hireDate.toISOString().slice(0, 10) : '',
       department: user.department?.name || '',
+      departmentId: user.department?._id || null,
       team: user.team?.name || '',
+      teamId: user.team?._id || null,
+      supervisor: user.supervisor
+        ? {
+            id: user.supervisor._id,
+            fullName: `${user.supervisor.firstName} ${user.supervisor.lastName}`.trim(),
+            email: user.supervisor.email,
+            position: user.supervisor.position || '',
+          }
+        : null,
       employeeId: user.employeeId || '',
       profileImage: user.profileImage || '/image/astuLogo.png',
+      academicRank: user.academicRank || '',
+      specialization: user.specialization || '',
+      experience: user.experience || '',
+      experienceYears: user.experienceYears ?? null,
+      qualifications: user.qualifications || [],
+      skills: user.skills || [],
+      certifications: user.certifications || [],
+      emergencyContact: user.emergencyContact || {},
+      administrativeMetadata: user.administrativeMetadata || {},
+      // Backward-compatible flat projections for legacy edit form
+      gender: user.administrativeMetadata?.gender || '',
+      dob: user.administrativeMetadata?.dateOfBirth
+        ? user.administrativeMetadata.dateOfBirth.toISOString().slice(0, 10)
+        : '',
+      country: user.administrativeMetadata?.country || '',
+      region: user.administrativeMetadata?.region || '',
+      level: user.administrativeMetadata?.level || firstQualification.degree || '',
+      field: firstQualification.field || '',
+      instName: firstQualification.institution || '',
+      emgName: user.emergencyContact?.name || '',
+      emgRelation: user.emergencyContact?.relation || '',
+      emgContact: user.emergencyContact?.contact || '',
+      emgJob: user.emergencyContact?.occupation || '',
       isActive: user.isActive,
       approvalStatus: user.approvalStatus,
       role: user.role,
@@ -79,11 +126,9 @@ export async function PUT(request) {
       }
     }
 
-    // Reject attempts by non-admins to elevate privileges or alter administrative fields
     if (auth.user.role !== 'admin') {
       for (const field of PROTECTED_FIELDS) {
         if (input[field] !== undefined && input[field] !== '') {
-          // Allow unchanged email/department echoed back from legacy edit form only if identical
           if (field === 'email' && String(input.email).toLowerCase() === auth.user.email) {
             continue;
           }
@@ -130,6 +175,63 @@ export async function PUT(request) {
       if (combined) updateData.address = combined;
     }
 
+    if (typeof input.experience === 'string') {
+      updateData.experience = sanitizeString(input.experience, 80);
+    }
+    if (typeof input.specialization === 'string') {
+      updateData.specialization = sanitizeString(input.specialization, 120);
+    }
+    if (Array.isArray(input.skills)) {
+      updateData.skills = input.skills.map((s) => sanitizeString(String(s), 60)).filter(Boolean).slice(0, 30);
+    }
+
+    // Structured or legacy flat emergency contact fields
+    if (input.emergencyContact && typeof input.emergencyContact === 'object') {
+      updateData.emergencyContact = {
+        name: sanitizeString(input.emergencyContact.name || '', 120),
+        relation: sanitizeString(input.emergencyContact.relation || '', 60),
+        contact: sanitizeString(input.emergencyContact.contact || '', 80),
+        occupation: sanitizeString(input.emergencyContact.occupation || '', 80),
+      };
+    } else if (input.emgName || input.emgRelation || input.emgContact || input.emgJob) {
+      updateData.emergencyContact = {
+        name: sanitizeString(input.emgName || '', 120),
+        relation: sanitizeString(input.emgRelation || '', 60),
+        contact: sanitizeString(input.emgContact || '', 80),
+        occupation: sanitizeString(input.emgJob || '', 80),
+      };
+    }
+
+    // Qualifications from structured or legacy flat inputs
+    if (Array.isArray(input.qualifications)) {
+      updateData.qualifications = input.qualifications.slice(0, 10).map((q) => ({
+        degree: sanitizeString(q?.degree || '', 80),
+        field: sanitizeString(q?.field || '', 120),
+        institution: sanitizeString(q?.institution || '', 160),
+        graduationYear: q?.graduationYear ? Number(q.graduationYear) : undefined,
+      }));
+    } else if (input.level || input.field || input.instName) {
+      updateData.qualifications = [
+        {
+          degree: sanitizeString(input.level || '', 80),
+          field: sanitizeString(input.field || '', 120),
+          institution: sanitizeString(input.instName || '', 160),
+        },
+      ];
+    }
+
+    if (input.gender || input.dob || input.country || input.region || input.level) {
+      const dobDate =
+        input.dob && !Number.isNaN(new Date(input.dob).getTime()) ? new Date(input.dob) : undefined;
+      updateData.administrativeMetadata = {
+        gender: sanitizeString(input.gender || '', 30),
+        dateOfBirth: dobDate,
+        country: sanitizeString(input.country || '', 80),
+        region: sanitizeString(input.region || '', 80),
+        level: sanitizeString(input.level || '', 60),
+      };
+    }
+
     const updatedUser = await User.findByIdAndUpdate(
       auth.user._id,
       { $set: updateData },
@@ -139,6 +241,16 @@ export async function PUT(request) {
     if (!updatedUser) {
       return apiError(404, 'User not found');
     }
+
+    await recordAudit({
+      actor: auth.user,
+      action: 'USER_UPDATED',
+      targetEntity: 'User',
+      targetId: updatedUser._id,
+      summary: `User ${updatedUser.employeeId || updatedUser._id} updated self profile`,
+      changes: { updatedFields: Object.keys(updateData) },
+      correlationId: getCorrelationId(request),
+    });
 
     return NextResponse.json({
       success: true,

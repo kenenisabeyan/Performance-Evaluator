@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import User from '@/models/User';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { getCorrelationId, recordAudit } from '@/lib/audit';
 import { isValidObjectId, sanitizeString } from '@/lib/validation';
 
 export async function PATCH(request, { params }) {
@@ -60,6 +61,16 @@ export async function PATCH(request, { params }) {
       { $set: updateData },
       { new: true, runValidators: true }
     ).select('-password');
+
+    await recordAudit({
+      actor: auth.user,
+      action: 'USER_STATUS_CHANGED',
+      targetEntity: 'User',
+      targetId: updatedUser._id,
+      summary: `Changed active status of ${updatedUser.employeeId || updatedUser._id} to ${isActive}`,
+      changes: { before: { isActive: existing.isActive }, after: { isActive } },
+      correlationId: getCorrelationId(request),
+    });
 
     return NextResponse.json({
       success: true,

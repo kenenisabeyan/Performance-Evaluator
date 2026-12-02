@@ -3,9 +3,11 @@ import connectDB from '@/lib/mongodb';
 import Department from '@/models/Department';
 import User from '@/models/User';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
-import { isValidObjectId, sanitizeString } from '@/lib/validation';
+import { getCorrelationId, recordAudit } from '@/lib/audit';
+import { parsePagination } from '@/lib/pagination';
+import { isValidObjectId, sanitizeString, VALID_UNIT_TYPES } from '@/lib/validation';
 
-// GET all departments (authenticated users)
+// GET organizational units (authenticated users; minimal directory projection)
 export async function GET(request) {
   try {
     const auth = await requireAuth();
@@ -15,16 +17,22 @@ export async function GET(request) {
 
     const { searchParams } = new URL(request.url);
     const isActive = searchParams.get('isActive');
+    const { limit, skip } = parsePagination(searchParams, { defaultLimit: 50, maxLimit: 200 });
 
     const query = {};
     if (isActive === 'true' || isActive === 'false') {
       query.isActive = isActive === 'true';
+    } else {
+      query.isActive = true;
     }
 
     const departments = await Department.find(query)
-      .populate('manager', 'firstName lastName email')
-      .populate('employees', 'firstName lastName email employeeId')
-      .sort({ name: 1 });
+      .select('name code unitType parentUnit description isActive manager')
+      .populate('parentUnit', 'name code unitType')
+      .populate('manager', 'firstName lastName')
+      .sort({ name: 1 })
+      .skip(skip)
+      .limit(limit);
 
     return NextResponse.json(departments);
   } catch (error) {
@@ -32,7 +40,7 @@ export async function GET(request) {
   }
 }
 
-// POST create new department (admin only)
+// POST create new organizational unit (admin only)
 export async function POST(request) {
   try {
     const auth = await requireAuth({ roles: ['admin'] });
@@ -48,10 +56,15 @@ export async function POST(request) {
     const name = sanitizeString(body?.name, 120);
     const code = sanitizeString(body?.code, 20).toUpperCase();
     const description = sanitizeString(body?.description, 500);
-    const manager = body?.manager;
+    const unitType = body?.unitType ? sanitizeString(body.unitType, 40) : 'department';
+    const parentUnit = body?.parentUnit || null;
+    const manager = body?.manager || null;
 
     if (!name || !code) {
       return apiError(400, 'Department name and code are required');
+    }
+    if (!VALID_UNIT_TYPES.includes(unitType)) {
+      return apiError(422, 'Invalid unitType');
     }
 
     await connectDB();
@@ -64,27 +77,46 @@ export async function POST(request) {
       return apiError(409, 'Department with this name or code already exists');
     }
 
+    if (parentUnit) {
+      if (!isValidObjectId(String(parentUnit))) return apiError(400, 'Invalid parentUnit ID');
+      const parentDoc = await Department.findById(parentUnit).select('_id isActive');
+      if (!parentDoc || !parentDoc.isActive) {
+        return apiError(404, 'Parent unit not found or inactive');
+      }
+    }
+
     if (manager) {
       if (!isValidObjectId(String(manager))) return apiError(400, 'Invalid manager ID');
-      const managerExists = await User.findById(manager).select('_id');
-      if (!managerExists) {
-        return apiError(404, 'Manager not found');
+      const managerExists = await User.findById(manager).select('_id isActive');
+      if (!managerExists || !managerExists.isActive) {
+        return apiError(404, 'Manager not found or inactive');
       }
     }
 
     const department = new Department({
       name,
       code,
+      unitType,
+      parentUnit: parentUnit || null,
       description,
-      manager,
+      manager: manager || undefined,
     });
 
     await department.save();
 
-    const populatedDept = await Department.findById(department._id).populate(
-      'manager',
-      'firstName lastName email'
-    );
+    await recordAudit({
+      actor: auth.user,
+      action: 'DEPARTMENT_CREATED',
+      targetEntity: 'Department',
+      targetId: department._id,
+      summary: `Created ${unitType} ${name} (${code})`,
+      changes: { name, code, unitType, parentUnit, manager },
+      correlationId: getCorrelationId(request),
+    });
+
+    const populatedDept = await Department.findById(department._id)
+      .populate('parentUnit', 'name code unitType')
+      .populate('manager', 'firstName lastName email');
 
     return NextResponse.json(populatedDept, { status: 201 });
   } catch (error) {

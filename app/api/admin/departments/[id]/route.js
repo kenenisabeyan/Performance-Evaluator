@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import connectDB from '@/lib/mongodb';
 import Department from '@/models/Department';
 import User from '@/models/User';
-import { apiError, handleApiError, requireAuth } from '@/lib/authz';
-import { isValidObjectId, sanitizeString } from '@/lib/validation';
+import { apiError, handleApiError, requireAuth, toIdString } from '@/lib/authz';
+import { getCorrelationId, recordAudit } from '@/lib/audit';
+import { isValidObjectId, sanitizeString, VALID_UNIT_TYPES } from '@/lib/validation';
 
 export async function GET(request, { params }) {
   try {
@@ -17,10 +18,10 @@ export async function GET(request, { params }) {
 
     await connectDB();
 
-    const department = await Department.findById(id).populate(
-      'employees',
-      'firstName lastName email employeeId position role'
-    );
+    const department = await Department.findById(id)
+      .populate('parentUnit', 'name code unitType')
+      .populate('manager', 'firstName lastName email employeeId')
+      .populate('employees', 'firstName lastName email employeeId position role');
 
     if (!department) {
       return apiError(404, 'Department not found');
@@ -52,7 +53,7 @@ export async function PUT(request, { params }) {
       return apiError(400, 'Invalid JSON request body');
     }
 
-    const { name, code, description, isActive } = body || {};
+    const { name, code, description, isActive, unitType, parentUnit, manager } = body || {};
 
     await connectDB();
 
@@ -65,7 +66,12 @@ export async function PUT(request, { params }) {
       const existingDept = await Department.findOne({
         $and: [
           { _id: { $ne: id } },
-          { $or: [{ name: name || department.name }, { code: code ? String(code).toUpperCase() : department.code }] },
+          {
+            $or: [
+              { name: name ? sanitizeString(name, 120) : department.name },
+              { code: code ? sanitizeString(code, 20).toUpperCase() : department.code },
+            ],
+          },
         ],
       }).select('_id');
 
@@ -74,18 +80,85 @@ export async function PUT(request, { params }) {
       }
     }
 
-    const updateData = {};
-    if (name) updateData.name = sanitizeString(name, 120);
-    if (code) updateData.code = sanitizeString(code, 20).toUpperCase();
-    if (description !== undefined) updateData.description = sanitizeString(description, 500);
-    if (typeof isActive === 'boolean') updateData.isActive = isActive;
+    if (unitType !== undefined && !VALID_UNIT_TYPES.includes(unitType)) {
+      return apiError(422, 'Invalid organizational unitType');
+    }
 
-    const updatedDepartment = await Department.findByIdAndUpdate(id, { $set: updateData }, { new: true, runValidators: true });
+    if (parentUnit !== undefined && parentUnit !== null && parentUnit !== '') {
+      const parentIdStr = String(parentUnit);
+      if (!isValidObjectId(parentIdStr)) {
+        return apiError(400, 'Invalid parentUnit ID');
+      }
+      if (parentIdStr === id) {
+        return apiError(422, 'An organizational unit cannot be its own parent');
+      }
+      const parentDoc = await Department.findById(parentIdStr).select('_id ancestors isActive');
+      if (!parentDoc) {
+        return apiError(404, 'Parent organizational unit not found');
+      }
+      const parentAncestors = (parentDoc.ancestors || []).map((a) => a.toString());
+      if (parentAncestors.includes(id)) {
+        return apiError(422, 'Circular organizational hierarchy detected');
+      }
+    }
+
+    if (manager !== undefined && manager !== null && manager !== '') {
+      if (!isValidObjectId(String(manager))) {
+        return apiError(400, 'Invalid manager ID');
+      }
+      const mgrDoc = await User.findById(manager).select('_id isActive');
+      if (!mgrDoc || !mgrDoc.isActive) {
+        return apiError(404, 'Manager user not found or inactive');
+      }
+    }
+
+    const prevState = {
+      name: department.name,
+      code: department.code,
+      unitType: department.unitType,
+      parentUnit: toIdString(department.parentUnit),
+      manager: toIdString(department.manager),
+      isActive: department.isActive,
+    };
+
+    if (name) department.name = sanitizeString(name, 120);
+    if (code) department.code = sanitizeString(code, 20).toUpperCase();
+    if (description !== undefined) department.description = sanitizeString(description, 500);
+    if (unitType !== undefined) department.unitType = unitType;
+    if (parentUnit !== undefined) department.parentUnit = parentUnit || null;
+    if (manager !== undefined) department.manager = manager || null;
+    if (typeof isActive === 'boolean') department.isActive = isActive;
+
+    await department.save();
+
+    await recordAudit({
+      actor: auth.user,
+      action: 'DEPARTMENT_UPDATED',
+      targetEntity: 'Department',
+      targetId: department._id,
+      summary: `Updated organizational unit ${department.name} (${department.code})`,
+      changes: {
+        before: prevState,
+        after: {
+          name: department.name,
+          code: department.code,
+          unitType: department.unitType,
+          parentUnit: toIdString(department.parentUnit),
+          manager: toIdString(department.manager),
+          isActive: department.isActive,
+        },
+      },
+      correlationId: getCorrelationId(request),
+    });
+
+    const populated = await Department.findById(department._id)
+      .populate('parentUnit', 'name code unitType')
+      .populate('manager', 'firstName lastName email employeeId');
 
     return NextResponse.json({
       success: true,
       message: 'Department updated successfully',
-      department: updatedDepartment,
+      department: populated,
     });
   } catch (error) {
     return handleApiError(error);
@@ -104,17 +177,33 @@ export async function DELETE(request, { params }) {
 
     await connectDB();
 
-    const department = await Department.findById(id).select('_id');
+    const department = await Department.findById(id).select('_id name code');
     if (!department) {
       return apiError(404, 'Department not found');
     }
 
-    const employeeCount = await User.countDocuments({ department: id });
+    const employeeCount = await User.countDocuments({ department: id, isActive: true });
     if (employeeCount > 0) {
-      return apiError(400, `Cannot delete department. It has ${employeeCount} employee(s) assigned.`);
+      return apiError(400, `Cannot delete department. It has ${employeeCount} active employee(s) assigned.`);
     }
 
-    await Department.findByIdAndUpdate(id, { $set: { isActive: false } });
+    const activeChildrenCount = await Department.countDocuments({ parentUnit: id, isActive: true });
+    if (activeChildrenCount > 0) {
+      return apiError(400, `Cannot deactivate organizational unit with ${activeChildrenCount} active child unit(s).`);
+    }
+
+    await Department.findByIdAndUpdate(id, {
+      $set: { isActive: false, effectiveTo: new Date() },
+    });
+
+    await recordAudit({
+      actor: auth.user,
+      action: 'DEPARTMENT_DEACTIVATED',
+      targetEntity: 'Department',
+      targetId: department._id,
+      summary: `Deactivated organizational unit ${department.name} (${department.code})`,
+      correlationId: getCorrelationId(request),
+    });
 
     return NextResponse.json({
       success: true,

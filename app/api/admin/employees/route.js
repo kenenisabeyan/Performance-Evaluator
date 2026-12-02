@@ -4,7 +4,16 @@ import User from '@/models/User';
 import Department from '@/models/Department';
 import Team from '@/models/Team';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
-import { escapeRegex, isValidObjectId, VALID_PERMISSIONS, VALID_ROLES } from '@/lib/validation';
+import {
+  escapeRegex,
+  isValidObjectId,
+  VALID_EMPLOYEE_CATEGORIES,
+  VALID_EMPLOYMENT_STATUSES,
+  VALID_PERMISSIONS,
+  VALID_ROLES,
+} from '@/lib/validation';
+import { getCorrelationId, recordAudit } from '@/lib/audit';
+import { parsePagination } from '@/lib/pagination';
 
 export async function GET(request) {
   try {
@@ -14,15 +23,14 @@ export async function GET(request) {
     await connectDB();
 
     const { searchParams } = new URL(request.url);
-    const pageRaw = parseInt(searchParams.get('page') || '1', 10);
-    const limitRaw = parseInt(searchParams.get('limit') || '20', 10);
-    const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
-    const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 100) : 20;
+    const { page, limit, skip } = parsePagination(searchParams, { defaultLimit: 20, maxLimit: 100 });
 
     const role = searchParams.get('role');
     const department = searchParams.get('department');
     const isActive = searchParams.get('isActive');
     const approvalStatus = searchParams.get('approvalStatus');
+    const employeeCategory = searchParams.get('employeeCategory');
+    const employmentStatus = searchParams.get('employmentStatus');
     const search = searchParams.get('search');
 
     const filter = {};
@@ -62,6 +70,20 @@ export async function GET(request) {
       filter.approvalStatus = approvalStatus;
     }
 
+    if (employeeCategory) {
+      if (!VALID_EMPLOYEE_CATEGORIES.includes(employeeCategory)) {
+        return apiError(400, 'Invalid employeeCategory filter');
+      }
+      filter.employeeCategory = employeeCategory;
+    }
+
+    if (employmentStatus) {
+      if (!VALID_EMPLOYMENT_STATUSES.includes(employmentStatus)) {
+        return apiError(400, 'Invalid employmentStatus filter');
+      }
+      filter.employmentStatus = employmentStatus;
+    }
+
     if (search && search.trim()) {
       const safeSearch = escapeRegex(search.trim().slice(0, 80));
       filter.$or = [
@@ -73,14 +95,14 @@ export async function GET(request) {
       ];
     }
 
-    const skip = (page - 1) * limit;
     const totalEmployees = await User.countDocuments(filter);
     const totalPages = Math.ceil(totalEmployees / limit);
 
     const employees = await User.find(filter)
       .select('-password')
-      .populate('department', 'name code')
+      .populate('department', 'name code unitType')
       .populate('team', 'name code')
+      .populate('supervisor', 'firstName lastName email employeeId')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit);
@@ -235,6 +257,16 @@ export async function PUT(request) {
       { _id: { $in: employeeIds } },
       { $set: sanitizedUpdates, $inc: { tokenVersion: 1 } }
     );
+
+    await recordAudit({
+      actor: auth.user,
+      action: 'USER_UPDATED',
+      targetEntity: 'User',
+      targetId: auth.user._id,
+      summary: `Bulk updated ${result.modifiedCount} employee(s)`,
+      changes: { employeeIds, updates: sanitizedUpdates },
+      correlationId: getCorrelationId(request),
+    });
 
     return NextResponse.json({
       success: true,

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import User from '@/models/User';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { getCorrelationId, recordAudit } from '@/lib/audit';
 import { isValidObjectId, VALID_PERMISSIONS, VALID_ROLES } from '@/lib/validation';
 
 export async function PUT(request, { params }) {
@@ -76,6 +77,16 @@ export async function PUT(request, { params }) {
       { $set: updateData },
       { new: true, runValidators: true }
     ).select('-password');
+
+    await recordAudit({
+      actor: auth.user,
+      action: role !== undefined && role !== user.role ? 'ROLE_CHANGED' : 'USER_UPDATED',
+      targetEntity: 'User',
+      targetId: updatedUser._id,
+      summary: `Updated role/access for ${updatedUser.employeeId || updatedUser._id}`,
+      changes: { before: { role: user.role, isActive: user.isActive }, after: updateData },
+      correlationId: getCorrelationId(request),
+    });
 
     return NextResponse.json({
       success: true,

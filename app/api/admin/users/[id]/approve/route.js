@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import User from '@/models/User';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { getCorrelationId, recordAudit } from '@/lib/audit';
 import { isValidObjectId, sanitizeString } from '@/lib/validation';
 
 /**
@@ -65,6 +66,16 @@ export async function POST(request, { params }) {
       { $set: updateData },
       { new: true, runValidators: true }
     ).select('-password');
+
+    await recordAudit({
+      actor: auth.user,
+      action: decision === 'approve' ? 'USER_APPROVED' : 'USER_REJECTED',
+      targetEntity: 'User',
+      targetId: updatedUser._id,
+      summary: `Admin ${decision}d account ${updatedUser.employeeId || updatedUser._id}`,
+      changes: { decision, isActive: updatedUser.isActive, approvalStatus: updatedUser.approvalStatus },
+      correlationId: getCorrelationId(request),
+    });
 
     return NextResponse.json({
       success: true,
