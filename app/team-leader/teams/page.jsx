@@ -17,12 +17,15 @@ export default function SingleTeam() {
       try {
         const res = await fetch('/api/team/members')
         const data = await res.json()
-        setTeam({ name: 'My Team', members: (data.users || []).map(u => ({
-          name: u.fullName,
-          email: u.email,
-          phone: '',
-          status: 'Active'
-        })) })
+        setTeam({
+          name: data.team?.name || 'Assigned Team',
+          members: (data.users || []).map((u) => ({
+            name: u.fullName,
+            email: u.email,
+            phone: u.phone || '',
+            status: u.isActive ? 'Active' : 'Inactive',
+          })),
+        })
       } catch (err) {
         setTeam(null)
       }

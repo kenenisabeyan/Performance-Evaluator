@@ -2,147 +2,164 @@
 
 import React, { useEffect, useState } from "react";
 import Image from "next/image";
-import { Calendar, User, BookOpen, MapPin, Award, CheckCircle2 } from "lucide-react";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { Building2, User, Briefcase, Phone, Mail, Users, CheckCircle2, History } from "lucide-react";
 
 export default function EmployeeProfilePage() {
   const [user, setUser] = useState(null);
+  const [assignments, setAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  // Mock data to match the dark aesthetic
   useEffect(() => {
-    setTimeout(() => {
-      setUser({
-        fullName: "Kenenisa Beyan Habesha",
-        idNumber: "UGR/30772/15",
-        admissionYear: "2022/2023",
-        dormitory: "B359, R-44",
-        program: "Computer Science and Engineering",
-        admission: "Undergraduate Regular",
-        classYear: "Fourth Year",
-        section: "Section 2",
-        profileImage: "/image/astuLogo.png",
-      });
-      setLoading(false);
-    }, 500);
+    async function loadProfile() {
+      try {
+        const res = await fetch("/api/employee/profile");
+        if (!res.ok) {
+          throw new Error("Failed to load employee profile");
+        }
+        const data = await res.json();
+        setUser(data.user || null);
+
+        if (data.user?.id) {
+          const histRes = await fetch(`/api/admin/employees/${data.user.id}/assignments?limit=10`);
+          if (histRes.ok) {
+            const histData = await histRes.json();
+            setAssignments(histData.assignments || []);
+          }
+        }
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+    loadProfile();
   }, []);
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#030712]">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-slate-800 border-t-sky-500"></div>
+      <div className="flex items-center justify-center min-h-[50vh]">
+        <div className="h-10 w-10 animate-spin rounded-full border-4 border-slate-200 border-t-indigo-600"></div>
+      </div>
+    );
+  }
+
+  if (error || !user) {
+    return (
+      <div className="max-w-3xl mx-auto mt-10 p-6 bg-red-50 border border-red-200 rounded-xl text-red-700">
+        {error || "Profile unavailable."}
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#030712] text-white font-sans pb-24 relative overflow-hidden">
-      {/* Dynamic Background */}
-      <div className="absolute top-0 left-0 w-full h-full overflow-hidden -z-10 pointer-events-none">
-        <div className="absolute -top-[10%] right-[10%] w-[30%] h-[40%] bg-sky-600/10 blur-[120px] rounded-full mix-blend-screen" />
-        <div className="absolute bottom-[20%] -left-[10%] w-[40%] h-[50%] bg-indigo-600/10 blur-[120px] rounded-full mix-blend-screen" />
+    <div className="max-w-6xl mx-auto space-y-8 py-4">
+      <div className="flex justify-between items-center border-b border-gray-200 pb-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Employee Profile</h1>
+          <p className="text-sm text-gray-500">Institutional identity and organizational assignment</p>
+        </div>
+        <Link
+          href="/employee/employee_profile_edit"
+          className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition"
+        >
+          Edit Profile
+        </Link>
       </div>
 
-      {/* Top Nav */}
-      <nav className="border-b border-white/10 bg-[#0f172a]/80 backdrop-blur-md fixed top-0 w-full z-50 h-16 flex items-center px-6">
-        <Link href="/" className="flex items-center gap-2 text-slate-300 hover:text-white transition">
-          <ArrowLeft className="w-5 h-5" />
-          <span className="font-semibold tracking-wide">Back to Dashboard</span>
-        </Link>
-        <div className="ml-auto font-bold tracking-wide text-white">Employee Profile</div>
-      </nav>
-
-      <div className="max-w-6xl mx-auto px-6 pt-28 space-y-8">
-        
-        {/* Profile Card */}
-        <div className="relative rounded-[2rem] border border-white/10 bg-slate-950/50 backdrop-blur-xl p-8 shadow-2xl">
-          <div className="absolute inset-0 bg-gradient-to-br from-indigo-500/5 to-transparent rounded-[2rem] pointer-events-none" />
-          
-          <div className="relative flex flex-col md:flex-row gap-10 items-start">
-            {/* Profile Picture */}
-            <div className="flex-shrink-0 relative group">
-              <div className="absolute -inset-1 bg-gradient-to-r from-sky-500 to-indigo-500 rounded-2xl blur opacity-25 group-hover:opacity-50 transition duration-500" />
-              <div className="w-48 h-56 relative rounded-2xl border border-white/10 overflow-hidden bg-slate-900 shadow-xl">
-                {user?.profileImage && (
-                  <Image
-                    src={user.profileImage}
-                    alt={user.fullName || "Profile"}
-                    fill
-                    className="object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
-                )}
-              </div>
-              <div className="mt-4 text-center">
-                <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-400 border border-emerald-500/20">
-                  <CheckCircle2 className="w-3 h-3 mr-1.5" />
-                  Active Status
-                </span>
-              </div>
+      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-8">
+        <div className="flex flex-col md:flex-row gap-8 items-start">
+          <div className="flex-shrink-0 flex flex-col items-center">
+            <div className="w-36 h-36 relative rounded-2xl border border-gray-200 overflow-hidden bg-gray-50">
+              <Image
+                src={user.profileImage || "/image/astuLogo.png"}
+                alt={user.fullName || "Profile"}
+                fill
+                className="object-cover"
+              />
             </div>
+            <span
+              className={`mt-4 inline-flex items-center rounded-full px-3 py-1 text-xs font-medium ${
+                user.isActive
+                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                  : "bg-amber-50 text-amber-700 border border-amber-200"
+              }`}
+            >
+              <CheckCircle2 className="w-3 h-3 mr-1.5" />
+              {user.employmentStatus || (user.isActive ? "active" : "inactive")}
+            </span>
+          </div>
 
-            {/* Profile Details */}
-            <div className="flex-1 w-full">
-              <h1 className="text-3xl md:text-4xl font-extrabold text-white mb-2">{user?.fullName}</h1>
-              <p className="text-sky-400 font-medium tracking-wide mb-8">{user?.program}</p>
+          <div className="flex-1 w-full">
+            <h2 className="text-2xl font-bold text-gray-900">{user.fullName}</h2>
+            <p className="text-indigo-600 font-medium mb-6">{user.position || "Staff Member"}</p>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {[
-                  { icon: User, label: "ID Number", value: user?.idNumber },
-                  { icon: BookOpen, label: "Class Year", value: user?.classYear },
-                  { icon: Calendar, label: "Admission Year", value: user?.admissionYear },
-                  { icon: BookOpen, label: "Section", value: user?.section },
-                  { icon: Award, label: "Admission", value: user?.admission },
-                  { icon: MapPin, label: "Dormitory", value: user?.dormitory },
-                ].map((item, idx) => (
-                  <div key={idx} className="flex items-center gap-4 bg-white/5 border border-white/5 rounded-xl p-4 transition hover:bg-white/10">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-500/20">
-                      <item.icon className="h-5 w-5 text-indigo-400" />
-                    </div>
-                    <div>
-                      <p className="text-xs uppercase tracking-wider text-slate-500 font-semibold">{item.label}</p>
-                      <p className="text-sm font-medium text-slate-200 mt-0.5">{item.value}</p>
-                    </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {[
+                { icon: User, label: "Employee ID", value: user.employeeId || "Not Assigned" },
+                { icon: Mail, label: "Institutional Email", value: user.email },
+                { icon: Building2, label: "Department / Unit", value: user.department || "Not Assigned" },
+                { icon: Users, label: "Team", value: user.team || "None" },
+                { icon: Briefcase, label: "Category / Type", value: [user.employeeCategory, user.employmentType].filter(Boolean).join(" / ") || "Not Specified" },
+                { icon: Phone, label: "Phone", value: user.phone || "Not Provided" },
+              ].map((item, idx) => (
+                <div key={idx} className="flex items-center gap-3 bg-gray-50 border border-gray-100 rounded-xl p-4">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                    <item.icon className="h-5 w-5" />
                   </div>
-                ))}
-              </div>
+                  <div className="min-w-0">
+                    <p className="text-xs uppercase tracking-wider text-gray-500 font-semibold">{item.label}</p>
+                    <p className="text-sm font-medium text-gray-900 truncate">{item.value}</p>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Events Table Section */}
-        <div className="rounded-[2rem] border border-white/10 bg-slate-950/50 backdrop-blur-xl p-8 shadow-2xl">
-          <div className="flex items-center mb-6">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-violet-500/20 mr-4">
-              <Calendar className="w-6 h-6 text-violet-400" />
-            </div>
-            <div>
-              <h3 className="text-xl font-bold text-white">Upcoming Evaluation Events</h3>
-              <p className="text-sm text-slate-400">Important dates for your academic review cycle</p>
-            </div>
+      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-8">
+        <div className="flex items-center gap-3 mb-6">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+            <History className="w-5 h-5" />
           </div>
+          <div>
+            <h3 className="text-lg font-bold text-gray-900">Assignment History</h3>
+            <p className="text-sm text-gray-500">Recorded organizational placements and transfers</p>
+          </div>
+        </div>
 
-          <div className="overflow-hidden border border-white/10 rounded-2xl bg-slate-900/50">
+        {assignments.length === 0 ? (
+          <p className="text-sm text-gray-500">No historical assignment records recorded yet.</p>
+        ) : (
+          <div className="overflow-x-auto border border-gray-200 rounded-xl">
             <table className="w-full text-sm text-left">
-              <thead className="bg-slate-800/50 text-slate-300 font-semibold border-b border-white/10">
+              <thead className="bg-gray-50 text-gray-600 border-b border-gray-200">
                 <tr>
-                  <th className="px-6 py-4">Date Range</th>
-                  <th className="px-6 py-4">Activity Name</th>
-                  <th className="px-6 py-4 text-right">Applicability</th>
+                  <th className="px-4 py-3 font-semibold">Effective Date</th>
+                  <th className="px-4 py-3 font-semibold">Department</th>
+                  <th className="px-4 py-3 font-semibold">Team</th>
+                  <th className="px-4 py-3 font-semibold">Position</th>
+                  <th className="px-4 py-3 font-semibold">Change Type</th>
+                  <th className="px-4 py-3 font-semibold">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/5 text-slate-400">
-                {[
-                  { date: "Feb 16 - Apr 23, 2026", activity: "Goal Setting & Add/Drop Approval", target: "Undergraduate Regular" },
-                  { date: "Feb 09 - May 29, 2026", activity: "Continuous Mid-Term Assessment", target: "Undergraduate Regular" },
-                  { date: "Feb 09 - Jun 07, 2026", activity: "Final Grade Submission & Review", target: "Undergraduate Regular" },
-                ].map((row, idx) => (
-                  <tr key={idx} className="hover:bg-white/5 transition-colors">
-                    <td className="px-6 py-4 font-medium text-slate-200">{row.date}</td>
-                    <td className="px-6 py-4">{row.activity}</td>
-                    <td className="px-6 py-4 text-right">
-                      <span className="inline-flex rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-300 border border-slate-700">
-                        {row.target}
+              <tbody className="divide-y divide-gray-100">
+                {assignments.map((a) => (
+                  <tr key={a._id}>
+                    <td className="px-4 py-3">{new Date(a.effectiveDate).toLocaleDateString()}</td>
+                    <td className="px-4 py-3">{a.department?.name || "-"}</td>
+                    <td className="px-4 py-3">{a.team?.name || "None"}</td>
+                    <td className="px-4 py-3">{a.position || "-"}</td>
+                    <td className="px-4 py-3 capitalize">{(a.changeType || "").replace(/_/g, " ")}</td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                          a.isCurrent ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600"
+                        }`}
+                      >
+                        {a.isCurrent ? "Current" : "Historical"}
                       </span>
                     </td>
                   </tr>
@@ -150,7 +167,7 @@ export default function EmployeeProfilePage() {
               </tbody>
             </table>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
