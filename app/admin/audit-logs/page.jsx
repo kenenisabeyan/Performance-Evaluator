@@ -93,7 +93,6 @@ export default function AdminAuditLogsPage() {
           <option value="EmploymentAssignment">EmploymentAssignment</option>
           <option value="Evaluation">Evaluation</option>
           <option value="Task">Task</option>
-          <option value="Goal">Goal</option>
         </select>
         <input
           type="date"
