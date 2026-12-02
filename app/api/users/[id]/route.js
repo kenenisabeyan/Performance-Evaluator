@@ -275,6 +275,22 @@ export async function DELETE(request, { params }) {
       return apiError(404, 'User not found');
     }
 
+    if (deletedUser.department) {
+      await Department.findByIdAndUpdate(deletedUser.department, { $pull: { employees: deletedUser._id } });
+    }
+    if (deletedUser.team) {
+      await Team.findByIdAndUpdate(deletedUser.team, { $pull: { members: deletedUser._id } });
+    }
+
+    await recordAudit({
+      actor: auth.user,
+      action: 'USER_STATUS_CHANGED',
+      targetEntity: 'User',
+      targetId: deletedUser._id,
+      summary: `Deleted user record ${deletedUser.employeeId || deletedUser._id}`,
+      correlationId: getCorrelationId(request),
+    });
+
     return NextResponse.json({
       success: true,
       message: 'User deleted successfully',

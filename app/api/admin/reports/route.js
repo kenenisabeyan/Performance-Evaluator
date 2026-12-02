@@ -126,7 +126,7 @@ async function generateUsersReport(dateFilter) {
 
 async function generateDepartmentsReport(dateFilter) {
   const departments = await Department.find({ isActive: true })
-    .populate('employees', 'firstName lastName email role position')
+    .populate('employees', 'firstName lastName email role position isActive')
     .sort({ name: 1 });
 
   const deptStats = departments.map(dept => ({

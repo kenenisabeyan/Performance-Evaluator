@@ -131,6 +131,26 @@ export async function PUT(request, { params }) {
 
     await department.save();
 
+    // Cascade-recompute ancestors for any descendants when parentUnit changes
+    if (prevState.parentUnit !== toIdString(department.parentUnit)) {
+      const descendants = await Department.find({ ancestors: department._id }).select('_id parentUnit');
+      if (descendants.length > 0) {
+        const allDepts = await Department.find({}).select('_id parentUnit');
+        const parentMap = new Map(allDepts.map((d) => [d._id.toString(), toIdString(d.parentUnit)]));
+        for (const desc of descendants) {
+          const chain = [];
+          let curr = parentMap.get(desc._id.toString());
+          const guard = new Set();
+          while (curr && !guard.has(curr)) {
+            guard.add(curr);
+            chain.unshift(curr);
+            curr = parentMap.get(curr);
+          }
+          await Department.updateOne({ _id: desc._id }, { $set: { ancestors: chain } });
+        }
+      }
+    }
+
     await recordAudit({
       actor: auth.user,
       action: 'DEPARTMENT_UPDATED',
