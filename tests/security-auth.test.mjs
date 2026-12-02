@@ -1,4 +1,4 @@
-import { describe, it, beforeEach, afterEach, mock } from 'node:test';
+import { describe, it, before, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
@@ -66,7 +66,10 @@ function runPreSaveHook(doc) {
   });
 }
 
-function runPreFindOneAndUpdateHook(queryCtx) {
+function runPreFindOneAndUpdateHook(id, update) {
+  const queryCtx = new mongoose.Query({}, {}, User, User.collection);
+  queryCtx.setQuery({ _id: id });
+  queryCtx.setUpdate(update);
   return new Promise((resolve, reject) => {
     User.schema.s.hooks.execPre('findOneAndUpdate', queryCtx, [], (err) => {
       if (err) reject(err);
@@ -109,8 +112,13 @@ describe('Phase 01 Security & Authentication Test Suite', () => {
   let deptA;
   let teamA;
   let teamB;
+  let fixturePasswordHash;
 
   const authorize = authOptions.providers[0].options.authorize;
+
+  before(async () => {
+    fixturePasswordHash = await bcrypt.hash('Password1!', 10);
+  });
 
   beforeEach(async () => {
     resetRateLimits();
@@ -120,11 +128,12 @@ describe('Phase 01 Security & Authentication Test Suite', () => {
     teamA = new Team({ _id: new mongoose.Types.ObjectId(), name: 'Team Alpha', code: 'TA', department: deptA._id, isActive: true });
     teamB = new Team({ _id: new mongoose.Types.ObjectId(), name: 'Team Beta', code: 'TB', department: deptA._id, isActive: true });
 
-    const mkUser = async (overrides) => {
+    const mkUser = (overrides) => {
       const u = new User({
         _id: new mongoose.Types.ObjectId(),
         firstName: 'Test',
         lastName: 'User',
+        password: fixturePasswordHash,
         role: 'employee',
         isActive: true,
         approvalStatus: 'approved',
@@ -132,53 +141,48 @@ describe('Phase 01 Security & Authentication Test Suite', () => {
         permissions: ['evaluate_self', 'evaluate_peer'],
         ...overrides,
       });
-      await runPreSaveHook(u);
+      u.isNew = false;
+      u.unmarkModified('password');
       return u;
     };
 
-    adminUser = await mkUser({
+    adminUser = mkUser({
       email: 'admin@test.local',
-      password: 'Password1!',
       role: 'admin',
       employeeId: 'ADM900',
       permissions: ['manage_users', 'manage_departments', 'approve_results', 'view_reports'],
     });
-    leaderUser = await mkUser({
+    leaderUser = mkUser({
       email: 'leader@test.local',
-      password: 'Password1!',
       role: 'team-leader',
       department: deptA._id,
       team: teamA._id,
       employeeId: 'TL900',
       permissions: ['create_task', 'edit_task', 'evaluate_peer', 'evaluate_self', 'view_reports'],
     });
-    employeeUser = await mkUser({
+    employeeUser = mkUser({
       email: 'emp1@test.local',
-      password: 'Password1!',
       role: 'employee',
       department: deptA._id,
       team: teamA._id,
       employeeId: 'EMP901',
     });
-    peerUser = await mkUser({
+    peerUser = mkUser({
       email: 'emp2@test.local',
-      password: 'Password1!',
       role: 'employee',
       department: deptA._id,
       team: teamA._id,
       employeeId: 'EMP902',
     });
-    otherTeamUser = await mkUser({
+    otherTeamUser = mkUser({
       email: 'emp3@test.local',
-      password: 'Password1!',
       role: 'employee',
       department: deptA._id,
       team: teamB._id,
       employeeId: 'EMP903',
     });
-    inactiveUser = await mkUser({
+    inactiveUser = mkUser({
       email: 'inactive@test.local',
-      password: 'Password1!',
       role: 'employee',
       isActive: false,
       approvalStatus: 'pending',
@@ -291,7 +295,7 @@ describe('Phase 01 Security & Authentication Test Suite', () => {
     mock.method(User, 'countDocuments', async () => store.users.length);
 
     mock.method(User, 'findByIdAndUpdate', async (id, update = {}) => {
-      await runPreFindOneAndUpdateHook({ getUpdate: () => update });
+      await runPreFindOneAndUpdateHook(id, update);
       const user = store.users.find((u) => u._id.toString() === String(id));
       if (!user) return null;
       const setData = update.$set ? update.$set : update;
