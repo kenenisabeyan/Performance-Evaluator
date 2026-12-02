@@ -1,61 +1,119 @@
 import { NextResponse } from 'next/server';
+import crypto from 'node:crypto';
 import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
-import bcrypt from 'bcryptjs';
+import { apiError, handleApiError } from '@/lib/authz';
+import {
+  getDefaultPermissionsForRole,
+  isValidEmail,
+  sanitizeString,
+  validatePasswordStrength,
+} from '@/lib/validation';
+import { checkRateLimit, getClientKey } from '@/lib/rateLimit';
+
+async function generateUniqueEmployeeId() {
+  const count = await User.countDocuments();
+  const baseCandidate = `EMP${String(count + 1).padStart(3, '0')}`;
+  const exists = await User.exists({ employeeId: baseCandidate });
+  if (!exists) return baseCandidate;
+
+  // Fallback to collision-free suffix for concurrent registrations
+  return `EMP${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+}
 
 export async function POST(request) {
   try {
-    const { firstName, lastName, email, password, role } = await request.json();
+    const rate = checkRateLimit(getClientKey(request, 'register'), { windowMs: 60_000, max: 10 });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'Too many registration attempts. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+      );
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return apiError(400, 'Invalid JSON request body');
+    }
+
+    const firstName = sanitizeString(body?.firstName, 80);
+    const lastName = sanitizeString(body?.lastName, 80);
+    const email = sanitizeString(body?.email, 160).toLowerCase();
+    const password = typeof body?.password === 'string' ? body.password : '';
+    const requestedRole = body?.role;
 
     if (!firstName || !lastName || !email || !password) {
-      return NextResponse.json({ 
-        error: 'Missing required fields: firstName, lastName, email, password' 
-      }, { status: 400 });
+      return apiError(400, 'Missing required fields: firstName, lastName, email, password');
+    }
+
+    if (!isValidEmail(email)) {
+      return apiError(422, 'Invalid email format');
+    }
+
+    if (requestedRole !== undefined && requestedRole !== null && requestedRole !== 'employee') {
+      return apiError(403, 'Unauthorized role assignment during registration');
+    }
+
+    const pwCheck = validatePasswordStrength(password);
+    if (!pwCheck.valid) {
+      return apiError(422, pwCheck.message);
     }
 
     await connectDB();
 
-    // Check if user already exists
-    const existingUser = await User.findOne({ email: email.toLowerCase() });
+    const existingUser = await User.findOne({ email }).select('_id');
     if (existingUser) {
-      return NextResponse.json({ error: 'User with this email already exists' }, { status: 400 });
+      return apiError(409, 'User with this email already exists');
     }
 
-    // Generate employee ID
-    const employeeCount = await User.countDocuments();
-    const employeeId = `EMP${String(employeeCount + 1).padStart(3, '0')}`;
+    // Retry only on employeeId collision; email duplicate always yields 409
+    let createdUser = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const employeeId = await generateUniqueEmployeeId();
+      try {
+        const newUser = new User({
+          firstName,
+          lastName,
+          email,
+          password, // Hashed exactly once by User pre('save') hook
+          role: 'employee',
+          position: 'Employee',
+          employeeId,
+          isActive: false,
+          approvalStatus: 'pending',
+          permissions: getDefaultPermissionsForRole('employee'),
+        });
+        createdUser = await newUser.save();
+        break;
+      } catch (err) {
+        if (err?.code === 11000 && err?.keyPattern?.employeeId && attempt < 2) {
+          continue;
+        }
+        if (err?.code === 11000) {
+          return apiError(409, 'User with this email or employee ID already exists');
+        }
+        throw err;
+      }
+    }
 
-    // Hash password
-    const salt = await bcrypt.genSalt(12);
-    const hashedPassword = await bcrypt.hash(password, salt);
-
-    // Set default permissions based on role
-    let permissions = ['evaluate_self', 'evaluate_peer'];
-
-    // Create new user
-    const newUser = new User({
-      firstName,
-      lastName,
-      email: email.toLowerCase(),
-      password: hashedPassword,
-      role: 'employee', // Always force 'employee' for public registration
-      position: 'Employee', // Default position
-      employeeId: employeeId,
-      isActive: false, // Must be approved by admin
-      permissions: permissions,
-    });
-
-    await newUser.save();
-
-    return NextResponse.json({
-      success: true,
-      message: 'Registration successful. Account pending admin approval.'
-    }, { status: 201 });
-
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'Registration successful. Account pending admin approval.',
+        user: {
+          id: createdUser._id.toString(),
+          employeeId: createdUser.employeeId,
+          email: createdUser.email,
+          role: createdUser.role,
+          isActive: createdUser.isActive,
+          approvalStatus: createdUser.approvalStatus,
+        },
+      },
+      { status: 201 }
+    );
   } catch (error) {
-    console.error('Public registration error:', error);
-    return NextResponse.json({ 
-      error: 'Internal server error',
-    }, { status: 500 });
+    return handleApiError(error);
   }
 }

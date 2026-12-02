@@ -1,118 +1,151 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
 import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
 import Department from '@/models/Department';
 import Team from '@/models/Team';
+import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import {
+  getDefaultPermissionsForRole,
+  isValidEmail,
+  isValidObjectId,
+  sanitizeString,
+  VALID_PERMISSIONS,
+  VALID_ROLES,
+  validatePasswordStrength,
+} from '@/lib/validation';
 
 // GET all users (admin only)
 export async function GET(request) {
   try {
-    const session = await getServerSession();
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
 
     await connectDB();
-    
+
     const { searchParams } = new URL(request.url);
     const role = searchParams.get('role');
     const department = searchParams.get('department');
     const team = searchParams.get('team');
     const isActive = searchParams.get('isActive');
-    
-    let query = {};
-    
-    if (role) query.role = role;
-    if (department) query.department = department;
-    if (team) query.team = team;
-    if (isActive !== null) query.isActive = isActive === 'true';
-    
+    const approvalStatus = searchParams.get('approvalStatus');
+
+    const query = {};
+
+    if (role) {
+      if (!VALID_ROLES.includes(role)) return apiError(400, 'Invalid role filter');
+      query.role = role;
+    }
+    if (department) {
+      if (!isValidObjectId(department)) return apiError(400, 'Invalid department ID');
+      query.department = department;
+    }
+    if (team) {
+      if (!isValidObjectId(team)) return apiError(400, 'Invalid team ID');
+      query.team = team;
+    }
+    if (isActive === 'true' || isActive === 'false') {
+      query.isActive = isActive === 'true';
+    }
+    if (approvalStatus && ['pending', 'approved', 'rejected'].includes(approvalStatus)) {
+      query.approvalStatus = approvalStatus;
+    }
+
+    const limitParam = parseInt(searchParams.get('limit') || '100', 10);
+    const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 200) : 100;
+
     const users = await User.find(query)
       .populate('department', 'name code')
       .populate('team', 'name code')
       .select('-password')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .limit(limit);
 
     return NextResponse.json(users);
   } catch (error) {
-    console.error('Error fetching users:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
 
 // POST create new user (admin only)
 export async function POST(request) {
   try {
-    const session = await getServerSession();
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return apiError(400, 'Invalid JSON request body');
+    }
+
+    const firstName = sanitizeString(body?.firstName, 80);
+    const lastName = sanitizeString(body?.lastName, 80);
+    const email = sanitizeString(body?.email, 160).toLowerCase();
+    const password = typeof body?.password === 'string' ? body.password : '';
+    const role = sanitizeString(body?.role || 'employee', 40);
+    const department = body?.department || undefined;
+    const team = body?.team || undefined;
+    const employeeId = sanitizeString(body?.employeeId, 40) || undefined;
+    const position = sanitizeString(body?.position, 100);
+    const phone = sanitizeString(body?.phone, 40);
+    const address = sanitizeString(body?.address, 200);
+    const permissions = Array.isArray(body?.permissions) ? body.permissions : undefined;
+
+    if (!firstName || !lastName || !email || !password) {
+      return apiError(400, 'Missing required fields: firstName, lastName, email, password');
+    }
+    if (!isValidEmail(email)) {
+      return apiError(422, 'Invalid email format');
+    }
+    if (!VALID_ROLES.includes(role)) {
+      return apiError(422, 'Invalid role');
+    }
+    const pwCheck = validatePasswordStrength(password);
+    if (!pwCheck.valid) {
+      return apiError(422, pwCheck.message);
+    }
+
+    if (permissions) {
+      const invalidPerms = permissions.filter((p) => !VALID_PERMISSIONS.includes(p));
+      if (invalidPerms.length > 0) {
+        return apiError(422, `Invalid permissions: ${invalidPerms.join(', ')}`);
+      }
     }
 
     await connectDB();
-    
-    const body = await request.json();
-    const {
-      firstName,
-      lastName,
-      email,
-      password,
-      role,
-      department,
-      team,
-      employeeId,
-      position,
-      phone,
-      address,
-      permissions
-    } = body;
 
-    // Check if user already exists
-    const existingUser = await User.findOne({ email: email.toLowerCase() });
+    const existingUser = await User.findOne({ email }).select('_id');
     if (existingUser) {
-      return NextResponse.json({ error: 'User with this email already exists' }, { status: 400 });
+      return apiError(409, 'User with this email already exists');
     }
 
-    // Check if employee ID already exists
     if (employeeId) {
-      const existingEmployeeId = await User.findOne({ employeeId });
+      const existingEmployeeId = await User.findOne({ employeeId }).select('_id');
       if (existingEmployeeId) {
-        return NextResponse.json({ error: 'Employee ID already exists' }, { status: 400 });
+        return apiError(409, 'Employee ID already exists');
       }
     }
 
-    // Validate department and team
     if (department) {
-      const deptExists = await Department.findById(department);
-      if (!deptExists) {
-        return NextResponse.json({ error: 'Department not found' }, { status: 400 });
-      }
+      if (!isValidObjectId(department)) return apiError(400, 'Invalid department ID');
+      const deptExists = await Department.findById(department).select('_id');
+      if (!deptExists) return apiError(400, 'Department not found');
     }
 
     if (team) {
-      const teamExists = await Team.findById(team);
-      if (!teamExists) {
-        return NextResponse.json({ error: 'Team not found' }, { status: 400 });
-      }
+      if (!isValidObjectId(team)) return apiError(400, 'Invalid team ID');
+      const teamExists = await Team.findById(team).select('_id');
+      if (!teamExists) return apiError(400, 'Team not found');
     }
 
-    // Set default permissions based on role
-    let defaultPermissions = [];
-    if (role === 'admin') {
-      defaultPermissions = ['manage_users', 'manage_departments', 'approve_results', 'view_reports'];
-    } else if (role === 'team-leader') {
-      defaultPermissions = ['create_task', 'edit_task', 'delete_task', 'evaluate_peer', 'evaluate_self', 'view_reports'];
-    } else if (role === 'employee') {
-      defaultPermissions = ['evaluate_self', 'evaluate_peer'];
-    }
+    const isActiveFlag = typeof body?.isActive === 'boolean' ? body.isActive : true;
 
     const user = new User({
       firstName,
       lastName,
-      email: email.toLowerCase(),
-      password,
+      email,
+      password, // Hashed once via User pre('save')
       role,
       department,
       team,
@@ -120,18 +153,27 @@ export async function POST(request) {
       position,
       phone,
       address,
-      permissions: permissions || defaultPermissions
+      isActive: isActiveFlag,
+      approvalStatus: isActiveFlag ? 'approved' : 'pending',
+      approvedBy: isActiveFlag ? auth.user._id : undefined,
+      approvedAt: isActiveFlag ? new Date() : undefined,
+      permissions: permissions || getDefaultPermissionsForRole(role),
     });
 
     await user.save();
 
-    // Remove password from response
+    if (department) {
+      await Department.findByIdAndUpdate(department, { $addToSet: { employees: user._id } });
+    }
+    if (team) {
+      await Team.findByIdAndUpdate(team, { $addToSet: { members: user._id } });
+    }
+
     const userResponse = user.toObject();
     delete userResponse.password;
 
     return NextResponse.json(userResponse, { status: 201 });
   } catch (error) {
-    console.error('Error creating user:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }

@@ -1,57 +1,82 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
 import Department from '@/models/Department';
 import Team from '@/models/Team';
+import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { escapeRegex, isValidObjectId, VALID_PERMISSIONS, VALID_ROLES } from '@/lib/validation';
 
 export async function GET(request) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
 
     await connectDB();
-    
-    // Get query parameters for filtering and pagination
+
     const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get('page')) || 1;
-    const limit = parseInt(searchParams.get('limit')) || 20;
+    const pageRaw = parseInt(searchParams.get('page') || '1', 10);
+    const limitRaw = parseInt(searchParams.get('limit') || '20', 10);
+    const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
+    const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 100) : 20;
+
     const role = searchParams.get('role');
     const department = searchParams.get('department');
     const isActive = searchParams.get('isActive');
+    const approvalStatus = searchParams.get('approvalStatus');
     const search = searchParams.get('search');
 
-    // Build filter query
     const filter = {};
-    
-    if (role) filter.role = role;
-    if (department) filter.department = department;
-    if (isActive !== null && isActive !== undefined) {
+
+    if (role) {
+      if (!VALID_ROLES.includes(role)) return apiError(400, 'Invalid role filter');
+      filter.role = role;
+    }
+
+    if (department) {
+      if (isValidObjectId(department)) {
+        filter.department = department;
+      } else {
+        const dept = await Department.findOne({
+          $or: [
+            { code: department.toUpperCase() },
+            { name: new RegExp(`^${escapeRegex(department)}$`, 'i') },
+          ],
+        }).select('_id');
+        if (!dept) {
+          return NextResponse.json({
+            success: true,
+            employees: [],
+            pagination: { page, limit, totalEmployees: 0, totalPages: 0, hasNext: false, hasPrev: false },
+            statistics: { roles: [], departments: [], total: 0 },
+          });
+        }
+        filter.department = dept._id;
+      }
+    }
+
+    if (isActive === 'true' || isActive === 'false') {
       filter.isActive = isActive === 'true';
     }
-    
-    if (search) {
+
+    if (approvalStatus && ['pending', 'approved', 'rejected'].includes(approvalStatus)) {
+      filter.approvalStatus = approvalStatus;
+    }
+
+    if (search && search.trim()) {
+      const safeSearch = escapeRegex(search.trim().slice(0, 80));
       filter.$or = [
-        { firstName: { $regex: search, $options: 'i' } },
-        { lastName: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { employeeId: { $regex: search, $options: 'i' } },
-        { position: { $regex: search, $options: 'i' } }
+        { firstName: { $regex: safeSearch, $options: 'i' } },
+        { lastName: { $regex: safeSearch, $options: 'i' } },
+        { email: { $regex: safeSearch, $options: 'i' } },
+        { employeeId: { $regex: safeSearch, $options: 'i' } },
+        { position: { $regex: safeSearch, $options: 'i' } },
       ];
     }
 
-    // Calculate pagination
     const skip = (page - 1) * limit;
-    
-    // Get total count for pagination
     const totalEmployees = await User.countDocuments(filter);
     const totalPages = Math.ceil(totalEmployees / limit);
 
-    // Get employees with pagination and population
     const employees = await User.find(filter)
       .select('-password')
       .populate('department', 'name code')
@@ -60,105 +85,163 @@ export async function GET(request) {
       .skip(skip)
       .limit(limit);
 
-    // Get summary statistics
     const stats = await User.aggregate([
-      { $group: { 
-        _id: '$role', 
-        count: { $sum: 1 },
-        activeCount: { 
-          $sum: { $cond: ['$isActive', 1, 0] } 
-        }
-      }},
-      { $sort: { count: -1 } }
+      {
+        $group: {
+          _id: '$role',
+          count: { $sum: 1 },
+          activeCount: { $sum: { $cond: ['$isActive', 1, 0] } },
+        },
+      },
+      { $sort: { count: -1 } },
     ]);
 
-    // Get department statistics
     const deptStats = await User.aggregate([
-      { $lookup: { 
-        from: 'departments', 
-        localField: 'department', 
-        foreignField: '_id', 
-        as: 'deptInfo' 
-      }},
+      {
+        $lookup: {
+          from: 'departments',
+          localField: 'department',
+          foreignField: '_id',
+          as: 'deptInfo',
+        },
+      },
       { $unwind: '$deptInfo' },
-      { $group: { 
-        _id: '$deptInfo.name', 
-        count: { $sum: 1 },
-        activeCount: { 
-          $sum: { $cond: ['$isActive', 1, 0] } 
-        }
-      }},
-      { $sort: { count: -1 } }
+      {
+        $group: {
+          _id: '$deptInfo.name',
+          count: { $sum: 1 },
+          activeCount: { $sum: { $cond: ['$isActive', 1, 0] } },
+        },
+      },
+      { $sort: { count: -1 } },
     ]);
 
     return NextResponse.json({
       success: true,
-      employees: employees,
+      employees,
       pagination: {
         page,
         limit,
         totalEmployees,
         totalPages,
         hasNext: page < totalPages,
-        hasPrev: page > 1
+        hasPrev: page > 1,
       },
       statistics: {
         roles: stats,
         departments: deptStats,
-        total: totalEmployees
-      }
+        total: totalEmployees,
+      },
     });
-
   } catch (error) {
-    console.error('Employees fetch error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
 
 export async function PUT(request) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return apiError(400, 'Invalid JSON request body');
     }
 
-    const body = await request.json();
-    const { employeeIds, updates } = body;
+    const { employeeIds, updates } = body || {};
 
-    if (!employeeIds || !Array.isArray(employeeIds) || !updates) {
-      return NextResponse.json({ 
-        error: 'Employee IDs array and updates object are required' 
-      }, { status: 400 });
+    if (!Array.isArray(employeeIds) || employeeIds.length === 0 || !updates || typeof updates !== 'object') {
+      return apiError(400, 'Employee IDs array and updates object are required');
+    }
+
+    if (employeeIds.length > 100) {
+      return apiError(400, 'Cannot update more than 100 employees at once');
+    }
+
+    if (!employeeIds.every((id) => isValidObjectId(id))) {
+      return apiError(400, 'All employeeIds must be valid identifiers');
+    }
+
+    const allowedUpdates = ['role', 'permissions', 'isActive', 'department', 'team'];
+    const updateKeys = Object.keys(updates);
+    if (updateKeys.length === 0) {
+      return apiError(400, 'No update fields provided');
+    }
+
+    const invalidUpdates = updateKeys.filter((key) => !allowedUpdates.includes(key));
+    if (invalidUpdates.length > 0) {
+      return apiError(400, `Invalid update fields: ${invalidUpdates.join(', ')}`);
+    }
+
+    const sanitizedUpdates = {};
+
+    if (updates.role !== undefined) {
+      if (!VALID_ROLES.includes(updates.role)) return apiError(422, 'Invalid role');
+      if (employeeIds.includes(auth.user._id.toString()) && updates.role !== 'admin') {
+        return apiError(400, 'Cannot demote your own admin account');
+      }
+      sanitizedUpdates.role = updates.role;
+    }
+
+    if (updates.permissions !== undefined) {
+      if (!Array.isArray(updates.permissions)) return apiError(422, 'Permissions must be an array');
+      const invalidPerms = updates.permissions.filter((p) => !VALID_PERMISSIONS.includes(p));
+      if (invalidPerms.length > 0) {
+        return apiError(422, `Invalid permissions: ${invalidPerms.join(', ')}`);
+      }
+      sanitizedUpdates.permissions = updates.permissions;
+    }
+
+    if (updates.isActive !== undefined) {
+      if (typeof updates.isActive !== 'boolean') return apiError(422, 'isActive must be boolean');
+      if (employeeIds.includes(auth.user._id.toString()) && updates.isActive === false) {
+        return apiError(400, 'Cannot deactivate your own account');
+      }
+      sanitizedUpdates.isActive = updates.isActive;
+      if (updates.isActive) {
+        sanitizedUpdates.approvalStatus = 'approved';
+        sanitizedUpdates.approvedBy = auth.user._id;
+        sanitizedUpdates.approvedAt = new Date();
+      }
     }
 
     await connectDB();
 
-    // Validate updates
-    const allowedUpdates = ['role', 'permissions', 'isActive', 'department', 'team'];
-    const updateKeys = Object.keys(updates);
-    const invalidUpdates = updateKeys.filter(key => !allowedUpdates.includes(key));
-    
-    if (invalidUpdates.length > 0) {
-      return NextResponse.json({ 
-        error: `Invalid update fields: ${invalidUpdates.join(', ')}` 
-      }, { status: 400 });
+    if (updates.department !== undefined) {
+      if (updates.department === null) {
+        sanitizedUpdates.department = null;
+      } else {
+        if (!isValidObjectId(updates.department)) return apiError(400, 'Invalid department ID');
+        const deptExists = await Department.findById(updates.department).select('_id');
+        if (!deptExists) return apiError(404, 'Department not found');
+        sanitizedUpdates.department = updates.department;
+      }
     }
 
-    // Update multiple employees
+    if (updates.team !== undefined) {
+      if (updates.team === null) {
+        sanitizedUpdates.team = null;
+      } else {
+        if (!isValidObjectId(updates.team)) return apiError(400, 'Invalid team ID');
+        const teamExists = await Team.findById(updates.team).select('_id');
+        if (!teamExists) return apiError(404, 'Team not found');
+        sanitizedUpdates.team = updates.team;
+      }
+    }
+
     const result = await User.updateMany(
       { _id: { $in: employeeIds } },
-      { $set: updates }
+      { $set: sanitizedUpdates, $inc: { tokenVersion: 1 } }
     );
 
     return NextResponse.json({
       success: true,
       message: `Updated ${result.modifiedCount} employee(s) successfully`,
-      modifiedCount: result.modifiedCount
+      modifiedCount: result.modifiedCount,
     });
-
   } catch (error) {
-    console.error('Employees bulk update error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }

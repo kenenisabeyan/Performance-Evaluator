@@ -64,6 +64,33 @@ const userSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  approvalStatus: {
+    type: String,
+    enum: ['pending', 'approved', 'rejected'],
+    default: 'pending'
+  },
+  approvedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  },
+  approvedAt: {
+    type: Date
+  },
+  rejectedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  },
+  rejectedAt: {
+    type: Date
+  },
+  rejectionReason: {
+    type: String,
+    trim: true
+  },
+  tokenVersion: {
+    type: Number,
+    default: 0
+  },
   lastLogin: {
     type: Date
   },
@@ -108,9 +135,24 @@ userSchema.pre('save', async function(next) {
   }
 });
 
+// Guard against direct password updates through findOneAndUpdate/findByIdAndUpdate
+// which would bypass pre('save') hashing and risk storing plaintext passwords.
+userSchema.pre('findOneAndUpdate', function(next) {
+  const update = this.getUpdate() || {};
+  if (update.password !== undefined || update.$set?.password !== undefined) {
+    return next(new Error('Direct password updates via findOneAndUpdate are prohibited; use user.save()'));
+  }
+  next();
+});
+
 // Compare hashed password method for authentication
 userSchema.methods.comparePassword = async function(candidatePassword) {
   return bcrypt.compare(candidatePassword, this.password);
 };
+
+userSchema.index({ role: 1, isActive: 1 });
+userSchema.index({ team: 1, isActive: 1 });
+userSchema.index({ department: 1, isActive: 1 });
+userSchema.index({ approvalStatus: 1 });
 
 export default mongoose.models.User || mongoose.model('User', userSchema);

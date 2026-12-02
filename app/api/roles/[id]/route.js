@@ -1,111 +1,121 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
-import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
+import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { isValidObjectId, VALID_PERMISSIONS, VALID_ROLES } from '@/lib/validation';
 
 export async function PUT(request, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
+
+    const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return apiError(400, 'Invalid user ID');
     }
 
-    const { id } = params;
-    const body = await request.json();
-    const { role, permissions, isActive } = body;
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return apiError(400, 'Invalid JSON request body');
+    }
 
-    await connectDB();
+    const { role, permissions, isActive } = body || {};
 
-    // Find the user
-    const user = await User.findById(id);
+    const user = await User.findById(id).select('-password');
     if (!user) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+      return apiError(404, 'User not found');
     }
 
-    // Validate role if provided
-    if (role) {
-      const validRoles = ['admin', 'team-leader', 'employee'];
-      if (!validRoles.includes(role)) {
-        return NextResponse.json({ error: 'Invalid role' }, { status: 400 });
+    if (role !== undefined) {
+      if (!VALID_ROLES.includes(role)) {
+        return apiError(422, 'Invalid role');
+      }
+      if (id === auth.user._id.toString() && role !== 'admin') {
+        return apiError(400, 'Cannot demote your own admin account');
       }
     }
 
-    // Validate permissions if provided
-    if (permissions) {
-      const validPermissions = [
-        'create_task', 'edit_task', 'delete_task', 'evaluate_peer', 'evaluate_self',
-        'manage_users', 'manage_departments', 'approve_results', 'view_reports'
-      ];
-
-      const invalidPermissions = permissions.filter(p => !validPermissions.includes(p));
+    if (permissions !== undefined) {
+      if (!Array.isArray(permissions)) {
+        return apiError(422, 'Permissions must be an array');
+      }
+      const invalidPermissions = permissions.filter((p) => !VALID_PERMISSIONS.includes(p));
       if (invalidPermissions.length > 0) {
-        return NextResponse.json({ 
-          error: `Invalid permissions: ${invalidPermissions.join(', ')}` 
-        }, { status: 400 });
+        return apiError(422, `Invalid permissions: ${invalidPermissions.join(', ')}`);
       }
     }
 
-    // Update user
+    if (isActive !== undefined) {
+      if (typeof isActive !== 'boolean') {
+        return apiError(422, 'isActive must be a boolean');
+      }
+      if (id === auth.user._id.toString() && isActive === false) {
+        return apiError(400, 'Cannot deactivate your own account');
+      }
+    }
+
     const updateData = {};
-    if (role) updateData.role = role;
-    if (permissions) updateData.permissions = permissions;
-    if (typeof isActive === 'boolean') updateData.isActive = isActive;
+    if (role !== undefined) updateData.role = role;
+    if (permissions !== undefined) updateData.permissions = permissions;
+    if (typeof isActive === 'boolean') {
+      updateData.isActive = isActive;
+      if (isActive && user.approvalStatus === 'pending') {
+        updateData.approvalStatus = 'approved';
+        updateData.approvedBy = auth.user._id;
+        updateData.approvedAt = new Date();
+      }
+    }
+
+    if (Object.keys(updateData).length > 0) {
+      updateData.tokenVersion = (user.tokenVersion ?? 0) + 1;
+    }
 
     const updatedUser = await User.findByIdAndUpdate(
       id,
-      updateData,
+      { $set: updateData },
       { new: true, runValidators: true }
     ).select('-password');
 
     return NextResponse.json({
       success: true,
       message: 'User updated successfully',
-      user: updatedUser
+      user: updatedUser,
     });
-
   } catch (error) {
-    console.error('User update error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
 
 export async function DELETE(request, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
+
+    const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return apiError(400, 'Invalid user ID');
     }
 
-    const { id } = params;
-
-    await connectDB();
-
-    // Find the user
-    const user = await User.findById(id);
+    const user = await User.findById(id).select('_id tokenVersion');
     if (!user) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+      return apiError(404, 'User not found');
     }
 
-    // Prevent admin from deleting themselves
-    if (user._id.toString() === session.user.id) {
-      return NextResponse.json({ 
-        error: 'Cannot delete your own account' 
-      }, { status: 400 });
+    if (user._id.toString() === auth.user._id.toString()) {
+      return apiError(400, 'Cannot delete your own account');
     }
 
-    // Soft delete - set isActive to false instead of actually deleting
-    await User.findByIdAndUpdate(id, { isActive: false });
+    await User.findByIdAndUpdate(id, {
+      $set: { isActive: false },
+      $inc: { tokenVersion: 1 },
+    });
 
     return NextResponse.json({
       success: true,
-      message: 'User deactivated successfully'
+      message: 'User deactivated successfully',
     });
-
   } catch (error) {
-    console.error('User deletion error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }

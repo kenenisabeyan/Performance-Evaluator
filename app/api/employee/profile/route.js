@@ -1,159 +1,147 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
-import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
+import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { sanitizeString } from '@/lib/validation';
 
-export async function GET(request) {
+const PROTECTED_FIELDS = [
+  'role',
+  'permissions',
+  'isActive',
+  'employeeId',
+  'department',
+  'team',
+  'approvalStatus',
+  'approvedBy',
+  'approvedAt',
+  'tokenVersion',
+  'email',
+];
+
+export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth();
+    if (!auth.ok) return auth.response;
+
+    const user = await User.findById(auth.user._id)
+      .populate('department', 'name')
+      .populate('team', 'name')
+      .select('-password');
+
+    if (!user) {
+      return apiError(404, 'User not found');
     }
 
-    let profileData;
-    
-    try {
-      await connectDB();
-
-      // Fetch the current user's profile with department and team info
-      const user = await User.findById(session.user.id)
-        .populate('department', 'name')
-        .populate('team', 'name')
-        .select('-password');
-
-      if (!user) {
-        return NextResponse.json({ error: 'User not found' }, { status: 404 });
-      }
-
-      // Transform user data to match frontend expectations
-      profileData = {
-        id: user._id,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        fullName: `${user.firstName} ${user.lastName}`,
-        email: user.email,
-        phone: user.phone || '',
-        position: user.position || '',
-        department: user.department?.name || '',
-        team: user.team?.name || '',
-        employeeId: user.employeeId || '',
-        profileImage: user.profileImage || '/image/astuLogo.png',
-        gender: user.gender || '',
-        dob: user.dob || '',
-        country: user.country || '',
-        region: user.region || '',
-        level: user.level || '',
-        experience: user.experience || '',
-        field: user.field || '',
-        instName: user.instName || '',
-        emgName: user.emgName || '',
-        emgRelation: user.emgRelation || '',
-        emgContact: user.emgContact || '',
-        emgJob: user.emgJob || '',
-        isActive: user.isActive,
-        role: user.role,
-        createdAt: user.createdAt,
-        updatedAt: user.updatedAt
-      };
-    } catch (dbError) {
-      console.warn("MongoDB connection failed. Returning mock user profile.", dbError.message);
-      profileData = {
-        id: session.user.id || 'mock-id-123',
-        firstName: session.user.firstName || 'System',
-        lastName: session.user.lastName || 'User',
-        fullName: session.user.fullName || 'System User',
-        email: session.user.email || 'user@example.com',
-        phone: '+251 911 234 567',
-        position: session.user.position || 'Software Engineer',
-        department: 'Information Technology',
-        team: 'Development Team',
-        employeeId: 'EMP001',
-        profileImage: '/image/astuLogo.png',
-        gender: 'Male',
-        dob: '1990-01-01',
-        country: 'Ethiopia',
-        region: 'Oromia',
-        level: 'Senior',
-        experience: '5 Years',
-        field: 'Computer Science',
-        instName: 'ASTU',
-        emgName: 'Jane User',
-        emgRelation: 'Spouse',
-        emgContact: '+251 922 345 678',
-        emgJob: 'Teacher',
-        isActive: true,
-        role: session.user.role || 'employee',
-        createdAt: new Date(),
-        updatedAt: new Date()
-      };
-    }
+    const profileData = {
+      id: user._id,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      fullName: `${user.firstName} ${user.lastName}`.trim(),
+      email: user.email,
+      phone: user.phone || '',
+      address: user.address || '',
+      position: user.position || '',
+      department: user.department?.name || '',
+      team: user.team?.name || '',
+      employeeId: user.employeeId || '',
+      profileImage: user.profileImage || '/image/astuLogo.png',
+      isActive: user.isActive,
+      approvalStatus: user.approvalStatus,
+      role: user.role,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    };
 
     return NextResponse.json({ success: true, user: profileData });
   } catch (error) {
-    console.error('Error fetching employee profile:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
 
 export async function PUT(request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth();
+    if (!auth.ok) return auth.response;
+
+    const contentType = request.headers.get('content-type') || '';
+    let input = {};
+
+    if (contentType.includes('application/json')) {
+      try {
+        input = (await request.json()) || {};
+      } catch {
+        return apiError(400, 'Invalid JSON request body');
+      }
+    } else {
+      const formData = await request.formData();
+      for (const [key, value] of formData.entries()) {
+        input[key] = value;
+      }
     }
 
-    await connectDB();
+    // Reject attempts by non-admins to elevate privileges or alter administrative fields
+    if (auth.user.role !== 'admin') {
+      for (const field of PROTECTED_FIELDS) {
+        if (input[field] !== undefined && input[field] !== '') {
+          // Allow unchanged email/department echoed back from legacy edit form only if identical
+          if (field === 'email' && String(input.email).toLowerCase() === auth.user.email) {
+            continue;
+          }
+          if (field === 'department') {
+            continue;
+          }
+          return apiError(403, `Forbidden: cannot modify protected field "${field}"`);
+        }
+      }
+    }
 
-    const formData = await request.formData();
+    if (input.password !== undefined && String(input.password) !== '') {
+      return apiError(400, 'Use /api/auth/change-password to change your password');
+    }
+
     const updateData = {};
 
-    // Extract form data
-    const fields = [
-      'fullName', 'gender', 'dob', 'email', 'phone', 'country', 'region',
-      'position', 'level', 'experience', 'field', 'department', 'instName',
-      'emgName', 'emgRelation', 'emgContact', 'emgJob'
-    ];
-
-    fields.forEach(field => {
-      const value = formData.get(field);
-      if (value) {
-        updateData[field] = value.toString();
+    if (typeof input.firstName === 'string' && input.firstName.trim()) {
+      updateData.firstName = sanitizeString(input.firstName, 80);
+    }
+    if (typeof input.lastName === 'string' && input.lastName.trim()) {
+      updateData.lastName = sanitizeString(input.lastName, 80);
+    }
+    if (!updateData.firstName && !updateData.lastName && typeof input.fullName === 'string' && input.fullName.trim()) {
+      const parts = sanitizeString(input.fullName, 160).split(/\s+/).filter(Boolean);
+      if (parts.length > 0) {
+        updateData.firstName = parts[0];
+        if (parts.length > 1) {
+          updateData.lastName = parts.slice(1).join(' ');
+        }
       }
-    });
-
-    // Handle password update if provided
-    const password = formData.get('password');
-    if (password) {
-      const bcrypt = await import('bcryptjs');
-      updateData.password = await bcrypt.hash(password.toString(), 12);
     }
 
-    // Handle profile image upload if provided
-    const photo = formData.get('photo');
-    if (photo && photo instanceof File) {
-      // For now, we'll store the filename. In production, you'd upload to cloud storage
-      updateData.profileImage = `/uploads/${photo.name}`;
+    if (typeof input.phone === 'string') {
+      updateData.phone = sanitizeString(input.phone, 40);
+    }
+    if (typeof input.address === 'string') {
+      updateData.address = sanitizeString(input.address, 200);
+    } else if (typeof input.country === 'string' || typeof input.region === 'string') {
+      const combined = `${sanitizeString(input.country || '', 80)} ${sanitizeString(input.region || '', 80)}`.trim();
+      if (combined) updateData.address = combined;
     }
 
-    // Update the user
     const updatedUser = await User.findByIdAndUpdate(
-      session.user.id,
-      updateData,
+      auth.user._id,
+      { $set: updateData },
       { new: true, runValidators: true }
     ).select('-password');
 
     if (!updatedUser) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+      return apiError(404, 'User not found');
     }
 
-    return NextResponse.json({ 
-      success: true, 
+    return NextResponse.json({
+      success: true,
       message: 'Profile updated successfully',
-      user: updatedUser 
+      user: updatedUser,
     });
   } catch (error) {
-    console.error('Error updating employee profile:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }

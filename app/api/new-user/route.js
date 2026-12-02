@@ -1,185 +1,174 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import crypto from 'node:crypto';
 import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
 import Department from '@/models/Department';
 import Team from '@/models/Team';
-import bcrypt from 'bcryptjs';
+import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import {
+  escapeRegex,
+  getDefaultPermissionsForRole,
+  isValidEmail,
+  isValidObjectId,
+  sanitizeString,
+  VALID_ROLES,
+  validatePasswordStrength,
+} from '@/lib/validation';
+
+async function generateUniqueEmployeeId() {
+  const count = await User.countDocuments();
+  const baseCandidate = `EMP${String(count + 1).padStart(3, '0')}`;
+  const exists = await User.exists({ employeeId: baseCandidate });
+  if (!exists) return baseCandidate;
+  return `EMP${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+}
 
 export async function POST(request) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
 
     const formData = await request.formData();
-    
-    // Extract form data
-    const fullName = formData.get('fullName');
-    const gender = formData.get('gender');
-    const dob = formData.get('dob');
-    const email = formData.get('email');
-    const password = formData.get('password');
-    const phone = formData.get('phone');
-    const country = formData.get('country');
-    const region = formData.get('region');
-    const position = formData.get('position');
-    const role = formData.get('role');
-    const level = formData.get('level');
-    const experience = formData.get('experience');
-    const field = formData.get('field');
-    const department = formData.get('department');
-    const instName = formData.get('instName');
-    const emgName = formData.get('emgName');
-    const emgRelation = formData.get('emgRelation');
-    const emgContact = formData.get('emgContact');
-    const emgJob = formData.get('emgJob');
 
-    // Validate required fields
+    const fullName = sanitizeString(formData.get('fullName'), 160);
+    const email = sanitizeString(formData.get('email'), 160).toLowerCase();
+    const password = typeof formData.get('password') === 'string' ? formData.get('password') : '';
+    const phone = sanitizeString(formData.get('phone'), 40);
+    const country = sanitizeString(formData.get('country'), 80);
+    const region = sanitizeString(formData.get('region'), 80);
+    const position = sanitizeString(formData.get('position'), 100);
+    const role = sanitizeString(formData.get('role'), 40);
+    const department = sanitizeString(formData.get('department'), 100);
+    const team = sanitizeString(formData.get('team'), 100);
+    const customEmployeeId = sanitizeString(formData.get('employeeId'), 40);
+
     if (!fullName || !email || !password || !role || !position) {
-      return NextResponse.json({ 
-        error: 'Missing required fields: fullName, email, password, role, position' 
-      }, { status: 400 });
+      return apiError(400, 'Missing required fields: fullName, email, password, role, position');
     }
 
-    // Parse fullName into firstName and lastName
-    const nameParts = fullName.trim().split(' ');
-    let firstName = '';
-    let lastName = '';
-    
-    if (nameParts.length === 1) {
-      // Only one name provided, use it as firstName
-      firstName = nameParts[0];
-      lastName = 'Unknown'; // Provide a default lastName to satisfy validation
-    } else if (nameParts.length === 2) {
-      // Two names provided
-      firstName = nameParts[0];
-      lastName = nameParts[1];
-    } else {
-      // More than two names provided
-      firstName = nameParts[0];
-      lastName = nameParts.slice(1).join(' '); // Join remaining names as lastName
+    if (!isValidEmail(email)) {
+      return apiError(422, 'Invalid email format');
     }
+
+    if (!VALID_ROLES.includes(role)) {
+      return apiError(422, 'Invalid role specified');
+    }
+
+    const pwCheck = validatePasswordStrength(password);
+    if (!pwCheck.valid) {
+      return apiError(422, pwCheck.message);
+    }
+
+    const nameParts = fullName.split(/\s+/).filter(Boolean);
+    const firstName = nameParts[0];
+    const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : 'Staff';
 
     await connectDB();
 
-    // Resolve department if provided (by id, code, or name)
+    const existingUser = await User.findOne({ email }).select('_id');
+    if (existingUser) {
+      return apiError(409, 'User with this email already exists');
+    }
+
+    if (customEmployeeId) {
+      const existingEmpId = await User.findOne({ employeeId: customEmployeeId }).select('_id');
+      if (existingEmpId) {
+        return apiError(409, 'Employee ID already exists');
+      }
+    }
+
     let resolvedDepartment = null;
-    if (department && typeof department === 'string') {
-      const deptQuery = [];
-      // Try by ObjectId
-      if (department.match(/^[0-9a-fA-F]{24}$/)) {
+    if (department) {
+      const deptQuery = [
+        { code: department.toUpperCase() },
+        { name: new RegExp(`^${escapeRegex(department)}$`, 'i') },
+      ];
+      if (isValidObjectId(department)) {
         deptQuery.push({ _id: department });
       }
-      // Try by code (uppercase)
-      deptQuery.push({ code: department.toUpperCase() });
-      // Try by name (case-insensitive)
-      deptQuery.push({ name: new RegExp(`^${department}$`, 'i') });
-
       resolvedDepartment = await Department.findOne({ $or: deptQuery });
     }
 
-    // Check if user already exists
-    const existingUser = await User.findOne({ email: email.toLowerCase() });
-    if (existingUser) {
-      return NextResponse.json({ error: 'User with this email already exists' }, { status: 400 });
-    }
-
-    // Generate employee ID
-    const employeeCount = await User.countDocuments();
-    const employeeId = `EMP${String(employeeCount + 1).padStart(3, '0')}`;
-
-    // Hash password
-    const salt = await bcrypt.genSalt(12);
-    const hashedPassword = await bcrypt.hash(password, salt);
-
-    // Set default permissions based on role
-    let permissions = [];
-    switch (role) {
-      case 'admin':
-        permissions = ['manage_users', 'manage_departments', 'approve_results', 'view_reports'];
-        break;
-      case 'team-leader':
-        permissions = ['create_task', 'edit_task', 'evaluate_peer', 'evaluate_self', 'view_reports'];
-        break;
-      case 'employee':
-        permissions = ['evaluate_self', 'evaluate_peer'];
-        break;
-      default:
-        permissions = ['evaluate_self'];
-    }
-
-    // Create new user
-    const newUser = new User({
-      firstName: firstName,
-      lastName: lastName,
-      email: email.toLowerCase(),
-      password: hashedPassword,
-      role: role,
-      position: position,
-      phone: phone || '',
-      address: `${country || ''} ${region || ''}`.trim(),
-      employeeId: employeeId,
-      isActive: false,
-      permissions: permissions,
-      department: resolvedDepartment?._id,
-      // Additional fields can be stored in a separate collection or as metadata
-      metadata: {
-        gender,
-        dob,
-        level,
-        experience,
-        field,
-        instName,
-        emergencyContact: {
-          name: emgName,
-          relation: emgRelation,
-          contact: emgContact,
-          job: emgJob
-        }
+    let resolvedTeam = null;
+    if (team) {
+      const teamQuery = [
+        { code: team.toUpperCase() },
+        { name: new RegExp(`^${escapeRegex(team)}$`, 'i') },
+      ];
+      if (isValidObjectId(team)) {
+        teamQuery.push({ _id: team });
       }
-    });
+      resolvedTeam = await Team.findOne({ $or: teamQuery });
+    }
 
-    await newUser.save();
+    const isActiveFlag = formData.get('isActive') !== 'false';
+    const permissions = getDefaultPermissionsForRole(role);
 
-    // If department resolved, add user to department employees list
+    let newUser = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const employeeId = customEmployeeId || (await generateUniqueEmployeeId());
+      try {
+        const candidate = new User({
+          firstName,
+          lastName,
+          email,
+          password, // Hashed exactly once by User pre('save') hook
+          role,
+          position,
+          phone,
+          address: `${country} ${region}`.trim(),
+          employeeId,
+          isActive: isActiveFlag,
+          approvalStatus: isActiveFlag ? 'approved' : 'pending',
+          approvedBy: isActiveFlag ? auth.user._id : undefined,
+          approvedAt: isActiveFlag ? new Date() : undefined,
+          permissions,
+          department: resolvedDepartment?._id,
+          team: resolvedTeam?._id,
+        });
+        newUser = await candidate.save();
+        break;
+      } catch (err) {
+        if (err?.code === 11000 && !customEmployeeId && err?.keyPattern?.employeeId && attempt < 2) {
+          continue;
+        }
+        if (err?.code === 11000) {
+          return apiError(409, 'User with this email or employee ID already exists');
+        }
+        throw err;
+      }
+    }
+
     if (resolvedDepartment) {
       await Department.findByIdAndUpdate(resolvedDepartment._id, {
-        $addToSet: { employees: newUser._id }
+        $addToSet: { employees: newUser._id },
       });
     }
 
-    return NextResponse.json({
-      success: true,
-      message: 'User registered successfully',
-      user: {
-        id: newUser._id,
-        employeeId: newUser.employeeId,
-        fullName: newUser.fullName,
-        email: newUser.email,
-        role: newUser.role,
-        position: newUser.position
-      }
-    });
-
-  } catch (error) {
-    console.error('User registration error:', error);
-    
-    // Provide more specific error messages
-    if (error.name === 'ValidationError') {
-      const validationErrors = Object.values(error.errors).map(err => err.message);
-      return NextResponse.json({ 
-        error: 'Validation failed',
-        details: validationErrors
-      }, { status: 400 });
+    if (resolvedTeam) {
+      await Team.findByIdAndUpdate(resolvedTeam._id, {
+        $addToSet: { members: newUser._id },
+      });
     }
-    
-    return NextResponse.json({ 
-      error: 'Internal server error',
-      message: error.message
-    }, { status: 500 });
+
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'User registered successfully',
+        user: {
+          id: newUser._id.toString(),
+          employeeId: newUser.employeeId,
+          fullName: newUser.fullName,
+          email: newUser.email,
+          role: newUser.role,
+          position: newUser.position,
+          isActive: newUser.isActive,
+          approvalStatus: newUser.approvalStatus,
+        },
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    return handleApiError(error);
   }
 }

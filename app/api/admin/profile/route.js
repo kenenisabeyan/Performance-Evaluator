@@ -1,25 +1,19 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
-import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
+import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { sanitizeString } from '@/lib/validation';
 
 export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
 
-    await connectDB();
-    
-    const user = await User.findById(session.user.id)
+    const user = await User.findById(auth.user._id)
       .select('-password')
       .populate('department team');
 
     if (!user) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+      return apiError(404, 'User not found');
     }
 
     return NextResponse.json({
@@ -42,52 +36,70 @@ export async function GET() {
         lastLogin: user.lastLogin,
         permissions: user.permissions,
         createdAt: user.createdAt,
-        updatedAt: user.updatedAt
-      }
+        updatedAt: user.updatedAt,
+      },
     });
   } catch (error) {
-    console.error('Admin profile error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
 
 export async function PUT(request) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return apiError(400, 'Invalid JSON request body');
     }
 
-    const body = await request.json();
-    const { firstName, lastName, phone, address, profileImage } = body;
+    const protectedFields = ['role', 'permissions', 'isActive', 'password', 'employeeId', 'tokenVersion', 'approvalStatus'];
+    for (const field of protectedFields) {
+      if (body?.[field] !== undefined) {
+        return apiError(403, `Forbidden: cannot modify protected field "${field}" via profile endpoint`);
+      }
+    }
 
-    await connectDB();
-    
+    const updateData = {};
+    if (body?.firstName !== undefined) {
+      const firstName = sanitizeString(body.firstName, 80);
+      if (!firstName) return apiError(422, 'firstName cannot be empty');
+      updateData.firstName = firstName;
+    }
+    if (body?.lastName !== undefined) {
+      const lastName = sanitizeString(body.lastName, 80);
+      if (!lastName) return apiError(422, 'lastName cannot be empty');
+      updateData.lastName = lastName;
+    }
+    if (body?.phone !== undefined) updateData.phone = sanitizeString(body.phone, 40);
+    if (body?.address !== undefined) updateData.address = sanitizeString(body.address, 200);
+    if (body?.profileImage !== undefined) {
+      const img = sanitizeString(body.profileImage, 300);
+      if (img && !img.startsWith('/image/')) {
+        return apiError(422, 'Invalid profile image path');
+      }
+      updateData.profileImage = img;
+    }
+
     const updatedUser = await User.findByIdAndUpdate(
-      session.user.id,
-      {
-        firstName,
-        lastName,
-        phone,
-        address,
-        profileImage,
-        updatedAt: new Date()
-      },
+      auth.user._id,
+      { $set: updateData },
       { new: true, runValidators: true }
     ).select('-password');
 
     if (!updatedUser) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+      return apiError(404, 'User not found');
     }
 
     return NextResponse.json({
       success: true,
       message: 'Profile updated successfully',
-      user: updatedUser
+      user: updatedUser,
     });
   } catch (error) {
-    console.error('Admin profile update error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
