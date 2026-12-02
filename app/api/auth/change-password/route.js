@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import User from '@/models/User';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { getCorrelationId, recordAudit } from '@/lib/audit';
 import { validatePasswordStrength } from '@/lib/validation';
 import { checkRateLimit, getClientKey } from '@/lib/rateLimit';
 
@@ -56,6 +57,15 @@ export async function POST(request) {
     user.password = newPassword; // Hashed once by User pre('save') hook
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
+
+    await recordAudit({
+      actor: auth.user,
+      action: 'PASSWORD_CHANGED',
+      targetEntity: 'User',
+      targetId: user._id,
+      summary: `Password changed for ${user.employeeId || user._id}`,
+      correlationId: getCorrelationId(request),
+    });
 
     return NextResponse.json({
       success: true,
