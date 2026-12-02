@@ -492,6 +492,8 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     const res = await empProfilePut(new Request('http://localhost/api/employee/profile', { method: 'PUT', body: fd }));
     assert.equal(res.status, 200);
     const body = await res.json();
+    assert.equal(body.user.department?.name, 'Computer Science & Engineering');
+    assert.equal(body.user.team?.name, 'Systems Engineering Team');
     if (body.user.profileImage?.startsWith('/uploads/profiles/')) {
       uploadedFilesToCleanup.push(body.user.profileImage);
     }
