@@ -122,4 +122,9 @@ height:100%;
   body {
     @apply bg-background text-foreground;
   }
+  input,
+  select,
+  textarea {
+    color: #111827;
+  }
 }
