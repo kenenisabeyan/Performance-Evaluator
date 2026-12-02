@@ -8,6 +8,8 @@ import Department from '@/models/Department';
 import Team from '@/models/Team';
 import Task from '@/models/Task';
 import Evaluation from '@/models/Evaluation';
+import AuditLog from '@/models/AuditLog';
+import EmploymentAssignment from '@/models/EmploymentAssignment';
 import { authOptions } from '@/lib/authOptions';
 import { resetRateLimits } from '@/lib/rateLimit';
 
@@ -380,6 +382,15 @@ describe('Phase 01 Security & Authentication Test Suite', () => {
       const idx = store.evaluations.findIndex((e) => e._id.toString() === this._id.toString());
       if (idx >= 0) store.evaluations[idx] = this;
       else store.evaluations.push(this);
+      return this;
+    });
+
+    mock.method(AuditLog.prototype, 'save', async function () {
+      return this;
+    });
+
+    mock.method(EmploymentAssignment, 'findOneAndUpdate', () => makeQuery(null));
+    mock.method(EmploymentAssignment.prototype, 'save', async function () {
       return this;
     });
   });
