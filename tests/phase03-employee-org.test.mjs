@@ -114,7 +114,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
 
   after(async () => {
     for (const relPath of uploadedFilesToCleanup) {
-      const cleanRel = relPath.replace(/^\/+/, '');
+      const cleanRel = relPath.replace(/^\/api\//, '/').replace(/^\/+/, '');
       const full = path.join(process.cwd(), 'public', cleanRel);
       if (fs.existsSync(full)) {
         fs.rmSync(full, { force: true });
@@ -352,7 +352,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     const validPng = makePngFile('profile.png', 128);
     const savedPath = await saveProfileImage(validPng);
     uploadedFilesToCleanup.push(savedPath);
-    assert.match(savedPath, /^\/uploads\/profiles\/[0-9a-f-]+\.png$/i);
+    assert.match(savedPath, /^\/api\/uploads\/profiles\/[0-9a-f-]+\.png$/i);
 
     const spoofedFile = new File([Buffer.from('<html>bad</html>')], 'evil.png', { type: 'image/png' });
     await assert.rejects(() => saveProfileImage(spoofedFile), UploadValidationError);
@@ -494,7 +494,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     const body = await res.json();
     assert.equal(body.user.department?.name, 'Computer Science & Engineering');
     assert.equal(body.user.team?.name, 'Systems Engineering Team');
-    if (body.user.profileImage?.startsWith('/uploads/profiles/')) {
+    if (body.user.profileImage?.startsWith('/api/uploads/profiles/')) {
       uploadedFilesToCleanup.push(body.user.profileImage);
     }
 
@@ -503,7 +503,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     assert.equal(refreshed.role, 'employee');
     assert.equal(refreshed.employeeId, 'EMP301');
     assert.deepEqual(refreshed.skills, ['TypeScript', 'MongoDB']);
-    assert.match(refreshed.profileImage, /^\/uploads\/profiles\/.+\.png$/);
+    assert.match(refreshed.profileImage, /^\/api\/uploads\/profiles\/.+\.png$/);
   });
 
   it('13. Account approve activates user; reject deactivates and bumps tokenVersion', async () => {
