@@ -65,6 +65,7 @@ export const config = {
     '/team-leader/:path*',
     '/employee/:path*',
     '/profile/:path*',
+    '/report/:path*',
     '/api/:path*',
   ],
 };

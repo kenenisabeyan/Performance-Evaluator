@@ -51,7 +51,7 @@ export default function Login() {
       })
 
       if (result?.error) {
-        setError('Invalid email or password')
+        setError(result.error !== 'CredentialsSignin' ? result.error : 'Invalid email or password')
       } else if (result?.ok) {
         console.log('Login successful')
       }
@@ -174,7 +174,7 @@ export default function Login() {
                   <Button
                     type="submit"
                     disabled={pending}
-                    className="w-full h-12 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-full transition-colors shadow-md"
+                    className="w-full h-12 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-full transition-colors shadow-md mt-2"
                   >
                     {pending ? (
                       <span className="flex items-center justify-center">
@@ -188,7 +188,7 @@ export default function Login() {
                   </Button>
                 </form>
 
-                <Separator className="my-5" />
+                <Separator className="my-6 bg-gray-100" />
                 
                 <div className="text-center">
                   <Link

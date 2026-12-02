@@ -280,7 +280,7 @@ export default function DepartmentManagement() {
               </Table>
             )}
           </CardContent>
+        </Card>
       </div>
-    </div>
   )
 }

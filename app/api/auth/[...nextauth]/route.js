@@ -12,7 +12,8 @@ export const authOptions = {
       name: 'Credentials',
       credentials: {
         email: { label: "Email", type: "email" },
-        password: { label: "Password", type: "password" }
+        password: { label: "Password", type: "password" },
+        role: { label: "Role", type: "text" }
       },
       async authorize(credentials) {
         console.log('🔐 Auth attempt for:', credentials.email);
@@ -31,13 +32,22 @@ export const authOptions = {
           
           console.log('🔍 Searching for user:', credentials.email);
           const user = await User.findOne({ 
-            email: credentials.email.toLowerCase(),
-            isActive: true 
+            email: credentials.email.toLowerCase()
           }).populate('department team');
 
           if (!user) {
             console.log('❌ User not found:', credentials.email);
             return null;
+          }
+
+          if (!user.isActive && user.role !== 'admin') {
+            console.log('❌ User account is inactive:', credentials.email);
+            throw new Error('Account pending admin approval');
+          }
+
+          if (credentials.role && credentials.role !== user.role) {
+            console.log('❌ Invalid portal for role:', credentials.email, 'Expected:', user.role, 'Got:', credentials.role);
+            throw new Error(`Please log in through the ${user.role === 'admin' ? 'Admin' : 'Employee'} Portal`);
           }
 
           console.log('✅ User found:', user.email, 'Role:', user.role);
