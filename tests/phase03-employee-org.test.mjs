@@ -214,8 +214,8 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
       academicRank: 'Lecturer',
       isActive: true,
       approvalStatus: 'approved',
-      emergencyContact: { name: 'Kebede A.', relationship: 'Father', phone: '+251911000111' },
-      administrativeMetadata: { officeLocation: 'Block 508', salaryGrade: 'ASTU-AC-04', notes: 'Restricted HR note' },
+      emergencyContact: { name: 'Kebede A.', relation: 'Father', contact: '+251911000111', occupation: 'Engineer' },
+      administrativeMetadata: { gender: 'male', country: 'Ethiopia', region: 'Oromia', level: 'MSc' },
     });
 
     empHR = await User.create({
@@ -284,9 +284,9 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     const assignments = await EmploymentAssignment.find({ employee: body.user._id });
     assert.equal(assignments.length, 1);
     assert.equal(assignments[0].isCurrent, true);
-    assert.equal(assignments[0].changeType, 'hire');
+    assert.equal(assignments[0].changeType, 'initial');
 
-    const logs = await AuditLog.find({ targetId: body.user._id, action: 'user.create' });
+    const logs = await AuditLog.find({ targetId: body.user.id, action: 'USER_CREATED' });
     assert.equal(logs.length, 1);
   });
 
@@ -407,7 +407,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     const page2 = await (await listEmployeesGet(new Request('http://localhost/api/admin/employees?limit=2&page=2&sortBy=employeeId&sortOrder=asc'))).json();
     assert.equal(page1.employees.length, 2);
     assert.equal(page2.employees.length, 2);
-    assert.equal(page1.pagination.total, 4);
+    assert.equal(page1.pagination.totalEmployees, 4);
     assert.notEqual(page1.employees[0].employeeId, page2.employees[0].employeeId);
   });
 
@@ -430,7 +430,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.employee.password, undefined);
-    assert.equal(data.employee.administrativeMetadata.salaryGrade, 'ASTU-AC-04');
+    assert.equal(data.employee.administrativeMetadata.region, 'Oromia');
     assert.equal(data.employee.emergencyContact.name, 'Kebede A.');
     assert.ok(Array.isArray(data.assignments));
     assert.ok(Array.isArray(data.auditLogs));
@@ -444,14 +444,21 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     );
     assert.equal(pwdAttempt.status, 400);
 
-    const updateRes = await updateEmployeeDetailPut(
+    const idRejectRes = await updateEmployeeDetailPut(
       makeJsonReq(`http://localhost/api/admin/employees/${empIT._id}`, 'PUT', {
         employeeId: 'TAMPERED-999',
+      }),
+      { params: { id: String(empIT._id) } }
+    );
+    assert.equal(idRejectRes.status, 400);
+
+    const updateRes = await updateEmployeeDetailPut(
+      makeJsonReq(`http://localhost/api/admin/employees/${empIT._id}`, 'PUT', {
         academicRank: 'Assistant Professor',
         skills: ['Distributed Systems', 'Go'],
-        qualifications: [{ degree: 'PhD', institution: 'ASTU', fieldOfStudy: 'CSE', year: 2024 }],
-        certifications: [{ name: 'Cloud Architect', issuer: 'CNCF', year: 2025 }],
-        administrativeMetadata: { officeLocation: 'Block 510', salaryGrade: 'ASTU-AC-05', notes: 'Promoted' },
+        qualifications: [{ degree: 'PhD', institution: 'ASTU', field: 'CSE', graduationYear: 2024 }],
+        certifications: [{ name: 'Cloud Architect', issuer: 'CNCF' }],
+        administrativeMetadata: { gender: 'male', country: 'Ethiopia', region: 'Addis Ababa', level: 'PhD' },
       }),
       { params: { id: String(empIT._id) } }
     );
@@ -460,18 +467,24 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     assert.equal(updated.employeeId, 'EMP301');
     assert.equal(updated.academicRank, 'Assistant Professor');
     assert.equal(updated.qualifications[0].degree, 'PhD');
-    assert.equal(updated.administrativeMetadata.salaryGrade, 'ASTU-AC-05');
+    assert.equal(updated.administrativeMetadata.level, 'PhD');
   });
 
-  it('12. Employee self-service profile update modifies personal fields & photo, ignores privilege escalation', async () => {
+  it('12. Employee self-service profile update modifies personal fields & photo, blocks privilege escalation', async () => {
     setSession(empIT);
+    const blockedFd = new FormData();
+    blockedFd.append('role', 'admin');
+    blockedFd.append('isActive', 'false');
+    blockedFd.append('employeeId', 'HACK-01');
+    const blockedRes = await empProfilePut(
+      new Request('http://localhost/api/employee/profile', { method: 'PUT', body: blockedFd })
+    );
+    assert.equal(blockedRes.status, 403);
+
     const png = makePngFile('self.png', 96);
     const fd = new FormData();
     fd.append('phone', '+251922334455');
     fd.append('skills', JSON.stringify(['TypeScript', 'MongoDB']));
-    fd.append('role', 'admin');
-    fd.append('isActive', 'false');
-    fd.append('employeeId', 'HACK-01');
     fd.append('photo', png);
 
     const res = await empProfilePut(new Request('http://localhost/api/employee/profile', { method: 'PUT', body: fd }));

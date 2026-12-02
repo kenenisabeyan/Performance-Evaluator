@@ -5,6 +5,7 @@ import { Users, Search, Eye, AlertCircle, X, Briefcase, Building2 } from 'lucide
 import { Card } from '@/components/ui/card'
 
 export default function TeamLeaderTeamsPage() {
+  const [teamInfo, setTeamInfo] = useState(null)
   const [members, setMembers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -22,7 +23,8 @@ export default function TeamLeaderTeamsPage() {
         const res = await fetch('/api/team/members')
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || 'Failed to fetch team members')
-        setMembers(Array.isArray(data.members) ? data.members : [])
+        setTeamInfo(data.team || null)
+        setMembers(Array.isArray(data.users) ? data.users : Array.isArray(data.members) ? data.members : [])
       } catch (err) {
         setError(err.message || 'Failed to load team roster')
       } finally {
@@ -65,6 +67,7 @@ export default function TeamLeaderTeamsPage() {
             <Users className="w-6 h-6 text-[#8D92EB]" /> Team Roster & Member Profiles
           </h1>
           <p className="text-sm text-gray-500 mt-1">
+            {teamInfo ? `Active Team: ${teamInfo.name} (${teamInfo.code}) — ` : ''}
             Inspect active team members, reporting hierarchy, and organizational placement.
           </p>
         </div>
