@@ -75,7 +75,7 @@ export default function AdminAuditLogsPage() {
           <Search className="w-4 h-4 text-gray-400 mr-2" />
           <input
             type="text"
-            placeholder="Filter by action (e.g. user.update)"
+            placeholder="Filter by action (e.g. USER_UPDATED)"
             value={filters.action}
             onChange={(e) => updateFilter('action', e.target.value)}
             className="w-full text-sm outline-none"
@@ -202,28 +202,31 @@ export default function AdminAuditLogsPage() {
             <div className="text-xs text-gray-600 space-y-1">
               <div>Target: <strong>{selectedLog.targetEntity}</strong> ({selectedLog.targetId || '—'})</div>
               <div>Summary: {selectedLog.summary || '—'}</div>
+              {selectedLog.correlationId && (
+                <div>Correlation ID: <span className="font-mono">{selectedLog.correlationId}</span></div>
+              )}
             </div>
-            {selectedLog.before && (
+            {(selectedLog.changes?.before || selectedLog.before) && (
               <div>
                 <div className="text-xs font-bold text-gray-700 mb-1">Before</div>
                 <pre className="p-3 bg-gray-50 rounded-xl text-xs overflow-x-auto border border-gray-200">
-                  {JSON.stringify(selectedLog.before, null, 2)}
+                  {JSON.stringify(selectedLog.changes?.before || selectedLog.before, null, 2)}
                 </pre>
               </div>
             )}
-            {selectedLog.after && (
+            {(selectedLog.changes?.after || selectedLog.after) && (
               <div>
                 <div className="text-xs font-bold text-gray-700 mb-1">After</div>
                 <pre className="p-3 bg-gray-50 rounded-xl text-xs overflow-x-auto border border-gray-200">
-                  {JSON.stringify(selectedLog.after, null, 2)}
+                  {JSON.stringify(selectedLog.changes?.after || selectedLog.after, null, 2)}
                 </pre>
               </div>
             )}
-            {selectedLog.metadata && (
+            {(selectedLog.changes || selectedLog.metadata) && (
               <div>
-                <div className="text-xs font-bold text-gray-700 mb-1">Metadata</div>
+                <div className="text-xs font-bold text-gray-700 mb-1">Recorded Details / Changes</div>
                 <pre className="p-3 bg-gray-50 rounded-xl text-xs overflow-x-auto border border-gray-200">
-                  {JSON.stringify(selectedLog.metadata, null, 2)}
+                  {JSON.stringify(selectedLog.changes || selectedLog.metadata, null, 2)}
                 </pre>
               </div>
             )}
