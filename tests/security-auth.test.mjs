@@ -294,22 +294,24 @@ describe('Phase 01 Security & Authentication Test Suite', () => {
 
     mock.method(User, 'countDocuments', async () => store.users.length);
 
-    mock.method(User, 'findByIdAndUpdate', async (id, update = {}) => {
-      await runPreFindOneAndUpdateHook(id, update);
-      const user = store.users.find((u) => u._id.toString() === String(id));
-      if (!user) return null;
-      const setData = update.$set ? update.$set : update;
-      for (const [k, v] of Object.entries(setData)) {
-        if (k.startsWith('$')) continue;
-        user[k] = v;
-      }
-      if (update.$inc) {
-        for (const [k, v] of Object.entries(update.$inc)) {
-          user[k] = (user[k] || 0) + v;
+    mock.method(User, 'findByIdAndUpdate', (id, update = {}) =>
+      makeQuery(async () => {
+        await runPreFindOneAndUpdateHook(id, update);
+        const user = store.users.find((u) => u._id.toString() === String(id));
+        if (!user) return null;
+        const setData = update.$set ? update.$set : update;
+        for (const [k, v] of Object.entries(setData)) {
+          if (k.startsWith('$')) continue;
+          user[k] = v;
         }
-      }
-      return user;
-    });
+        if (update.$inc) {
+          for (const [k, v] of Object.entries(update.$inc)) {
+            user[k] = (user[k] || 0) + v;
+          }
+        }
+        return user;
+      })
+    );
 
     mock.method(User.prototype, 'save', async function () {
       await this.validate();
