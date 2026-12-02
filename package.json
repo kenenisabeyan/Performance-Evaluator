@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --import ./tests/register-alias.mjs --test tests/*.test.mjs"
+    "test": "node --import ./tests/register-alias.mjs --test tests/*.test.mjs",
+    "migrate:phase02": "node --import ./tests/register-alias.mjs scripts/migrate-phase02.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.15",

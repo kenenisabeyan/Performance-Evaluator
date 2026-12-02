@@ -1,7 +1,6 @@
 'use client'
 
 import React, { useState, useEffect } from 'react'
-import AdminstractureNavBar from '@/app/employee/shared/admisteratur-navbar/NavbarAdmin'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -34,7 +33,9 @@ export default function DepartmentManagement() {
   const [formData, setFormData] = useState({
     name: '',
     code: '',
-    description: ''
+    description: '',
+    unitType: 'department',
+    parentUnit: ''
   })
 
   useEffect(() => {
@@ -64,10 +65,14 @@ export default function DepartmentManagement() {
       
       const method = editingDepartment ? 'PUT' : 'POST'
       
+      const payload = {
+        ...formData,
+        parentUnit: formData.parentUnit || null
+      }
       const response = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData)
+        body: JSON.stringify(payload)
       })
 
       if (!response.ok) {
@@ -75,11 +80,11 @@ export default function DepartmentManagement() {
         throw new Error(errorData.error || 'Failed to save department')
       }
 
-      const result = await response.json()
+      await response.json()
       setError('')
       setIsCreateDialogOpen(false)
       setEditingDepartment(null)
-      setFormData({ name: '', code: '', description: '' })
+      setFormData({ name: '', code: '', description: '', unitType: 'department', parentUnit: '' })
       fetchDepartments()
       
       alert(editingDepartment ? 'Department updated successfully!' : 'Department created successfully!')
@@ -93,7 +98,9 @@ export default function DepartmentManagement() {
     setFormData({
       name: dept.name,
       code: dept.code,
-      description: dept.description || ''
+      description: dept.description || '',
+      unitType: dept.unitType || 'department',
+      parentUnit: dept.parentUnit?._id || dept.parentUnit || ''
     })
     setIsCreateDialogOpen(true)
   }
@@ -119,7 +126,7 @@ export default function DepartmentManagement() {
   }
 
   const resetForm = () => {
-    setFormData({ name: '', code: '', description: '' })
+    setFormData({ name: '', code: '', description: '', unitType: 'department', parentUnit: '' })
     setEditingDepartment(null)
     setError('')
   }
@@ -178,6 +185,46 @@ export default function DepartmentManagement() {
                     required
                   />
                 </div>
+
+                <div>
+                  <Label htmlFor="unitType">Unit Type</Label>
+                  <select
+                    id="unitType"
+                    value={formData.unitType}
+                    onChange={(e) => setFormData({ ...formData, unitType: e.target.value })}
+                    className="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="university">University</option>
+                    <option value="college">College</option>
+                    <option value="school">School</option>
+                    <option value="institute">Institute</option>
+                    <option value="faculty">Faculty</option>
+                    <option value="directorate">Directorate</option>
+                    <option value="department">Department</option>
+                    <option value="administrative_office">Administrative Office</option>
+                    <option value="section">Section</option>
+                    <option value="team">Team</option>
+                  </select>
+                </div>
+
+                <div>
+                  <Label htmlFor="parentUnit">Parent Organizational Unit</Label>
+                  <select
+                    id="parentUnit"
+                    value={formData.parentUnit}
+                    onChange={(e) => setFormData({ ...formData, parentUnit: e.target.value })}
+                    className="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="">None (Root Unit)</option>
+                    {departments
+                      .filter((d) => !editingDepartment || d._id !== editingDepartment._id)
+                      .map((d) => (
+                        <option key={d._id} value={d._id}>
+                          {d.name} ({d.code})
+                        </option>
+                      ))}
+                  </select>
+                </div>
                 
                 <div>
                   <Label htmlFor="description">Description</Label>
@@ -230,6 +277,8 @@ export default function DepartmentManagement() {
                   <TableRow>
                     <TableHead>Department</TableHead>
                     <TableHead>Code</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Parent Unit</TableHead>
                     <TableHead>Description</TableHead>
                     <TableHead>Employees</TableHead>
                     <TableHead>Status</TableHead>
@@ -242,6 +291,12 @@ export default function DepartmentManagement() {
                       <TableCell className="font-medium">{dept.name}</TableCell>
                       <TableCell>
                         <Badge variant="secondary">{dept.code}</Badge>
+                      </TableCell>
+                      <TableCell className="capitalize">
+                        {(dept.unitType || 'department').replace(/_/g, ' ')}
+                      </TableCell>
+                      <TableCell>
+                        {dept.parentUnit?.name || 'Root'}
                       </TableCell>
                       <TableCell className="max-w-xs truncate">
                         {dept.description || 'No description'}
