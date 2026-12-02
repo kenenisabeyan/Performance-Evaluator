@@ -44,7 +44,7 @@ export default function AdminEmployeeDetailPage() {
     role: 'employee',
     isActive: true,
     employeeCategory: 'other',
-    employmentType: 'full-time',
+    employmentType: 'full_time',
     employmentStatus: 'active',
     hireDate: '',
     endDate: '',
@@ -111,7 +111,7 @@ export default function AdminEmployeeDetailPage() {
         role: emp.role || 'employee',
         isActive: Boolean(emp.isActive),
         employeeCategory: emp.employeeCategory || 'other',
-        employmentType: emp.employmentType || 'full-time',
+        employmentType: emp.employmentType || 'full_time',
         employmentStatus: emp.employmentStatus || 'active',
         hireDate: emp.hireDate ? String(emp.hireDate).slice(0, 10) : '',
         endDate: emp.endDate ? String(emp.endDate).slice(0, 10) : '',
@@ -141,7 +141,7 @@ export default function AdminEmployeeDetailPage() {
         supervisor: emp.supervisor?._id || emp.supervisor || '',
         position: emp.position || '',
         employeeCategory: emp.employeeCategory || 'other',
-        employmentType: emp.employmentType || 'full-time',
+        employmentType: emp.employmentType || 'full_time',
         changeType: 'transfer',
         effectiveDate: new Date().toISOString().slice(0, 10),
         reason: '',
@@ -489,11 +489,10 @@ export default function AdminEmployeeDetailPage() {
                 onChange={(e) => setProfileForm((p) => ({ ...p, employmentType: e.target.value }))}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
               >
-                <option value="full-time">Full-Time</option>
-                <option value="part-time">Part-Time</option>
+                <option value="full_time">Full-Time</option>
+                <option value="part_time">Part-Time</option>
                 <option value="contract">Contract</option>
-                <option value="visiting">Visiting</option>
-                <option value="probation">Probation</option>
+                <option value="temporary">Temporary</option>
               </select>
             </div>
             <div>
@@ -504,7 +503,6 @@ export default function AdminEmployeeDetailPage() {
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
               >
                 <option value="active">Active</option>
-                <option value="probation">Probation</option>
                 <option value="on_leave">On Leave</option>
                 <option value="suspended">Suspended</option>
                 <option value="terminated">Terminated</option>

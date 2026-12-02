@@ -17,7 +17,18 @@ import {
 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 
-const UNIT_TYPES = ['university', 'college', 'school', 'directorate', 'division', 'department', 'office', 'unit']
+const UNIT_TYPES = [
+  'university',
+  'college',
+  'school',
+  'institute',
+  'faculty',
+  'directorate',
+  'department',
+  'administrative_office',
+  'section',
+  'team',
+]
 
 function buildTreeNodes(units) {
   const map = new Map()

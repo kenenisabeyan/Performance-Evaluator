@@ -14,16 +14,14 @@ const CATEGORY_OPTIONS = [
 ]
 
 const EMPLOYMENT_TYPE_OPTIONS = [
-  { value: 'full-time', label: 'Full-Time' },
-  { value: 'part-time', label: 'Part-Time' },
+  { value: 'full_time', label: 'Full-Time' },
+  { value: 'part_time', label: 'Part-Time' },
   { value: 'contract', label: 'Contract' },
-  { value: 'visiting', label: 'Visiting' },
-  { value: 'probation', label: 'Probation' },
+  { value: 'temporary', label: 'Temporary' },
 ]
 
 const EMPLOYMENT_STATUS_OPTIONS = [
   { value: 'active', label: 'Active' },
-  { value: 'probation', label: 'Probation' },
   { value: 'on_leave', label: 'On Leave' },
   { value: 'inactive', label: 'Inactive' },
 ]
@@ -56,7 +54,7 @@ export default function AdminRegisterUserPage() {
     supervisor: '',
     position: '',
     employeeCategory: 'administrative',
-    employmentType: 'full-time',
+    employmentType: 'full_time',
     employmentStatus: 'active',
     hireDate: new Date().toISOString().slice(0, 10),
     academicRank: '',

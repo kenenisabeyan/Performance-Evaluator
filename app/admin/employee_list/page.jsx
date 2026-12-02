@@ -361,7 +361,6 @@ function AdminEmployeeDirectoryContent() {
           >
             <option value="">All Employment Statuses</option>
             <option value="active">Active</option>
-            <option value="probation">Probation</option>
             <option value="on_leave">On Leave</option>
             <option value="suspended">Suspended</option>
             <option value="terminated">Terminated</option>
@@ -616,7 +615,6 @@ function AdminEmployeeDirectoryContent() {
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
                 >
                   <option value="active">Active</option>
-                  <option value="probation">Probation</option>
                   <option value="on_leave">On Leave</option>
                   <option value="suspended">Suspended</option>
                   <option value="terminated">Terminated</option>

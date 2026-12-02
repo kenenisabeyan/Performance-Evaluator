@@ -209,7 +209,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
       team: teamAlpha._id,
       supervisor: leaderUser._id,
       employeeCategory: 'academic',
-      employmentType: 'full-time',
+      employmentType: 'full_time',
       employmentStatus: 'active',
       academicRank: 'Lecturer',
       isActive: true,
@@ -229,7 +229,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
       department: deptHR._id,
       employeeCategory: 'administrative',
       employmentType: 'contract',
-      employmentStatus: 'probation',
+      employmentStatus: 'on_leave',
       isActive: true,
       approvalStatus: 'approved',
     });
@@ -269,8 +269,8 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
         supervisor: String(leaderUser._id),
         position: 'Assistant Lecturer',
         employeeCategory: 'academic',
-        employmentType: 'full-time',
-        employmentStatus: 'probation',
+        employmentType: 'full_time',
+        employmentStatus: 'active',
         academicRank: 'Assistant Lecturer',
         specialization: 'Distributed Systems',
         isActive: 'true',
@@ -377,7 +377,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
   it('6. Directory filtering by role, category, employmentStatus, and approvalStatus', async () => {
     setSession(adminUser);
     const res = await listEmployeesGet(
-      new Request('http://localhost/api/admin/employees?employeeCategory=administrative&employmentStatus=probation')
+      new Request('http://localhost/api/admin/employees?employeeCategory=administrative&employmentStatus=on_leave')
     );
     const data = await res.json();
     assert.equal(data.employees.length, 1);
@@ -618,7 +618,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
       makeJsonReq('http://localhost/api/admin/departments', 'POST', {
         name: 'Software Engineering Unit',
         code: 'SEU',
-        unitType: 'unit',
+        unitType: 'section',
         parentUnit: String(deptCSE._id),
         manager: String(leaderUser._id),
       })
