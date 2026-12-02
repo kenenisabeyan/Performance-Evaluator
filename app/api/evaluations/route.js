@@ -1,86 +1,93 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import connectDB from '@/lib/mongodb';
 import Evaluation from '@/models/Evaluation';
 import Task from '@/models/Task';
 import User from '@/models/User';
+import { apiError, assertTeamScope, handleApiError, requireAuth, toIdString } from '@/lib/authz';
+import { isValidObjectId } from '@/lib/validation';
 
-// GET evaluations based on user role and permissions
+// GET evaluations based on user role, team scope, and permissions
 export async function GET(request) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuth();
+    if (!auth.ok) return auth.response;
 
     await connectDB();
-    
+
     const { searchParams } = new URL(request.url);
     const evaluationType = searchParams.get('evaluationType');
     const status = searchParams.get('status');
     const evaluatee = searchParams.get('evaluatee');
     const task = searchParams.get('task');
-    
-    let query = { isActive: true };
-    
-    if (evaluationType) query.evaluationType = evaluationType;
-    if (status) query.status = status;
-    if (evaluatee) query.evaluatee = evaluatee;
-    if (task) query.task = task;
-    
-    // Filter evaluations based on user role
-    if (session.user.role === 'employee') {
-      // Employees can see evaluations they created or evaluations of them
-      query.$or = [
-        { evaluator: session.user.id },
-        { evaluatee: session.user.id }
-      ];
-    } else if (session.user.role === 'team-leader') {
-      // Team leaders can see evaluations in their team
-      if (session.user.team) {
-        // Get team members
-        const teamMembers = await User.find({ 
-          team: session.user.team._id || session.user.team 
-        }).select('_id');
-        
-        const teamMemberIds = teamMembers.map(member => member._id);
-        
-        query.$or = [
-          { evaluator: { $in: teamMemberIds } },
-          { evaluatee: { $in: teamMemberIds } }
-        ];
+    const limitParam = parseInt(searchParams.get('limit') || '100', 10);
+    const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 200) : 100;
+
+    const query = { isActive: true };
+
+    if (evaluationType) {
+      if (!['self', 'peer', 'supervisor'].includes(evaluationType)) {
+        return apiError(400, 'Invalid evaluationType');
       }
+      query.evaluationType = evaluationType;
     }
-    // Admins can see all evaluations
-    
+    if (status) {
+      if (!['draft', 'submitted', 'reviewed', 'approved', 'rejected'].includes(status)) {
+        return apiError(400, 'Invalid evaluation status');
+      }
+      query.status = status;
+    }
+    if (evaluatee) {
+      if (!isValidObjectId(evaluatee)) return apiError(400, 'Invalid evaluatee ID');
+      query.evaluatee = evaluatee;
+    }
+    if (task) {
+      if (!isValidObjectId(task)) return apiError(400, 'Invalid task ID');
+      query.task = task;
+    }
+
+    const actor = auth.user;
+    if (actor.role === 'employee') {
+      query.$or = [{ evaluator: actor._id }, { evaluatee: actor._id }];
+    } else if (actor.role === 'team-leader') {
+      const actorTeamId = toIdString(actor.team);
+      if (!actorTeamId) {
+        return apiError(403, 'Team leader has no assigned team');
+      }
+      const teamMembers = await User.find({ team: actorTeamId }).select('_id');
+      const teamMemberIds = teamMembers.map((member) => member._id);
+      query.$or = [
+        { evaluator: { $in: teamMemberIds } },
+        { evaluatee: { $in: teamMemberIds } },
+      ];
+    }
+
     const evaluations = await Evaluation.find(query)
       .populate('task', 'title description category')
       .populate('evaluator', 'firstName lastName email employeeId')
       .populate('evaluatee', 'firstName lastName email employeeId')
       .populate('reviewedBy', 'firstName lastName email')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .limit(limit);
 
     return NextResponse.json(evaluations);
   } catch (error) {
-    console.error('Error fetching evaluations:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
 
-// POST create new evaluation
+// POST create new evaluation with strict role, ownership, and team-scope enforcement
 export async function POST(request) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth();
+    if (!auth.ok) return auth.response;
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return apiError(400, 'Invalid JSON request body');
     }
 
-    await connectDB();
-    
-    const body = await request.json();
     const {
       task,
       evaluatee,
@@ -89,63 +96,96 @@ export async function POST(request) {
       criteria,
       strengths,
       areasForImprovement,
-      recommendations
-    } = body;
+      recommendations,
+    } = body || {};
 
-    // Validate task
-    const taskExists = await Task.findById(task);
-    if (!taskExists) {
-      return NextResponse.json({ error: 'Task not found' }, { status: 400 });
+    if (!evaluatee || !isValidObjectId(String(evaluatee))) {
+      return apiError(400, 'Valid evaluatee ID is required');
     }
 
-    // Validate evaluatee
-    const evaluateeExists = await User.findById(evaluatee);
+    if (!['self', 'peer', 'supervisor'].includes(evaluationType)) {
+      return apiError(422, 'Invalid evaluationType');
+    }
+
+    if (!Array.isArray(criteria) || criteria.length === 0) {
+      return apiError(422, 'Evaluation criteria array is required');
+    }
+
+    if (!evaluationPeriod?.startDate || !evaluationPeriod?.endDate) {
+      return apiError(422, 'evaluationPeriod startDate and endDate are required');
+    }
+
+    await connectDB();
+
+    if (task !== undefined && task !== null) {
+      if (!isValidObjectId(String(task))) {
+        return apiError(400, 'Invalid task ID');
+      }
+      const taskExists = await Task.findById(task).select('_id');
+      if (!taskExists) {
+        return apiError(404, 'Task not found');
+      }
+    }
+
+    const evaluateeExists = await User.findById(evaluatee).select('_id team department isActive');
     if (!evaluateeExists) {
-      return NextResponse.json({ error: 'Evaluatee not found' }, { status: 400 });
+      return apiError(404, 'Evaluatee not found');
     }
 
-    // Check if evaluation already exists for this task and evaluator
-    const existingEvaluation = await Evaluation.findOne({
-      task,
-      evaluator: session.user.id,
-      evaluationType,
-      isActive: true
-    });
+    const actor = auth.user;
+    const actorId = toIdString(actor._id);
+    const evaluateeId = toIdString(evaluateeExists._id);
 
-    if (existingEvaluation) {
-      return NextResponse.json({ 
-        error: 'Evaluation already exists for this task' 
-      }, { status: 400 });
-    }
-
-    // Validate evaluation permissions
-    if (evaluationType === 'self') {
-      if (session.user.id !== evaluatee) {
-        return NextResponse.json({ 
-          error: 'Can only evaluate yourself for self-evaluation' 
-        }, { status: 403 });
+    // Role & scope enforcement per evaluation type
+    if (evaluationType === 'supervisor') {
+      if (!['admin', 'team-leader'].includes(actor.role)) {
+        return apiError(403, 'Only administrators or team leaders may create supervisor evaluations');
+      }
+      if (actor.role === 'team-leader') {
+        const teamScope = assertTeamScope(actor, evaluateeExists.team);
+        if (!teamScope.ok) return teamScope.response;
+      }
+    } else if (evaluationType === 'self') {
+      if (actorId !== evaluateeId) {
+        return apiError(403, 'Can only evaluate yourself for self-evaluation');
       }
     } else if (evaluationType === 'peer') {
-      // Check if evaluator and evaluatee are in the same team
-      if (session.user.team && evaluateeExists.team) {
-        if (session.user.team.toString() !== evaluateeExists.team.toString()) {
-          return NextResponse.json({ 
-            error: 'Can only evaluate peers in the same team' 
-          }, { status: 403 });
-        }
+      if (actorId === evaluateeId) {
+        return apiError(403, 'Cannot submit a peer evaluation for yourself');
+      }
+      const actorTeamId = toIdString(actor.team);
+      const evaluateeTeamId = toIdString(evaluateeExists.team);
+      if (!actorTeamId || !evaluateeTeamId || actorTeamId !== evaluateeTeamId) {
+        return apiError(403, 'Can only evaluate peers in the same team');
+      }
+    }
+
+    if (task) {
+      const existingEvaluation = await Evaluation.findOne({
+        task,
+        evaluator: actor._id,
+        evaluationType,
+        isActive: true,
+      }).select('_id');
+
+      if (existingEvaluation) {
+        return apiError(409, 'Evaluation already exists for this task');
       }
     }
 
     const evaluation = new Evaluation({
-      task,
-      evaluator: session.user.id,
-      evaluatee,
+      task: task || undefined,
+      evaluator: actor._id, // Derived strictly from authenticated session
+      evaluatee: evaluateeExists._id,
       evaluationType,
-      evaluationPeriod,
+      evaluationPeriod: {
+        startDate: new Date(evaluationPeriod.startDate),
+        endDate: new Date(evaluationPeriod.endDate),
+      },
       criteria,
-      strengths,
-      areasForImprovement,
-      recommendations
+      strengths: Array.isArray(strengths) ? strengths : [],
+      areasForImprovement: Array.isArray(areasForImprovement) ? areasForImprovement : [],
+      recommendations: Array.isArray(recommendations) ? recommendations : [],
     });
 
     await evaluation.save();
@@ -157,7 +197,6 @@ export async function POST(request) {
 
     return NextResponse.json(populatedEvaluation, { status: 201 });
   } catch (error) {
-    console.error('Error creating evaluation:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }

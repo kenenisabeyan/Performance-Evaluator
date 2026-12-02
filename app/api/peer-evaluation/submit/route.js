@@ -1,72 +1,78 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import connectDB from '@/lib/mongodb';
 import Evaluation from '@/models/Evaluation';
 import User from '@/models/User';
+import { apiError, handleApiError, requireAuth, toIdString } from '@/lib/authz';
+import { isValidObjectId } from '@/lib/validation';
 
 export async function POST(request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth();
+    if (!auth.ok) return auth.response;
 
-    const body = await request.json();
-    // Support two shapes:
-    // A) { typeOfWork, rank, year, tasks: [{ no, task, score }] }
-    // B) { employee: {...}, tasks: [{ name, weight, rank }], totalRank, totalScore, date }
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return apiError(400, 'Invalid JSON request body');
+    }
 
-    let year = body.year || new Date().getFullYear();
-    let evaluateeId = body.evaluateeId;
+    const yearNum = Number(body?.year || new Date().getFullYear());
+    if (!Number.isInteger(yearNum) || yearNum < 2000 || yearNum > 2100) {
+      return apiError(422, 'Invalid evaluation year');
+    }
+
+    let evaluateeId = body?.evaluateeId;
     let criteria = [];
-    let evaluationType = 'peer';
 
-    if (Array.isArray(body.tasks) && body.tasks.length && body.tasks[0]?.task !== undefined) {
-      // Shape A
+    if (Array.isArray(body?.tasks) && body.tasks.length && body.tasks[0]?.task !== undefined) {
       criteria = body.tasks.map((t) => ({
-        criterion: t.task || 'Task',
+        criterion: String(t.task || 'Task').trim(),
         weight: Number(t.no || 0),
         score: Number(t.score || 0),
       }));
-      evaluateeId = evaluateeId || body.employeeId; // optional
-    } else if (Array.isArray(body.tasks) && body.tasks.length) {
-      // Shape B
+      evaluateeId = evaluateeId || body.employeeId;
+    } else if (Array.isArray(body?.tasks) && body.tasks.length) {
       criteria = body.tasks.map((t) => ({
-        criterion: t.name || 'Task',
+        criterion: String(t.name || 'Task').trim(),
         weight: Number(t.weight || 0),
         score: Number(t.rank || 0),
       }));
       evaluateeId = evaluateeId || body.employee?._id || body.employee?.id;
+    } else {
+      return apiError(400, 'No tasks provided');
+    }
+
+    if (!evaluateeId || !isValidObjectId(String(evaluateeId))) {
+      return apiError(400, 'Valid evaluateeId is required for peer evaluation');
+    }
+
+    const actor = auth.user;
+    const actorId = toIdString(actor._id);
+    if (String(evaluateeId) === actorId) {
+      return apiError(403, 'Cannot submit a peer evaluation for yourself');
     }
 
     await connectDB();
 
-    if (!Array.isArray(body.tasks) || body.tasks.length === 0) {
-      return NextResponse.json({ error: 'No tasks provided' }, { status: 400 });
+    const evaluatee = await User.findById(evaluateeId).select('_id team isActive');
+    if (!evaluatee) {
+      return apiError(404, 'Evaluatee not found');
     }
 
-    // Calculate overall score from provided tasks as simple sum of provided scores
-    const submittedTasks = Array.isArray(body.tasks) ? body.tasks : [];
-    const totalScore = submittedTasks.reduce((acc, t) => acc + Number((t.score ?? t.rank) || 0), 0);
-
-    const me = await User.findById(session.user.id).select('_id team');
-    if (!me) return NextResponse.json({ error: 'User not found' }, { status: 404 });
-
-    // If evaluateeId provided, ensure same team for peer evaluation
-    if (evaluateeId) {
-      const evaluatee = await User.findById(evaluateeId).select('_id team');
-      if (!evaluatee) return NextResponse.json({ error: 'Evaluatee not found' }, { status: 400 });
-      if (me.team && evaluatee.team && me.team.toString() !== evaluatee.team.toString()) {
-        return NextResponse.json({ error: 'Can only evaluate peers in the same team' }, { status: 403 });
-      }
+    const actorTeamId = toIdString(actor.team);
+    const evaluateeTeamId = toIdString(evaluatee.team);
+    if (!actorTeamId || !evaluateeTeamId || actorTeamId !== evaluateeTeamId) {
+      return apiError(403, 'Can only evaluate peers in the same team');
     }
 
     const evaluation = new Evaluation({
-      evaluator: session.user.id,
-      evaluatee: evaluateeId || session.user.id,
-      evaluationType,
+      evaluator: actor._id, // Derived strictly from authenticated session
+      evaluatee: evaluatee._id,
+      evaluationType: 'peer',
       evaluationPeriod: {
-        startDate: new Date(`${year}-01-01`),
-        endDate: new Date(`${year}-12-31`)
+        startDate: new Date(`${yearNum}-01-01`),
+        endDate: new Date(`${yearNum}-12-31`),
       },
       criteria,
       strengths: [],
@@ -76,15 +82,8 @@ export async function POST(request) {
     });
 
     await evaluation.save();
-    return NextResponse.json({ success: true, evaluationId: evaluation._id });
+    return NextResponse.json({ success: true, evaluationId: evaluation._id }, { status: 201 });
   } catch (error) {
-    console.error('Peer evaluation submit error:', error);
-    if (error?.name === 'ValidationError') {
-      const details = Object.values(error.errors || {}).map(e => e.message);
-      return NextResponse.json({ error: 'Validation failed', details }, { status: 400 });
-    }
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
-
-

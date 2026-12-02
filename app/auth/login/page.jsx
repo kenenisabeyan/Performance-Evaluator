@@ -115,12 +115,29 @@ export default function Login() {
                   </button>
 
                   <button
+                    onClick={() => setSelectedPortal('team-leader')}
+                    className="w-full flex items-center justify-between p-4 bg-[#f8fafc] hover:bg-[#f1f5f9] border border-gray-100 rounded-xl transition-all hover:shadow-sm text-left group"
+                  >
+                    <span className="font-semibold text-gray-800">Team Leader Portal</span>
+                    <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-gray-600 group-hover:translate-x-1 transition-all" />
+                  </button>
+
+                  <button
                     onClick={() => setSelectedPortal('employee')}
                     className="w-full flex items-center justify-between p-4 bg-[#f8fafc] hover:bg-[#f1f5f9] border border-gray-100 rounded-xl transition-all hover:shadow-sm text-left group"
                   >
                     <span className="font-semibold text-gray-800">Employee Portal</span>
                     <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-gray-600 group-hover:translate-x-1 transition-all" />
                   </button>
+                </div>
+
+                <div className="pt-2 text-center">
+                  <Link
+                    href="/auth/register"
+                    className="text-sm font-medium text-indigo-600 hover:text-indigo-800 transition-colors"
+                  >
+                    New employee? Register an account
+                  </Link>
                 </div>
               </div>
             ) : (
@@ -184,7 +201,13 @@ export default function Login() {
                         </svg>
                         Signing in...
                       </span>
-                    ) : `Login to ${selectedPortal === 'admin' ? 'Admin' : 'Employee'} Portal`}
+                    ) : `Login to ${
+                      selectedPortal === 'admin'
+                        ? 'Admin'
+                        : selectedPortal === 'team-leader'
+                        ? 'Team Leader'
+                        : 'Employee'
+                    } Portal`}
                   </Button>
                 </form>
 

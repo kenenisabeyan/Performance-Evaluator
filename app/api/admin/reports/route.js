@@ -1,20 +1,16 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
 import Department from '@/models/Department';
 import Team from '@/models/Team';
 import Task from '@/models/Task';
 import Evaluation from '@/models/Evaluation';
+import { apiError, handleApiError, requireAuth } from '@/lib/authz';
 
 export async function GET(request) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
 
     await connectDB();
     
@@ -27,9 +23,14 @@ export async function GET(request) {
     // Build date filter
     const dateFilter = {};
     if (startDate && endDate) {
+      const start = new Date(startDate);
+      const end = new Date(endDate);
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+        return apiError(400, 'Invalid date range');
+      }
       dateFilter.createdAt = {
-        $gte: new Date(startDate),
-        $lte: new Date(endDate)
+        $gte: start,
+        $lte: end
       };
     }
 

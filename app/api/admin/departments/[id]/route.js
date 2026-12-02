@@ -1,137 +1,126 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import connectDB from '@/lib/mongodb';
 import Department from '@/models/Department';
 import User from '@/models/User';
+import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { isValidObjectId, sanitizeString } from '@/lib/validation';
 
 export async function GET(request, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
+
+    const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return apiError(400, 'Invalid department ID');
     }
 
-    const { id } = params;
-
     await connectDB();
-    
-    const department = await Department.findById(id)
-      .populate('employees', 'firstName lastName email employeeId position role');
+
+    const department = await Department.findById(id).populate(
+      'employees',
+      'firstName lastName email employeeId position role'
+    );
 
     if (!department) {
-      return NextResponse.json({ error: 'Department not found' }, { status: 404 });
+      return apiError(404, 'Department not found');
     }
 
     return NextResponse.json({
       success: true,
-      department: department
+      department,
     });
-
   } catch (error) {
-    console.error('Department fetch error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
 
 export async function PUT(request, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
+
+    const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return apiError(400, 'Invalid department ID');
     }
 
-    const { id } = params;
-    const body = await request.json();
-    const { name, code, description, isActive } = body;
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return apiError(400, 'Invalid JSON request body');
+    }
+
+    const { name, code, description, isActive } = body || {};
 
     await connectDB();
 
-    // Check if department exists
     const department = await Department.findById(id);
     if (!department) {
-      return NextResponse.json({ error: 'Department not found' }, { status: 404 });
+      return apiError(404, 'Department not found');
     }
 
-    // Check if new name/code conflicts with existing departments
     if (name || code) {
       const existingDept = await Department.findOne({
         $and: [
           { _id: { $ne: id } },
-          { $or: [{ name: name || department.name }, { code: code || department.code }] }
-        ]
-      });
-      
+          { $or: [{ name: name || department.name }, { code: code ? String(code).toUpperCase() : department.code }] },
+        ],
+      }).select('_id');
+
       if (existingDept) {
-        return NextResponse.json({ 
-          error: 'Department with this name or code already exists' 
-        }, { status: 400 });
+        return apiError(409, 'Department with this name or code already exists');
       }
     }
 
-    // Update department
     const updateData = {};
-    if (name) updateData.name = name;
-    if (code) updateData.code = code;
-    if (description !== undefined) updateData.description = description;
+    if (name) updateData.name = sanitizeString(name, 120);
+    if (code) updateData.code = sanitizeString(code, 20).toUpperCase();
+    if (description !== undefined) updateData.description = sanitizeString(description, 500);
     if (typeof isActive === 'boolean') updateData.isActive = isActive;
 
-    const updatedDepartment = await Department.findByIdAndUpdate(
-      id,
-      updateData,
-      { new: true, runValidators: true }
-    );
+    const updatedDepartment = await Department.findByIdAndUpdate(id, { $set: updateData }, { new: true, runValidators: true });
 
     return NextResponse.json({
       success: true,
       message: 'Department updated successfully',
-      department: updatedDepartment
+      department: updatedDepartment,
     });
-
   } catch (error) {
-    console.error('Department update error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
 
 export async function DELETE(request, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
 
-    const { id } = params;
+    const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return apiError(400, 'Invalid department ID');
+    }
 
     await connectDB();
 
-    // Check if department exists
-    const department = await Department.findById(id);
+    const department = await Department.findById(id).select('_id');
     if (!department) {
-      return NextResponse.json({ error: 'Department not found' }, { status: 404 });
+      return apiError(404, 'Department not found');
     }
 
-    // Check if department has employees
     const employeeCount = await User.countDocuments({ department: id });
     if (employeeCount > 0) {
-      return NextResponse.json({ 
-        error: `Cannot delete department. It has ${employeeCount} employee(s) assigned.` 
-      }, { status: 400 });
+      return apiError(400, `Cannot delete department. It has ${employeeCount} employee(s) assigned.`);
     }
 
-    // Soft delete - set isActive to false
-    await Department.findByIdAndUpdate(id, { isActive: false });
+    await Department.findByIdAndUpdate(id, { $set: { isActive: false } });
 
     return NextResponse.json({
       success: true,
-      message: 'Department deactivated successfully'
+      message: 'Department deactivated successfully',
     });
-
   } catch (error) {
-    console.error('Department deletion error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }

@@ -1,58 +1,57 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import connectDB from '@/lib/mongodb';
 import Evaluation from '@/models/Evaluation';
-import User from '@/models/User'; // Added missing import for User
+import User from '@/models/User';
+import { apiError, assertTeamScope, handleApiError, requireAuth, toIdString } from '@/lib/authz';
+import { isValidObjectId, sanitizeString } from '@/lib/validation';
 
 // POST approve/reject evaluation
 export async function POST(request, { params }) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth({ roles: ['admin', 'team-leader'] });
+    if (!auth.ok) return auth.response;
+
+    const { id } = await params;
+    if (!isValidObjectId(id)) {
+      return apiError(400, 'Invalid evaluation ID');
     }
 
-    // Only admins and team leaders can approve evaluations
-    if (!['admin', 'team-leader'].includes(session.user.role)) {
-      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 });
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return apiError(400, 'Invalid JSON request body');
+    }
+
+    const { status, reviewComments } = body || {};
+    if (!['approved', 'rejected'].includes(status)) {
+      return apiError(422, 'Invalid status; must be "approved" or "rejected"');
     }
 
     await connectDB();
-    
-    const body = await request.json();
-    const { status, reviewComments } = body;
 
-    if (!['approved', 'rejected'].includes(status)) {
-      return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
-    }
-
-    // Find the evaluation
-    const evaluation = await Evaluation.findById(params.id);
+    const evaluation = await Evaluation.findById(id);
     if (!evaluation) {
-      return NextResponse.json({ error: 'Evaluation not found' }, { status: 404 });
+      return apiError(404, 'Evaluation not found');
     }
 
-    // Team leaders can only approve evaluations in their team
-    if (session.user.role === 'team-leader') {
-      // Check if evaluation is for a team member
-      const teamMembers = await User.find({ 
-        team: session.user.team._id || session.user.team 
-      }).select('_id');
-      
-      const teamMemberIds = teamMembers.map(member => member._id);
-      
-      if (!teamMemberIds.includes(evaluation.evaluatee)) {
-        return NextResponse.json({ error: 'Can only approve evaluations in your team' }, { status: 403 });
+    if (evaluation.status === 'approved') {
+      return apiError(409, 'Approved evaluations cannot be modified');
+    }
+
+    if (auth.user.role === 'team-leader') {
+      const evaluatee = await User.findById(evaluation.evaluatee).select('team');
+      if (!evaluatee) {
+        return apiError(404, 'Evaluatee not found');
       }
+      const scope = assertTeamScope(auth.user, evaluatee.team);
+      if (!scope.ok) return scope.response;
     }
 
-    // Update evaluation status
     evaluation.status = status;
-    evaluation.reviewedBy = session.user.id;
+    evaluation.reviewedBy = auth.user._id;
     evaluation.reviewDate = new Date();
-    evaluation.reviewComments = reviewComments;
+    evaluation.reviewComments = sanitizeString(reviewComments || '', 1000);
 
     await evaluation.save();
 
@@ -64,7 +63,6 @@ export async function POST(request, { params }) {
 
     return NextResponse.json(populatedEvaluation);
   } catch (error) {
-    console.error('Error approving evaluation:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }

@@ -1,30 +1,16 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
+import { handleApiError, requireAuth, toIdString } from '@/lib/authz';
 
 export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuth();
+    if (!auth.ok) return auth.response;
 
-    try {
-      await connectDB();
-    } catch (dbErr) {
-      console.warn('DB unavailable for team members fetch:', dbErr?.message);
-      return NextResponse.json({ users: [] });
-    }
+    await connectDB();
 
-    let teamId = session.user.team?._id || session.user.team;
-    if (!teamId && session.user.role === 'employee') {
-      // Load from DB if not present in session
-      const me = await User.findById(session.user.id).select('team');
-      teamId = me?.team;
-    }
-
+    const teamId = toIdString(auth.user.team);
     if (!teamId) {
       return NextResponse.json({ users: [] });
     }
@@ -44,9 +30,6 @@ export async function GET() {
 
     return NextResponse.json({ users });
   } catch (error) {
-    console.error('Team members fetch error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
-
-

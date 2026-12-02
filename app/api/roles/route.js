@@ -1,46 +1,37 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
+import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { getDefaultPermissionsForRole, VALID_PERMISSIONS, VALID_ROLES } from '@/lib/validation';
 
 export async function GET() {
-  const defaultRoles = [
-    { role: 'admin', description: getRoleDescription('admin'), permissions: getDefaultPermissions('admin'), users: [] },
-    { role: 'team-leader', description: getRoleDescription('team-leader'), permissions: getDefaultPermissions('team-leader'), users: [] },
-    { role: 'employee', description: getRoleDescription('employee'), permissions: getDefaultPermissions('employee'), users: [] },
-  ];
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
 
-    try {
-      await connectDB();
-    } catch (dbErr) {
-      console.warn('DB unavailable for roles fetch, returning defaults. Error:', dbErr?.message);
-      return NextResponse.json({ success: true, roles: defaultRoles });
-    }
+    await connectDB();
 
-    // Get all users with their roles and permissions
     const users = await User.find({}, 'firstName lastName email role position permissions isActive employeeId')
       .populate('department', 'name')
       .populate('team', 'name');
 
-    // Group users by role
-    const rolesData = users.reduce((acc, user) => {
+    const rolesData = {
+      admin: { role: 'admin', description: getRoleDescription('admin'), permissions: getDefaultPermissionsForRole('admin'), users: [] },
+      'team-leader': { role: 'team-leader', description: getRoleDescription('team-leader'), permissions: getDefaultPermissionsForRole('team-leader'), users: [] },
+      employee: { role: 'employee', description: getRoleDescription('employee'), permissions: getDefaultPermissionsForRole('employee'), users: [] },
+    };
+
+    for (const user of users) {
       const role = user.role;
-      if (!acc[role]) {
-        acc[role] = {
-          role: role,
+      if (!rolesData[role]) {
+        rolesData[role] = {
+          role,
           description: getRoleDescription(role),
-          permissions: getDefaultPermissions(role),
-          users: []
+          permissions: getDefaultPermissionsForRole(role),
+          users: [],
         };
       }
-      acc[role].users.push({
+      rolesData[role].users.push({
         id: user._id,
         name: user.fullName,
         email: user.email,
@@ -48,83 +39,60 @@ export async function GET() {
         isActive: user.isActive,
         employeeId: user.employeeId,
         department: user.department?.name || 'Not Assigned',
-        team: user.team?.name || 'Not Assigned'
+        team: user.team?.name || 'Not Assigned',
       });
-      return acc;
-    }, {});
+    }
 
     return NextResponse.json({
       success: true,
-      roles: Object.values(rolesData)
+      roles: Object.values(rolesData),
     });
-
   } catch (error) {
-    console.error('Roles fetch error:', error);
-    // Return defaults as last resort
-    return NextResponse.json({ success: true, roles: defaultRoles });
+    return handleApiError(error);
   }
 }
 
 export async function POST(request) {
   try {
-    const session = await getServerSession(authOptions);
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return apiError(400, 'Invalid JSON request body');
     }
 
-    const body = await request.json();
-    const { role, description, permissions } = body;
+    const { role, permissions } = body || {};
 
-    if (!role || !permissions) {
-      return NextResponse.json({ error: 'Role and permissions are required' }, { status: 400 });
+    if (!role || !Array.isArray(permissions)) {
+      return apiError(400, 'Role and permissions array are required');
     }
 
-    // Validate role
-    const validRoles = ['admin', 'team-leader', 'employee'];
-    if (!validRoles.includes(role)) {
-      return NextResponse.json({ error: 'Invalid role' }, { status: 400 });
+    if (!VALID_ROLES.includes(role)) {
+      return apiError(422, 'Invalid role');
     }
 
-    // Validate permissions
-    const validPermissions = [
-      'create_task', 'edit_task', 'delete_task', 'evaluate_peer', 'evaluate_self',
-      'manage_users', 'manage_departments', 'approve_results', 'view_reports'
-    ];
-
-    const invalidPermissions = permissions.filter(p => !validPermissions.includes(p));
+    const invalidPermissions = permissions.filter((p) => !VALID_PERMISSIONS.includes(p));
     if (invalidPermissions.length > 0) {
-      return NextResponse.json({ 
-        error: `Invalid permissions: ${invalidPermissions.join(', ')}` 
-      }, { status: 400 });
+      return apiError(422, `Invalid permissions: ${invalidPermissions.join(', ')}`);
     }
 
     return NextResponse.json({
       success: true,
-      message: 'Role configuration validated. Note: Roles are predefined in the system.'
+      message: 'Role configuration validated. Note: Roles are predefined in the system.',
     });
-
   } catch (error) {
-    console.error('Role creation error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
 
-// Helper functions
 function getRoleDescription(role) {
   const descriptions = {
-    'admin': 'Full system access with user management capabilities',
+    admin: 'Full system access with user management capabilities',
     'team-leader': 'Team management with task creation and evaluation rights',
-    'employee': 'Basic employee with self and peer evaluation rights'
+    employee: 'Basic employee with self and peer evaluation rights',
   };
   return descriptions[role] || 'Custom role';
-}
-
-function getDefaultPermissions(role) {
-  const permissions = {
-    'admin': ['manage_users', 'manage_departments', 'approve_results', 'view_reports'],
-    'team-leader': ['create_task', 'edit_task', 'evaluate_peer', 'evaluate_self', 'view_reports'],
-    'employee': ['evaluate_self', 'evaluate_peer']
-  };
-  return permissions[role] || ['evaluate_self'];
 }

@@ -1,123 +1,143 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
 import connectDB from '@/lib/mongodb';
 import Evaluation from '@/models/Evaluation';
 import Task from '@/models/Task';
 import User from '@/models/User';
+import Team from '@/models/Team';
+import Department from '@/models/Department';
+import { apiError, assertSelfOrRoles, assertTeamScope, handleApiError, requireAuth } from '@/lib/authz';
+import { isValidObjectId } from '@/lib/validation';
 
-// POST generate PDF report
+// POST generate report payload with strict role & scope enforcement
 export async function POST(request) {
   try {
-    const session = await getServerSession();
-    
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth();
+    if (!auth.ok) return auth.response;
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return apiError(400, 'Invalid JSON request body');
     }
+
+    const { reportType, userId, startDate, endDate, department, team } = body || {};
 
     await connectDB();
-    
-    const body = await request.json();
-    const { 
-      reportType, 
-      userId, 
-      startDate, 
-      endDate, 
-      department, 
-      team 
-    } = body;
 
-    let query = { isActive: true };
-    let userQuery = { isActive: true };
+    const query = { isActive: true };
+    const userQuery = { isActive: true };
 
-    // Filter by date range
     if (startDate && endDate) {
-      query.createdAt = {
-        $gte: new Date(startDate),
-        $lte: new Date(endDate)
-      };
+      const start = new Date(startDate);
+      const end = new Date(endDate);
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+        return apiError(400, 'Invalid startDate or endDate');
+      }
+      query.createdAt = { $gte: start, $lte: end };
     }
 
-    // Filter by department
     if (department) {
+      if (!isValidObjectId(String(department))) return apiError(400, 'Invalid department ID');
       userQuery.department = department;
     }
 
-    // Filter by team
     if (team) {
+      if (!isValidObjectId(String(team))) return apiError(400, 'Invalid team ID');
       userQuery.team = team;
     }
 
     let reportData = {};
 
     switch (reportType) {
-      case 'user_performance':
-        if (!userId) {
-          return NextResponse.json({ error: 'User ID required for user performance report' }, { status: 400 });
+      case 'user_performance': {
+        if (!userId || !isValidObjectId(String(userId))) {
+          return apiError(400, 'Valid userId is required for user performance report');
         }
 
-        // Get user evaluations
+        const targetUser = await User.findById(userId).select('-password');
+        if (!targetUser) {
+          return apiError(404, 'User not found');
+        }
+
+        if (auth.user.role === 'team-leader') {
+          const teamScope = assertTeamScope(auth.user, targetUser.team);
+          if (!teamScope.ok) return teamScope.response;
+        } else {
+          const selfOrAdmin = assertSelfOrRoles(auth.user, userId, ['admin']);
+          if (!selfOrAdmin.ok) return selfOrAdmin.response;
+        }
+
         const userEvaluations = await Evaluation.find({
           ...query,
-          evaluatee: userId
+          evaluatee: userId,
         })
-        .populate('task', 'title description category')
-        .populate('evaluator', 'firstName lastName email')
-        .populate('evaluatee', 'firstName lastName email employeeId')
-        .sort({ createdAt: -1 });
+          .populate('task', 'title description category')
+          .populate('evaluator', 'firstName lastName email')
+          .populate('evaluatee', 'firstName lastName email employeeId')
+          .sort({ createdAt: -1 });
 
-        // Get user tasks
         const userTasks = await Task.find({
           ...query,
-          assignedTo: userId
+          assignedTo: userId,
         })
-        .populate('assignedBy', 'firstName lastName email')
-        .sort({ createdAt: -1 });
+          .populate('assignedBy', 'firstName lastName email')
+          .sort({ createdAt: -1 });
 
         reportData = {
-          user: await User.findById(userId).select('-password'),
+          user: targetUser,
           evaluations: userEvaluations,
           tasks: userTasks,
           summary: {
             totalEvaluations: userEvaluations.length,
             totalTasks: userTasks.length,
-            averageScore: userEvaluations.length > 0 
-              ? userEvaluations.reduce((sum, evaluation) => sum + (evaluation.overallScore || 0), 0) / userEvaluations.length 
-              : 0,
-            completedTasks: userTasks.filter(task => task.status === 'completed').length
-          }
+            averageScore:
+              userEvaluations.length > 0
+                ? userEvaluations.reduce((sum, ev) => sum + (ev.overallScore || 0), 0) /
+                  userEvaluations.length
+                : 0,
+            completedTasks: userTasks.filter((t) => t.status === 'completed').length,
+          },
         };
         break;
+      }
 
-      case 'team_performance':
-        if (!team) {
-          return NextResponse.json({ error: 'Team required for team performance report' }, { status: 400 });
+      case 'team_performance': {
+        if (!team || !isValidObjectId(String(team))) {
+          return apiError(400, 'Valid team ID is required for team performance report');
         }
 
-        // Get team members
-        const teamMembers = await User.find({ ...userQuery, team }).select('-password');
-        const teamMemberIds = teamMembers.map(member => member._id);
+        if (!['admin', 'team-leader'].includes(auth.user.role)) {
+          return apiError(403, 'Forbidden');
+        }
 
-        // Get team evaluations
+        if (auth.user.role === 'team-leader') {
+          const teamScope = assertTeamScope(auth.user, team);
+          if (!teamScope.ok) return teamScope.response;
+        }
+
+        const teamMembers = await User.find({ ...userQuery, team }).select('-password');
+        const teamMemberIds = teamMembers.map((m) => m._id);
+
         const teamEvaluations = await Evaluation.find({
           ...query,
           $or: [
             { evaluator: { $in: teamMemberIds } },
-            { evaluatee: { $in: teamMemberIds } }
-          ]
+            { evaluatee: { $in: teamMemberIds } },
+          ],
         })
-        .populate('task', 'title description category')
-        .populate('evaluator', 'firstName lastName email')
-        .populate('evaluatee', 'firstName lastName email employeeId')
-        .sort({ createdAt: -1 });
+          .populate('task', 'title description category')
+          .populate('evaluator', 'firstName lastName email')
+          .populate('evaluatee', 'firstName lastName email employeeId')
+          .sort({ createdAt: -1 });
 
-        // Get team tasks
         const teamTasks = await Task.find({
           ...query,
-          team
+          team,
         })
-        .populate('assignedTo', 'firstName lastName email employeeId')
-        .populate('assignedBy', 'firstName lastName email')
-        .sort({ createdAt: -1 });
+          .populate('assignedTo', 'firstName lastName email employeeId')
+          .populate('assignedBy', 'firstName lastName email')
+          .sort({ createdAt: -1 });
 
         reportData = {
           team: await Team.findById(team).populate('leader', 'firstName lastName email'),
@@ -128,44 +148,48 @@ export async function POST(request) {
             totalMembers: teamMembers.length,
             totalEvaluations: teamEvaluations.length,
             totalTasks: teamTasks.length,
-            averageScore: teamEvaluations.length > 0 
-              ? teamEvaluations.reduce((sum, evaluation) => sum + (evaluation.overallScore || 0), 0) / teamEvaluations.length 
-              : 0,
-            completedTasks: teamTasks.filter(task => task.status === 'completed').length
-          }
+            averageScore:
+              teamEvaluations.length > 0
+                ? teamEvaluations.reduce((sum, ev) => sum + (ev.overallScore || 0), 0) /
+                  teamEvaluations.length
+                : 0,
+            completedTasks: teamTasks.filter((t) => t.status === 'completed').length,
+          },
         };
         break;
+      }
 
-      case 'department_performance':
-        if (!department) {
-          return NextResponse.json({ error: 'Department required for department performance report' }, { status: 400 });
+      case 'department_performance': {
+        if (auth.user.role !== 'admin') {
+          return apiError(403, 'Only administrators may generate department reports');
         }
 
-        // Get department users
-        const deptUsers = await User.find({ ...userQuery, department }).select('-password');
-        const deptUserIds = deptUsers.map(user => user._id);
+        if (!department || !isValidObjectId(String(department))) {
+          return apiError(400, 'Valid department ID is required for department performance report');
+        }
 
-        // Get department evaluations
+        const deptUsers = await User.find({ ...userQuery, department }).select('-password');
+        const deptUserIds = deptUsers.map((u) => u._id);
+
         const deptEvaluations = await Evaluation.find({
           ...query,
           $or: [
             { evaluator: { $in: deptUserIds } },
-            { evaluatee: { $in: deptUserIds } }
-          ]
+            { evaluatee: { $in: deptUserIds } },
+          ],
         })
-        .populate('task', 'title description category')
-        .populate('evaluator', 'firstName lastName email')
-        .populate('evaluatee', 'firstName lastName email employeeId')
-        .sort({ createdAt: -1 });
+          .populate('task', 'title description category')
+          .populate('evaluator', 'firstName lastName email')
+          .populate('evaluatee', 'firstName lastName email employeeId')
+          .sort({ createdAt: -1 });
 
-        // Get department tasks
         const deptTasks = await Task.find({
           ...query,
-          department
+          department,
         })
-        .populate('assignedTo', 'firstName lastName email employeeId')
-        .populate('assignedBy', 'firstName lastName email')
-        .sort({ createdAt: -1 });
+          .populate('assignedTo', 'firstName lastName email employeeId')
+          .populate('assignedBy', 'firstName lastName email')
+          .sort({ createdAt: -1 });
 
         reportData = {
           department: await Department.findById(department).populate('manager', 'firstName lastName email'),
@@ -176,29 +200,28 @@ export async function POST(request) {
             totalUsers: deptUsers.length,
             totalEvaluations: deptEvaluations.length,
             totalTasks: deptTasks.length,
-            averageScore: deptEvaluations.length > 0 
-              ? deptEvaluations.reduce((sum, evaluation) => sum + (evaluation.overallScore || 0), 0) / deptEvaluations.length 
-              : 0,
-            completedTasks: deptTasks.filter(task => task.status === 'completed').length
-          }
+            averageScore:
+              deptEvaluations.length > 0
+                ? deptEvaluations.reduce((sum, ev) => sum + (ev.overallScore || 0), 0) /
+                  deptEvaluations.length
+                : 0,
+            completedTasks: deptTasks.filter((t) => t.status === 'completed').length,
+          },
         };
         break;
+      }
 
       default:
-        return NextResponse.json({ error: 'Invalid report type' }, { status: 400 });
+        return apiError(400, 'Invalid report type');
     }
 
-    // For now, return the data - PDF generation would be implemented here
-    // In a real implementation, you would use a library like jsPDF or puppeteer
     return NextResponse.json({
       message: 'Report data generated successfully',
       reportType,
       data: reportData,
-      generatedAt: new Date().toISOString()
+      generatedAt: new Date().toISOString(),
     });
-
   } catch (error) {
-    console.error('Error generating report:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }

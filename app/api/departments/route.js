@@ -1,26 +1,26 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
 import connectDB from '@/lib/mongodb';
 import Department from '@/models/Department';
 import User from '@/models/User';
+import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { isValidObjectId, sanitizeString } from '@/lib/validation';
 
-// GET all departments
+// GET all departments (authenticated users)
 export async function GET(request) {
   try {
-    const session = await getServerSession();
-    
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuth();
+    if (!auth.ok) return auth.response;
 
     await connectDB();
-    
+
     const { searchParams } = new URL(request.url);
     const isActive = searchParams.get('isActive');
-    
-    let query = {};
-    if (isActive !== null) query.isActive = isActive === 'true';
-    
+
+    const query = {};
+    if (isActive === 'true' || isActive === 'false') {
+      query.isActive = isActive === 'true';
+    }
+
     const departments = await Department.find(query)
       .populate('manager', 'firstName lastName email')
       .populate('employees', 'firstName lastName email employeeId')
@@ -28,59 +28,66 @@ export async function GET(request) {
 
     return NextResponse.json(departments);
   } catch (error) {
-    console.error('Error fetching departments:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
 
 // POST create new department (admin only)
 export async function POST(request) {
   try {
-    const session = await getServerSession();
-    
-    if (!session || session.user.role !== 'admin') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth({ roles: ['admin'] });
+    if (!auth.ok) return auth.response;
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return apiError(400, 'Invalid JSON request body');
+    }
+
+    const name = sanitizeString(body?.name, 120);
+    const code = sanitizeString(body?.code, 20).toUpperCase();
+    const description = sanitizeString(body?.description, 500);
+    const manager = body?.manager;
+
+    if (!name || !code) {
+      return apiError(400, 'Department name and code are required');
     }
 
     await connectDB();
-    
-    const body = await request.json();
-    const { name, code, description, manager } = body;
 
-    // Check if department with same name or code already exists
     const existingDept = await Department.findOne({
-      $or: [{ name }, { code: code.toUpperCase() }]
-    });
-    
+      $or: [{ name }, { code }],
+    }).select('_id');
+
     if (existingDept) {
-      return NextResponse.json({ 
-        error: 'Department with this name or code already exists' 
-      }, { status: 400 });
+      return apiError(409, 'Department with this name or code already exists');
     }
 
-    // Validate manager if provided
     if (manager) {
-      const managerExists = await User.findById(manager);
+      if (!isValidObjectId(String(manager))) return apiError(400, 'Invalid manager ID');
+      const managerExists = await User.findById(manager).select('_id');
       if (!managerExists) {
-        return NextResponse.json({ error: 'Manager not found' }, { status: 400 });
+        return apiError(404, 'Manager not found');
       }
     }
 
     const department = new Department({
       name,
-      code: code.toUpperCase(),
+      code,
       description,
-      manager
+      manager,
     });
 
     await department.save();
 
-    const populatedDept = await Department.findById(department._id)
-      .populate('manager', 'firstName lastName email');
+    const populatedDept = await Department.findById(department._id).populate(
+      'manager',
+      'firstName lastName email'
+    );
 
     return NextResponse.json(populatedDept, { status: 201 });
   } catch (error) {
-    console.error('Error creating department:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }

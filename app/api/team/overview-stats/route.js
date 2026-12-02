@@ -1,26 +1,24 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
 import Task from '@/models/Task';
 import Evaluation from '@/models/Evaluation';
+import { apiError, handleApiError, requireAuth, toIdString } from '@/lib/authz';
 
 export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await requireAuth({ roles: ['admin', 'team-leader'] });
+    if (!auth.ok) return auth.response;
 
     await connectDB();
 
-    // Resolve team id
-    let teamId = session.user.team?._id || session.user.team;
+    const teamId = toIdString(auth.user.team);
     if (!teamId) {
-      const me = await User.findById(session.user.id).select('team');
-      teamId = me?.team;
+      if (auth.user.role === 'team-leader') {
+        return apiError(403, 'Team leader has no assigned team');
+      }
+      return NextResponse.json([]);
     }
-
-    if (!teamId) return NextResponse.json({ stats: [] });
 
     const [memberCount, taskCount, evaluations] = await Promise.all([
       User.countDocuments({ team: teamId, isActive: true }),
@@ -29,12 +27,15 @@ export async function GET() {
         { $match: { isActive: true } },
         { $lookup: { from: 'users', localField: 'evaluatee', foreignField: '_id', as: 'evalUser' } },
         { $unwind: '$evalUser' },
-        { $match: { 'evalUser.team': teamId } },
-        { $group: { _id: '$status', count: { $sum: 1 } } }
-      ])
+        { $match: { 'evalUser.team': auth.user.team } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
     ]);
 
-    const evalCounts = evaluations.reduce((acc, e) => { acc[e._id] = e.count; return acc; }, {});
+    const evalCounts = evaluations.reduce((acc, e) => {
+      acc[e._id] = e.count;
+      return acc;
+    }, {});
 
     const stats = [
       { icon: 'Users', title: 'Team Members', value: memberCount, color: 'bg-blue-100' },
@@ -44,9 +45,6 @@ export async function GET() {
 
     return NextResponse.json(stats);
   } catch (error) {
-    console.error('Overview stats error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
-
-

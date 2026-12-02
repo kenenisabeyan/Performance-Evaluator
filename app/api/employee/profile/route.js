@@ -15,6 +15,7 @@ const PROTECTED_FIELDS = [
   'approvedAt',
   'tokenVersion',
   'email',
+  'position',
 ];
 
 export async function GET() {
@@ -84,6 +85,9 @@ export async function PUT(request) {
         if (input[field] !== undefined && input[field] !== '') {
           // Allow unchanged email/department echoed back from legacy edit form only if identical
           if (field === 'email' && String(input.email).toLowerCase() === auth.user.email) {
+            continue;
+          }
+          if (field === 'position' && String(input.position) === (auth.user.position || '')) {
             continue;
           }
           if (field === 'department') {

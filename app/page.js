@@ -4,7 +4,7 @@ import { ArrowRight, BarChart2, Users, Target, ShieldCheck, Lock } from 'lucide-
 import Footer from './employee/footer/Footer';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import { authOptions } from "@/lib/authOptions";
 
 export default async function Home() {
   const session = await getServerSession(authOptions);

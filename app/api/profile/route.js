@@ -1,23 +1,18 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
-import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
+import { apiError, handleApiError, requireAuth } from '@/lib/authz';
 
 export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuth();
+    if (!auth.ok) return auth.response;
 
-    await connectDB();
-    const user = await User.findById(session.user.id)
+    const user = await User.findById(auth.user._id)
       .select('-password')
       .populate('department team');
 
     if (!user) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+      return apiError(404, 'User not found');
     }
 
     return NextResponse.json({
@@ -37,16 +32,14 @@ export async function GET() {
         address: user.address,
         profileImage: user.profileImage,
         isActive: user.isActive,
+        approvalStatus: user.approvalStatus,
         lastLogin: user.lastLogin,
         permissions: user.permissions,
         createdAt: user.createdAt,
-        updatedAt: user.updatedAt
-      }
+        updatedAt: user.updatedAt,
+      },
     });
   } catch (error) {
-    console.error('Profile error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
-
-
