@@ -26,6 +26,7 @@ const { authOptions } = await import('@/lib/authOptions');
 const { saveProfileImage, UploadValidationError } = await import('@/lib/upload');
 
 const { POST: newUserPost } = await import('@/app/api/new-user/route');
+const { GET: getProfileImageGet } = await import('@/app/api/uploads/profiles/[filename]/route');
 const { GET: empProfileGet, PUT: empProfilePut } = await import('@/app/api/employee/profile/route');
 const { GET: listEmployeesGet } = await import('@/app/api/admin/employees/route');
 const { GET: getEmployeeDetailGet, PUT: updateEmployeeDetailPut } = await import('@/app/api/admin/employees/[id]/route');
@@ -353,6 +354,25 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     const savedPath = await saveProfileImage(validPng);
     uploadedFilesToCleanup.push(savedPath);
     assert.match(savedPath, /^\/api\/uploads\/profiles\/[0-9a-f-]+\.png$/i);
+
+    const filename = path.basename(savedPath);
+    setSession(null);
+    const unauthImgRes = await getProfileImageGet(new Request(`http://localhost${savedPath}`), {
+      params: { filename },
+    });
+    assert.equal(unauthImgRes.status, 401);
+
+    setSession(adminUser);
+    const badNameRes = await getProfileImageGet(new Request('http://localhost/api/uploads/profiles/..%2Fsecret.png'), {
+      params: { filename: '../secret.png' },
+    });
+    assert.equal(badNameRes.status, 400);
+
+    const okImgRes = await getProfileImageGet(new Request(`http://localhost${savedPath}`), {
+      params: { filename },
+    });
+    assert.equal(okImgRes.status, 200);
+    assert.equal(okImgRes.headers.get('content-type'), 'image/png');
 
     const spoofedFile = new File([Buffer.from('<html>bad</html>')], 'evil.png', { type: 'image/png' });
     await assert.rejects(() => saveProfileImage(spoofedFile), UploadValidationError);
