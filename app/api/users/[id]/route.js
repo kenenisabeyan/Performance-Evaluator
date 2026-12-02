@@ -4,7 +4,16 @@ import User from '@/models/User';
 import Department from '@/models/Department';
 import Team from '@/models/Team';
 import { apiError, assertSelfOrRoles, handleApiError, requireAuth } from '@/lib/authz';
-import { isValidObjectId, sanitizeString, VALID_PERMISSIONS, VALID_ROLES } from '@/lib/validation';
+import { getCorrelationId, recordAudit } from '@/lib/audit';
+import {
+  isValidObjectId,
+  sanitizeString,
+  VALID_EMPLOYEE_CATEGORIES,
+  VALID_EMPLOYMENT_STATUSES,
+  VALID_EMPLOYMENT_TYPES,
+  VALID_PERMISSIONS,
+  VALID_ROLES,
+} from '@/lib/validation';
 
 // GET user by ID (self or admin)
 export async function GET(request, { params }) {
@@ -71,6 +80,10 @@ export async function PUT(request, { params }) {
       'address',
       'department',
       'team',
+      'supervisor',
+      'employeeCategory',
+      'employmentType',
+      'employmentStatus',
       'role',
       'isActive',
       'permissions',
@@ -178,6 +191,39 @@ export async function PUT(request, { params }) {
       }
     }
 
+    if (body.supervisor !== undefined) {
+      if (body.supervisor === null || body.supervisor === '') {
+        updateData.supervisor = null;
+      } else {
+        if (!isValidObjectId(body.supervisor)) return apiError(400, 'Invalid supervisor ID');
+        if (String(body.supervisor) === id) return apiError(422, 'Employee cannot be their own supervisor');
+        const supExists = await User.findById(body.supervisor).select('_id isActive');
+        if (!supExists || !supExists.isActive) return apiError(404, 'Supervisor not found or inactive');
+        updateData.supervisor = body.supervisor;
+      }
+    }
+
+    if (body.employeeCategory !== undefined) {
+      if (!VALID_EMPLOYEE_CATEGORIES.includes(body.employeeCategory)) {
+        return apiError(422, 'Invalid employeeCategory');
+      }
+      updateData.employeeCategory = body.employeeCategory;
+    }
+
+    if (body.employmentType !== undefined) {
+      if (!VALID_EMPLOYMENT_TYPES.includes(body.employmentType)) {
+        return apiError(422, 'Invalid employmentType');
+      }
+      updateData.employmentType = body.employmentType;
+    }
+
+    if (body.employmentStatus !== undefined) {
+      if (!VALID_EMPLOYMENT_STATUSES.includes(body.employmentStatus)) {
+        return apiError(422, 'Invalid employmentStatus');
+      }
+      updateData.employmentStatus = body.employmentStatus;
+    }
+
     if (shouldBumpTokenVersion) {
       updateData.tokenVersion = (targetUser.tokenVersion ?? 0) + 1;
     }
@@ -187,6 +233,16 @@ export async function PUT(request, { params }) {
       { $set: updateData },
       { new: true, runValidators: true }
     ).select('-password');
+
+    await recordAudit({
+      actor: auth.user,
+      action: 'USER_UPDATED',
+      targetEntity: 'User',
+      targetId: updatedUser._id,
+      summary: `Admin updated user ${updatedUser.employeeId || updatedUser._id}`,
+      changes: { updatedFields: Object.keys(updateData) },
+      correlationId: getCorrelationId(request),
+    });
 
     return NextResponse.json({
       success: true,
