@@ -51,7 +51,7 @@ export default function DashboardLayout({ children }) {
               </div>
             </div>
             <div className="text-center">
-              <p className="text-[#0ea5e9] text-xs font-semibold">2025/2026 Second Semester</p>
+              <p className="text-[#0ea5e9] text-xs font-semibold">ASTU Staff Portal</p>
             </div>
           </div>
 
@@ -78,6 +78,17 @@ export default function DashboardLayout({ children }) {
               })}
             </ul>
           </nav>
+
+          <div className="p-4 border-t border-gray-100">
+            <button
+              type="button"
+              onClick={() => signOut({ callbackUrl: "/auth/login" })}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-gray-100 text-gray-700 hover:bg-red-50 hover:text-red-700 transition-colors text-xs font-semibold"
+            >
+              <LogOut className="w-4 h-4" />
+              Sign Out
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -87,14 +98,27 @@ export default function DashboardLayout({ children }) {
         <header className="h-14 bg-white border-b border-gray-200 flex items-center justify-between px-4 sticky top-0 z-10">
           <button
             onClick={toggleSidebar}
+            aria-label="Toggle Sidebar"
             className="p-2 rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700 transition-colors"
           >
             <Menu className="w-5 h-5" />
           </button>
-          
-          <div className="flex items-center">
-            <button className="p-2 rounded-full text-gray-500 hover:bg-gray-100 transition-colors">
+
+          <div className="flex items-center gap-2">
+            <Link
+              href="/employee/profile"
+              aria-label="My Profile"
+              className="p-2 rounded-full text-gray-500 hover:bg-gray-100 transition-colors"
+            >
               <User className="w-5 h-5" />
+            </Link>
+            <button
+              type="button"
+              onClick={() => signOut({ callbackUrl: "/auth/login" })}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-gray-700 hover:bg-red-50 hover:text-red-700 text-xs font-semibold transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
             </button>
           </div>
         </header>
