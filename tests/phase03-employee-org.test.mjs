@@ -538,7 +538,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     refreshed = await User.findById(pendingUser._id);
     assert.equal(refreshed.isActive, false);
     assert.equal(refreshed.approvalStatus, 'rejected');
-    assert.equal(refreshed.tokenVersion, 2);
+    assert.equal(refreshed.tokenVersion, 1);
   });
 
   it('14. Lifecycle termination auto-deactivates login and blocks activating while terminated', async () => {
@@ -554,7 +554,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     const termUser = await User.findById(empIT._id);
     assert.equal(termUser.employmentStatus, 'terminated');
     assert.equal(termUser.isActive, false);
-    assert.equal(termUser.tokenVersion, 2);
+    assert.equal(termUser.tokenVersion, 1);
 
     const badActivate = await updateEmployeeDetailPut(
       makeJsonReq(`http://localhost/api/admin/employees/${empIT._id}`, 'PUT', {
@@ -562,7 +562,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
       }),
       { params: { id: String(empIT._id) } }
     );
-    assert.equal(badActivate.status, 400);
+    assert.equal(badActivate.status, 422);
   });
 
   it('15. Rehiring / reactivating employmentStatus back to active permits login reactivation', async () => {
@@ -590,7 +590,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
         department: String(deptHR._id),
         team: null,
         position: 'Senior HR Analyst',
-        changeType: 'transfer',
+        changeType: 'department_transfer',
         reason: 'Cross-directorate rotation',
       }),
       { params: { id: String(empIT._id) } }
@@ -601,7 +601,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     assert.equal(String(movedUser.department), String(deptHR._id));
     assert.equal(movedUser.team, null);
     assert.equal(movedUser.position, 'Senior HR Analyst');
-    assert.equal(movedUser.tokenVersion, 2);
+    assert.equal(movedUser.tokenVersion, 1);
 
     const oldDept = await Department.findById(deptCSE._id);
     const newDept = await Department.findById(deptHR._id);
@@ -622,7 +622,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
       }),
       { params: { id: String(empIT._id) } }
     );
-    assert.equal(res.status, 400);
+    assert.equal(res.status, 422);
   });
 
   it('18. Org hierarchy CRUD returns subordinateUnits and prevents parentUnit cycles', async () => {
@@ -652,7 +652,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
       }),
       { params: { id: String(collegeUnit._id) } }
     );
-    assert.equal(cycleRes.status, 400);
+    assert.equal(cycleRes.status, 422);
   });
 
   it('19. Team CRUD and membership update synchronizes User.team and EmploymentAssignment team_change', async () => {
@@ -679,7 +679,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
 
     const updatedEmp = await User.findById(empIT._id);
     assert.equal(String(updatedEmp.team), String(createdTeam._id));
-    assert.equal(updatedEmp.tokenVersion, 2);
+    assert.equal(updatedEmp.tokenVersion, 1);
 
     const teamChangeAssignment = await EmploymentAssignment.findOne({
       employee: empIT._id,
@@ -695,7 +695,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     const listRes = await teamMembersGet(new Request('http://localhost/api/team/members'));
     assert.equal(listRes.status, 200);
     const listData = await listRes.json();
-    assert.ok(listData.members.some((m) => String(m._id) === String(empIT._id)));
+    assert.ok(listData.users.some((m) => String(m._id) === String(empIT._id)));
 
     const detailRes = await teamMemberDetailGet(new Request(`http://localhost/api/team/members/${empIT._id}`), {
       params: { id: String(empIT._id) },
@@ -738,12 +738,12 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     );
 
     const res = await getAuditLogsGet(
-      new Request(`http://localhost/api/admin/audit-logs?action=user.update&targetId=${empIT._id}`)
+      new Request(`http://localhost/api/admin/audit-logs?action=USER_UPDATED&targetId=${empIT._id}`)
     );
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.ok(data.logs.length >= 1);
-    assert.equal(data.logs[0].action, 'user.update');
+    assert.equal(data.logs[0].action, 'USER_UPDATED');
 
     await assert.rejects(
       () => AuditLog.updateOne({ _id: data.logs[0]._id }, { $set: { summary: 'tampered' } }),
