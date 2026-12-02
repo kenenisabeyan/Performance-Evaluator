@@ -36,10 +36,7 @@ export default function AdminEmployeeDetailPage() {
   const [profileForm, setProfileForm] = useState({
     firstName: '',
     lastName: '',
-    email: '',
     phone: '',
-    gender: 'male',
-    dob: '',
     address: '',
     role: 'employee',
     isActive: true,
@@ -56,8 +53,8 @@ export default function AdminEmployeeDetailPage() {
     skillsText: '',
     qualifications: [],
     certifications: [],
-    emergencyContact: { name: '', relationship: '', phone: '' },
-    administrativeMetadata: { officeLocation: '', salaryGrade: '', notes: '' },
+    emergencyContact: { name: '', relation: '', contact: '', occupation: '' },
+    administrativeMetadata: { gender: '', dateOfBirth: '', country: '', region: '', level: '' },
   })
 
   const [assignmentForm, setAssignmentForm] = useState({
@@ -103,10 +100,7 @@ export default function AdminEmployeeDetailPage() {
       setProfileForm({
         firstName: emp.firstName || '',
         lastName: emp.lastName || '',
-        email: emp.email || '',
         phone: emp.phone || '',
-        gender: emp.gender || 'male',
-        dob: emp.dob ? String(emp.dob).slice(0, 10) : '',
         address: emp.address || '',
         role: emp.role || 'employee',
         isActive: Boolean(emp.isActive),
@@ -125,13 +119,18 @@ export default function AdminEmployeeDetailPage() {
         certifications: Array.isArray(emp.certifications) ? emp.certifications : [],
         emergencyContact: {
           name: emp.emergencyContact?.name || '',
-          relationship: emp.emergencyContact?.relationship || '',
-          phone: emp.emergencyContact?.phone || '',
+          relation: emp.emergencyContact?.relation || '',
+          contact: emp.emergencyContact?.contact || '',
+          occupation: emp.emergencyContact?.occupation || '',
         },
         administrativeMetadata: {
-          officeLocation: emp.administrativeMetadata?.officeLocation || '',
-          salaryGrade: emp.administrativeMetadata?.salaryGrade || '',
-          notes: emp.administrativeMetadata?.notes || '',
+          gender: emp.administrativeMetadata?.gender || '',
+          dateOfBirth: emp.administrativeMetadata?.dateOfBirth
+            ? String(emp.administrativeMetadata.dateOfBirth).slice(0, 10)
+            : '',
+          country: emp.administrativeMetadata?.country || '',
+          region: emp.administrativeMetadata?.region || '',
+          level: emp.administrativeMetadata?.level || '',
         },
       })
 
@@ -142,7 +141,7 @@ export default function AdminEmployeeDetailPage() {
         position: emp.position || '',
         employeeCategory: emp.employeeCategory || 'other',
         employmentType: emp.employmentType || 'full_time',
-        changeType: 'transfer',
+        changeType: 'department_transfer',
         effectiveDate: new Date().toISOString().slice(0, 10),
         reason: '',
       })
@@ -170,7 +169,6 @@ export default function AdminEmployeeDetailPage() {
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean),
-        dob: profileForm.dob || undefined,
         hireDate: profileForm.hireDate || undefined,
         endDate: profileForm.endDate || null,
       }
@@ -249,7 +247,7 @@ export default function AdminEmployeeDetailPage() {
   const addQualification = () => {
     setProfileForm((p) => ({
       ...p,
-      qualifications: [...p.qualifications, { degree: '', institution: '', fieldOfStudy: '', year: '' }],
+      qualifications: [...p.qualifications, { degree: '', institution: '', field: '', graduationYear: '' }],
     }))
   }
 
@@ -270,7 +268,7 @@ export default function AdminEmployeeDetailPage() {
   const addCertification = () => {
     setProfileForm((p) => ({
       ...p,
-      certifications: [...p.certifications, { name: '', issuer: '', year: '' }],
+      certifications: [...p.certifications, { name: '', issuer: '', issuedDate: '', expiryDate: '' }],
     }))
   }
 
@@ -416,13 +414,13 @@ export default function AdminEmployeeDetailPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Email</label>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Email (Read-Only)</label>
               <input
                 type="email"
-                required
-                value={profileForm.email}
-                onChange={(e) => setProfileForm((p) => ({ ...p, email: e.target.value }))}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                readOnly
+                disabled
+                value={employee.email || ''}
+                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-gray-100 text-gray-500"
               />
             </div>
             <div>
@@ -435,18 +433,6 @@ export default function AdminEmployeeDetailPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Gender</label>
-              <select
-                value={profileForm.gender}
-                onChange={(e) => setProfileForm((p) => ({ ...p, gender: e.target.value }))}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
-              >
-                <option value="male">Male</option>
-                <option value="female">Female</option>
-                <option value="other">Other</option>
-              </select>
-            </div>
-            <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1">Address</label>
               <input
                 type="text"
@@ -454,6 +440,24 @@ export default function AdminEmployeeDetailPage() {
                 onChange={(e) => setProfileForm((p) => ({ ...p, address: e.target.value }))}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
               />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Gender</label>
+              <select
+                value={profileForm.administrativeMetadata.gender}
+                onChange={(e) =>
+                  setProfileForm((p) => ({
+                    ...p,
+                    administrativeMetadata: { ...p.administrativeMetadata, gender: e.target.value },
+                  }))
+                }
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+              >
+                <option value="">Unspecified</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+                <option value="other">Other</option>
+              </select>
             </div>
 
             <div>
@@ -602,27 +606,39 @@ export default function AdminEmployeeDetailPage() {
                 }
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
               />
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <input
                   type="text"
-                  placeholder="Relationship"
-                  value={profileForm.emergencyContact.relationship}
+                  placeholder="Relation"
+                  value={profileForm.emergencyContact.relation}
                   onChange={(e) =>
                     setProfileForm((p) => ({
                       ...p,
-                      emergencyContact: { ...p.emergencyContact, relationship: e.target.value },
+                      emergencyContact: { ...p.emergencyContact, relation: e.target.value },
                     }))
                   }
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                 />
                 <input
                   type="text"
-                  placeholder="Phone"
-                  value={profileForm.emergencyContact.phone}
+                  placeholder="Contact Phone"
+                  value={profileForm.emergencyContact.contact}
                   onChange={(e) =>
                     setProfileForm((p) => ({
                       ...p,
-                      emergencyContact: { ...p.emergencyContact, phone: e.target.value },
+                      emergencyContact: { ...p.emergencyContact, contact: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                />
+                <input
+                  type="text"
+                  placeholder="Occupation"
+                  value={profileForm.emergencyContact.occupation}
+                  onChange={(e) =>
+                    setProfileForm((p) => ({
+                      ...p,
+                      emergencyContact: { ...p.emergencyContact, occupation: e.target.value },
                     }))
                   }
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
@@ -631,45 +647,59 @@ export default function AdminEmployeeDetailPage() {
             </div>
 
             <div className="space-y-3">
-              <h3 className="text-sm font-bold text-gray-800">Administrative Metadata (Admin-Only)</h3>
+              <h3 className="text-sm font-bold text-gray-800">Administrative Metadata (HR Records)</h3>
               <div className="grid grid-cols-2 gap-2">
                 <input
-                  type="text"
-                  placeholder="Office Location"
-                  value={profileForm.administrativeMetadata.officeLocation}
+                  type="date"
+                  aria-label="Date of birth"
+                  value={profileForm.administrativeMetadata.dateOfBirth}
                   onChange={(e) =>
                     setProfileForm((p) => ({
                       ...p,
-                      administrativeMetadata: { ...p.administrativeMetadata, officeLocation: e.target.value },
+                      administrativeMetadata: { ...p.administrativeMetadata, dateOfBirth: e.target.value },
                     }))
                   }
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                 />
                 <input
                   type="text"
-                  placeholder="Salary Grade (HR Policy)"
-                  value={profileForm.administrativeMetadata.salaryGrade}
+                  placeholder="Qualification Level"
+                  value={profileForm.administrativeMetadata.level}
                   onChange={(e) =>
                     setProfileForm((p) => ({
                       ...p,
-                      administrativeMetadata: { ...p.administrativeMetadata, salaryGrade: e.target.value },
+                      administrativeMetadata: { ...p.administrativeMetadata, level: e.target.value },
                     }))
                   }
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                 />
               </div>
-              <input
-                type="text"
-                placeholder="Internal HR Notes"
-                value={profileForm.administrativeMetadata.notes}
-                onChange={(e) =>
-                  setProfileForm((p) => ({
-                    ...p,
-                    administrativeMetadata: { ...p.administrativeMetadata, notes: e.target.value },
-                  }))
-                }
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
-              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="Country"
+                  value={profileForm.administrativeMetadata.country}
+                  onChange={(e) =>
+                    setProfileForm((p) => ({
+                      ...p,
+                      administrativeMetadata: { ...p.administrativeMetadata, country: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                />
+                <input
+                  type="text"
+                  placeholder="Region"
+                  value={profileForm.administrativeMetadata.region}
+                  onChange={(e) =>
+                    setProfileForm((p) => ({
+                      ...p,
+                      administrativeMetadata: { ...p.administrativeMetadata, region: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                />
+              </div>
             </div>
           </div>
 
@@ -704,16 +734,16 @@ export default function AdminEmployeeDetailPage() {
                 <input
                   type="text"
                   placeholder="Field of Study"
-                  value={q.fieldOfStudy || ''}
-                  onChange={(e) => updateQualification(idx, 'fieldOfStudy', e.target.value)}
+                  value={q.field || ''}
+                  onChange={(e) => updateQualification(idx, 'field', e.target.value)}
                   className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm"
                 />
                 <div className="flex gap-2">
                   <input
                     type="number"
-                    placeholder="Year"
-                    value={q.year || ''}
-                    onChange={(e) => updateQualification(idx, 'year', e.target.value)}
+                    placeholder="Graduation Year"
+                    value={q.graduationYear || ''}
+                    onChange={(e) => updateQualification(idx, 'graduationYear', e.target.value)}
                     className="w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm"
                   />
                   <button type="button" onClick={() => removeQualification(idx)} className="p-1.5 text-red-600">
