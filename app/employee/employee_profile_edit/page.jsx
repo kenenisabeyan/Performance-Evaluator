@@ -1,300 +1,607 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
-import Navbar from '../shared/navbar/Navbar'
+import React, { useEffect, useState } from 'react'
+import Link from 'next/link'
+import {
+  Save,
+  KeyRound,
+  AlertCircle,
+  CheckCircle2,
+  ArrowLeft,
+  Upload,
+  Plus,
+  Trash2,
+} from 'lucide-react'
+import { Card } from '@/components/ui/card'
 
-export default function EditUserForm({ userId }) {
-  const [step, setStep] = useState(1)
-  const [form, setForm] = useState({
-    fullName: '',
-    gender: '',
-    dob: '',
-    email: '',
-    password: '',
+export default function EmployeeProfileEditPage() {
+  const [profile, setProfile] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [changingPassword, setChangingPassword] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [passwordError, setPasswordError] = useState('')
+  const [passwordNotice, setPasswordNotice] = useState('')
+
+  const [formState, setFormState] = useState({
+    firstName: '',
+    lastName: '',
     phone: '',
-    country: '',
-    region: '',
-    photo: null,
-    position: '',
-    level: '',
+    address: '',
+    gender: 'male',
+    dob: '',
+    academicRank: '',
+    specialization: '',
     experience: '',
-    field: '',
-    department: '',
-    instName: '',
-    emgName: '',
-    emgRelation: '',
-    emgContact: '',
-    emgJob: '',
+    skillsText: '',
+    qualifications: [],
+    certifications: [],
+    emergencyContact: { name: '', relationship: '', phone: '' },
   })
-  const [loading, setLoading] = useState(false)
-  const [message, setMessage] = useState('')
+  const [photoFile, setPhotoFile] = useState(null)
+
+  const [passwordForm, setPasswordForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: '',
+  })
 
   useEffect(() => {
-    const fetchUser = async () => {
+    async function loadProfile() {
+      setLoading(true)
+      setError('')
       try {
-        const res = await fetch('/api/employee/profile');
-        if (res.ok) {
-          const data = await res.json();
-          const userData = data.user;
-          setForm({
-            fullName: userData.fullName || '',
-            gender: userData.gender || '',
-            dob: userData.dob || '',
-            email: userData.email || '',
-            password: '',
-            phone: userData.phone || '',
-            country: userData.country || '',
-            region: userData.region || '',
-            photo: null,
-            position: userData.position || '',
-            level: userData.level || '',
-            experience: userData.experience || '',
-            field: userData.field || '',
-            department: userData.department || '',
-            instName: userData.instName || '',
-            emgName: userData.emgName || '',
-            emgRelation: userData.emgRelation || '',
-            emgContact: userData.emgContact || '',
-            emgJob: userData.emgJob || '',
-          });
-        } else {
-          setMessage('❌ Failed to fetch user details.');
-        }
+        const res = await fetch('/api/employee/profile')
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error || 'Failed to load profile')
+        const user = data.user
+        setProfile(user)
+        setFormState({
+          firstName: user.firstName || '',
+          lastName: user.lastName || '',
+          phone: user.phone || '',
+          address: user.address || '',
+          gender: user.gender || 'male',
+          dob: user.dob ? String(user.dob).slice(0, 10) : '',
+          academicRank: user.academicRank || '',
+          specialization: user.specialization || '',
+          experience: user.experience || '',
+          skillsText: Array.isArray(user.skills) ? user.skills.join(', ') : '',
+          qualifications: Array.isArray(user.qualifications) ? user.qualifications : [],
+          certifications: Array.isArray(user.certifications) ? user.certifications : [],
+          emergencyContact: {
+            name: user.emergencyContact?.name || '',
+            relationship: user.emergencyContact?.relationship || '',
+            phone: user.emergencyContact?.phone || '',
+          },
+        })
       } catch (err) {
-        setMessage('❌ Error: ' + err.message);
+        setError(err.message || 'Failed to load profile')
+      } finally {
+        setLoading(false)
       }
     }
-    fetchUser();
+    loadProfile()
   }, [])
 
-  const handleChange = (e) => {
-    const { name, value, files } = e.target
-    setForm((prev) => ({
-      ...prev,
-      [name]: files ? files[0] : value,
-    }))
-  }
-
-  const nextStep = () => setStep((prev) => Math.min(prev + 1, 3))
-  const prevStep = () => setStep((prev) => Math.max(prev - 1, 1))
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    setMessage('');
+  const handleSaveProfile = async (e) => {
+    e.preventDefault()
+    setSaving(true)
+    setError('')
+    setNotice('')
     try {
-      const formData = new FormData();
-      Object.entries(form).forEach(([key, value]) => {
-        if (value) formData.append(key, value);
-      });
+      const skills = formState.skillsText
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+
+      const payload = new FormData()
+      payload.append('firstName', formState.firstName.trim())
+      payload.append('lastName', formState.lastName.trim())
+      payload.append('phone', formState.phone.trim())
+      payload.append('address', formState.address.trim())
+      payload.append('gender', formState.gender)
+      if (formState.dob) payload.append('dob', formState.dob)
+      payload.append('academicRank', formState.academicRank.trim())
+      payload.append('specialization', formState.specialization.trim())
+      payload.append('experience', formState.experience.trim())
+      payload.append('skills', JSON.stringify(skills))
+      payload.append('qualifications', JSON.stringify(formState.qualifications))
+      payload.append('certifications', JSON.stringify(formState.certifications))
+      payload.append('emergencyContact', JSON.stringify(formState.emergencyContact))
+      if (photoFile) {
+        payload.append('photo', photoFile)
+      }
 
       const res = await fetch('/api/employee/profile', {
         method: 'PUT',
-        body: formData,
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setMessage('✅ ' + (data.message || 'User updated successfully!'));
-      } else {
-        const errorData = await res.json();
-        setMessage('❌ ' + (errorData.error || 'Failed to update user.'));
-      }
+        body: payload,
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to update profile')
+      setProfile(data.user)
+      setPhotoFile(null)
+      setNotice('Profile saved successfully.')
     } catch (err) {
-      setMessage('❌ Error: ' + err.message);
+      setError(err.message || 'Failed to update profile')
+    } finally {
+      setSaving(false)
     }
-    setLoading(false);
-  };
+  }
+
+  const handlePasswordChange = async (e) => {
+    e.preventDefault()
+    setPasswordError('')
+    setPasswordNotice('')
+
+    if (passwordForm.newPassword.length < 8) {
+      setPasswordError('New password must be at least 8 characters.')
+      return
+    }
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      setPasswordError('New password and confirmation do not match.')
+      return
+    }
+
+    setChangingPassword(true)
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentPassword: passwordForm.currentPassword,
+          newPassword: passwordForm.newPassword,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to change password')
+      setPasswordNotice('Password updated cleanly.')
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' })
+    } catch (err) {
+      setPasswordError(err.message || 'Failed to change password')
+    } finally {
+      setChangingPassword(false)
+    }
+  }
+
+  const addQualification = () => {
+    setFormState((p) => ({
+      ...p,
+      qualifications: [...p.qualifications, { degree: '', institution: '', fieldOfStudy: '', year: '' }],
+    }))
+  }
+
+  const updateQualification = (idx, key, val) => {
+    setFormState((p) => ({
+      ...p,
+      qualifications: p.qualifications.map((item, i) => (i === idx ? { ...item, [key]: val } : item)),
+    }))
+  }
+
+  const removeQualification = (idx) => {
+    setFormState((p) => ({
+      ...p,
+      qualifications: p.qualifications.filter((_, i) => i !== idx),
+    }))
+  }
+
+  const addCertification = () => {
+    setFormState((p) => ({
+      ...p,
+      certifications: [...p.certifications, { name: '', issuer: '', year: '' }],
+    }))
+  }
+
+  const updateCertification = (idx, key, val) => {
+    setFormState((p) => ({
+      ...p,
+      certifications: p.certifications.map((item, i) => (i === idx ? { ...item, [key]: val } : item)),
+    }))
+  }
+
+  const removeCertification = (idx) => {
+    setFormState((p) => ({
+      ...p,
+      certifications: p.certifications.filter((_, i) => i !== idx),
+    }))
+  }
+
+  if (loading) {
+    return (
+      <div className="p-12 flex justify-center">
+        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#0ea5e9]" />
+      </div>
+    )
+  }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-indigo-100 flex flex-col items-center px-0 py-0 font-sans">
-      <Navbar className="fixed top-0 left-0 w-full z-50" />
-
-      <header className="w-full mt-20 max-w-4xl mb-10 text-center">
-        <h1 className="text-4xl font-extrabold text-indigo-700 tracking-tight">
-          ASTU Employee Portal
-        </h1>
-        <p className="text-gray-500 mt-2">Update your employee details below</p>
-      </header>
-
-    
-      <div className="w-full max-w-3xl flex items-center justify-between mb-8">
-        {[1, 2, 3].map((s) => (
-          <div key={s} className="flex-1 flex items-center">
-            <div
-              className={`w-12 h-12 rounded-full flex items-center justify-center font-bold text-white shadow-md transition 
-                ${step >= s ? 'bg-indigo-600 scale-105' : 'bg-gray-300'}`}
-            >
-              {s}
-            </div>
-            {s < 3 && (
-              <div
-                className={`flex-1 h-1 mx-2 rounded transition ${
-                  step > s ? 'bg-indigo-600' : 'bg-gray-300'
-                }`}
-              />
-            )}
-          </div>
-        ))}
+    <div className="max-w-5xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Edit My Profile</h1>
+          <p className="text-sm text-gray-500 mt-1">
+            Update contact details, academic/professional credentials, emergency contacts, and account password.
+          </p>
+        </div>
+        <Link
+          href="/employee/profile"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-[#0ea5e9] hover:underline"
+        >
+          <ArrowLeft className="w-4 h-4" /> View Profile
+        </Link>
       </div>
 
-   
-      <form
-        onSubmit={handleSubmit}
-        className="w-full mb-48 max-w-3xl bg-white/80 backdrop-blur-md p-10 rounded-2xl shadow-xl border border-gray-100"
-        encType="multipart/form-data"
-        
-      >
-        {step === 1 && (
-          <fieldset className="space-y-6">
-            <legend className="font-semibold text-lg text-gray-800 mb-4">
-              Personal Information
-            </legend>
-            {[
-              { label: 'Full Name', name: 'fullName', type: 'text' },
-              { label: 'Date of Birth', name: 'dob', type: 'date' },
-              { label: 'Email Address', name: 'email', type: 'email' },
-              { label: 'Password (leave blank if unchanged)', name: 'password', type: 'password' },
-              { label: 'Phone No.', name: 'phone', type: 'tel' },
-              { label: 'Country', name: 'country', type: 'text' },
-              { label: 'Region/State', name: 'region', type: 'text' },
-            ].map((field) => (
-              <label key={field.name} className="block">
-                <span className="font-medium text-gray-700">{field.label}</span>
-                <input
-                  type={field.type}
-                  name={field.name}
-                  value={form[field.name]}
-                  onChange={handleChange}
-                  className="mt-1 px-4 py-3 w-full border border-gray-200 rounded-xl bg-white text-gray-800 shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:outline-none transition"
-                  required={field.name !== 'password'}
-                />
-              </label>
-            ))}
+      {/* Read-only HR Placement Summary */}
+      {profile && (
+        <Card className="p-4 bg-sky-50/60 border border-sky-200 rounded-2xl">
+          <div className="text-xs font-bold uppercase text-sky-800 mb-2">
+            Official University Placement (Admin-Managed)
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs text-gray-700">
+            <div>
+              <span className="block text-gray-500">Employee ID</span>
+              <strong className="font-mono">{profile.employeeId || '—'}</strong>
+            </div>
+            <div>
+              <span className="block text-gray-500">Organizational Unit</span>
+              <strong>{profile.department?.name || 'Unassigned'}</strong>
+            </div>
+            <div>
+              <span className="block text-gray-500">Team</span>
+              <strong>{profile.team?.name || 'Unassigned'}</strong>
+            </div>
+            <div>
+              <span className="block text-gray-500">Position & Category</span>
+              <strong className="capitalize">
+                {profile.position || '—'} ({profile.employeeCategory || 'other'})
+              </strong>
+            </div>
+          </div>
+        </Card>
+      )}
 
-            <label className="block">
-              <span className="font-medium text-gray-700">Gender</span>
-              <select
-                name="gender"
-                value={form.gender}
-                onChange={handleChange}
-                className="mt-1 px-4 py-3 w-full border border-gray-200 rounded-xl bg-white text-gray-800 shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:outline-none transition"
+      {error && (
+        <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {notice && (
+        <div className="p-4 rounded-xl bg-green-50 border border-green-200 text-green-800 text-sm flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      {/* Self-Service Profile Form */}
+      <Card className="p-6 bg-white border border-gray-200 rounded-2xl">
+        <form onSubmit={handleSaveProfile} className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">First Name</label>
+              <input
+                type="text"
                 required
+                value={formState.firstName}
+                onChange={(e) => setFormState((p) => ({ ...p, firstName: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Last Name</label>
+              <input
+                type="text"
+                required
+                value={formState.lastName}
+                onChange={(e) => setFormState((p) => ({ ...p, lastName: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Phone</label>
+              <input
+                type="tel"
+                value={formState.phone}
+                onChange={(e) => setFormState((p) => ({ ...p, phone: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Address</label>
+              <input
+                type="text"
+                value={formState.address}
+                onChange={(e) => setFormState((p) => ({ ...p, address: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Gender</label>
+              <select
+                value={formState.gender}
+                onChange={(e) => setFormState((p) => ({ ...p, gender: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
               >
-                <option value="">Select gender</option>
-                <option>Male</option>
-                <option>Female</option>
-                <option>Other</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+                <option value="other">Other</option>
               </select>
-            </label>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Date of Birth</label>
+              <input
+                type="date"
+                value={formState.dob}
+                onChange={(e) => setFormState((p) => ({ ...p, dob: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Academic Rank</label>
+              <input
+                type="text"
+                value={formState.academicRank}
+                onChange={(e) => setFormState((p) => ({ ...p, academicRank: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Specialization</label>
+              <input
+                type="text"
+                value={formState.specialization}
+                onChange={(e) => setFormState((p) => ({ ...p, specialization: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Experience Summary</label>
+              <input
+                type="text"
+                value={formState.experience}
+                onChange={(e) => setFormState((p) => ({ ...p, experience: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Skills (comma separated)</label>
+              <input
+                type="text"
+                value={formState.skillsText}
+                onChange={(e) => setFormState((p) => ({ ...p, skillsText: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+              />
+            </div>
+          </div>
 
-            <label className="block">
-              <span className="font-medium text-gray-700">Update Photo</span>
+          {/* Photo upload */}
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">
+              Update Profile Photo (JPG/PNG/WebP up to 2MB)
+            </label>
+            <div className="flex items-center gap-3 p-3 border border-dashed border-gray-300 rounded-xl bg-gray-50">
+              <Upload className="w-5 h-5 text-gray-500" />
               <input
                 type="file"
-                name="photo"
-                accept="image/*"
-                onChange={handleChange}
-                className="mt-1 w-full text-sm text-gray-600 border border-gray-200 rounded-xl file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
+                className="text-sm text-gray-600"
               />
-            </label>
-          </fieldset>
-        )}
+            </div>
+          </div>
 
-        {step === 2 && (
-          <fieldset className="space-y-6">
-            <legend className="font-semibold text-lg text-gray-800 mb-4">
-              Education Background
-            </legend>
-            {[
-              { label: 'Position', name: 'position' },
-              { label: 'Level', name: 'level' },
-              { label: 'Experience', name: 'experience' },
-              { label: 'Field of Study', name: 'field' },
-              { label: 'Department', name: 'department' },
-              { label: 'Institution Name', name: 'instName' },
-            ].map((field) => (
-              <label key={field.name} className="block">
-                <span className="font-medium text-gray-700">{field.label}</span>
+          {/* Emergency contact */}
+          <div className="space-y-3 pt-2 border-t border-gray-100">
+            <h2 className="text-sm font-bold text-gray-800">Emergency Contact</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                type="text"
+                placeholder="Contact Name"
+                value={formState.emergencyContact.name}
+                onChange={(e) =>
+                  setFormState((p) => ({
+                    ...p,
+                    emergencyContact: { ...p.emergencyContact, name: e.target.value },
+                  }))
+                }
+                className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
+              />
+              <input
+                type="text"
+                placeholder="Relationship"
+                value={formState.emergencyContact.relationship}
+                onChange={(e) =>
+                  setFormState((p) => ({
+                    ...p,
+                    emergencyContact: { ...p.emergencyContact, relationship: e.target.value },
+                  }))
+                }
+                className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
+              />
+              <input
+                type="text"
+                placeholder="Phone"
+                value={formState.emergencyContact.phone}
+                onChange={(e) =>
+                  setFormState((p) => ({
+                    ...p,
+                    emergencyContact: { ...p.emergencyContact, phone: e.target.value },
+                  }))
+                }
+                className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
+              />
+            </div>
+          </div>
+
+          {/* Qualifications */}
+          <div className="space-y-2 pt-2 border-t border-gray-100">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-gray-800">Qualifications</h2>
+              <button
+                type="button"
+                onClick={addQualification}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0ea5e9]"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Qualification
+              </button>
+            </div>
+            {formState.qualifications.map((q, idx) => (
+              <div key={idx} className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
                 <input
                   type="text"
-                  name={field.name}
-                  value={form[field.name]}
-                  onChange={handleChange}
-                  className="mt-1 px-4 py-3 w-full border border-gray-200 rounded-xl bg-white text-gray-800 shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:outline-none transition"
-                  required
+                  placeholder="Degree"
+                  value={q.degree || ''}
+                  onChange={(e) => updateQualification(idx, 'degree', e.target.value)}
+                  className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm"
                 />
-              </label>
-            ))}
-          </fieldset>
-        )}
-
-        {step === 3 && (
-          <fieldset className="space-y-6">
-            <legend className="font-semibold text-lg text-gray-800 mb-4">
-              Emergency Contact Info
-            </legend>
-            {[
-              { label: 'Full Name', name: 'emgName' },
-              { label: 'Relation', name: 'emgRelation' },
-              { label: 'Email/Phone', name: 'emgContact' },
-              { label: 'Job', name: 'emgJob' },
-            ].map((field) => (
-              <label key={field.name} className="block">
-                <span className="font-medium text-gray-700">{field.label}</span>
                 <input
                   type="text"
-                  name={field.name}
-                  value={form[field.name]}
-                  onChange={handleChange}
-                  className="mt-1 px-4 py-3 w-full border border-gray-200 rounded-xl bg-white text-gray-800 shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:outline-none transition"
-                  required
+                  placeholder="Institution"
+                  value={q.institution || ''}
+                  onChange={(e) => updateQualification(idx, 'institution', e.target.value)}
+                  className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm"
                 />
-              </label>
+                <input
+                  type="text"
+                  placeholder="Field of Study"
+                  value={q.fieldOfStudy || ''}
+                  onChange={(e) => updateQualification(idx, 'fieldOfStudy', e.target.value)}
+                  className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm"
+                />
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    placeholder="Year"
+                    value={q.year || ''}
+                    onChange={(e) => updateQualification(idx, 'year', e.target.value)}
+                    className="w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm"
+                  />
+                  <button type="button" onClick={() => removeQualification(idx)} className="p-1.5 text-red-600">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
             ))}
-          </fieldset>
-        )}
+          </div>
 
-        {/* Buttons */}
-        <div className="flex justify-between mt-10">
-          {step > 1 && (
-            <button
-              type="button"
-              onClick={prevStep}
-              className="px-6 py-3 bg-gray-200 text-gray-700 rounded-xl hover:bg-gray-300 transition shadow-sm"
-            >
-              Back
-            </button>
-          )}
-          {step < 3 ? (
-            <button
-              type="button"
-              onClick={nextStep}
-              className="ml-auto px-6 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition shadow-md"
-            >
-              Next
-            </button>
-          ) : (
+          {/* Certifications */}
+          <div className="space-y-2 pt-2 border-t border-gray-100">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-gray-800">Certifications</h2>
+              <button
+                type="button"
+                onClick={addCertification}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0ea5e9]"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Certification
+              </button>
+            </div>
+            {formState.certifications.map((c, idx) => (
+              <div key={idx} className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
+                <input
+                  type="text"
+                  placeholder="Certification Name"
+                  value={c.name || ''}
+                  onChange={(e) => updateCertification(idx, 'name', e.target.value)}
+                  className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm"
+                />
+                <input
+                  type="text"
+                  placeholder="Issuer"
+                  value={c.issuer || ''}
+                  onChange={(e) => updateCertification(idx, 'issuer', e.target.value)}
+                  className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm"
+                />
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    placeholder="Year"
+                    value={c.year || ''}
+                    onChange={(e) => updateCertification(idx, 'year', e.target.value)}
+                    className="w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm"
+                  />
+                  <button type="button" onClick={() => removeCertification(idx)} className="p-1.5 text-red-600">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex justify-end pt-2">
             <button
               type="submit"
-              disabled={loading}
-              className="ml-auto px-6 py-3 bg-gradient-to-r from-indigo-600 to-indigo-400 text-white rounded-xl font-semibold shadow-md hover:shadow-xl hover:scale-[1.02] transition disabled:opacity-60"
+              disabled={saving}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0ea5e9] text-white text-sm font-semibold hover:bg-sky-600 disabled:opacity-60"
             >
-              {loading ? 'Updating...' : 'Update'}
+              <Save className="w-4 h-4" />
+              {saving ? 'Saving Changes...' : 'Save Profile'}
             </button>
-          )}
-        </div>
+          </div>
+        </form>
+      </Card>
 
-        {/* Message */}
-        {message && (
-          <p
-            className={`mt-6 text-center font-medium ${
-              message.startsWith('✅') ? 'text-green-600' : 'text-red-600'
-            }`}
-          >
-            {message}
-          </p>
+      {/* Separate Change Password Card */}
+      <Card className="p-6 bg-white border border-gray-200 rounded-2xl space-y-4">
+        <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+          <KeyRound className="w-5 h-5 text-[#0ea5e9]" /> Change Password
+        </h2>
+        {passwordError && (
+          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+            {passwordError}
+          </div>
         )}
-      </form>
+        {passwordNotice && (
+          <div className="p-3 rounded-xl bg-green-50 border border-green-200 text-green-800 text-sm">
+            {passwordNotice}
+          </div>
+        )}
+        <form onSubmit={handlePasswordChange} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">Current Password</label>
+            <input
+              type="password"
+              required
+              value={passwordForm.currentPassword}
+              onChange={(e) => setPasswordForm((p) => ({ ...p, currentPassword: e.target.value }))}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">New Password (min 8 chars)</label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={passwordForm.newPassword}
+              onChange={(e) => setPasswordForm((p) => ({ ...p, newPassword: e.target.value }))}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+            />
+          </div>
+          <div className="flex gap-2 items-end">
+            <div className="flex-1">
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Confirm New Password</label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={passwordForm.confirmPassword}
+                onChange={(e) => setPasswordForm((p) => ({ ...p, confirmPassword: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={changingPassword}
+              className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-black disabled:opacity-60 whitespace-nowrap"
+            >
+              {changingPassword ? 'Updating...' : 'Update Password'}
+            </button>
+          </div>
+        </form>
+      </Card>
     </div>
   )
 }
