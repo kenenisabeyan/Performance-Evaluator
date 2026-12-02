@@ -101,7 +101,7 @@ employmentAssignmentSchema.pre('findOneAndUpdate', function (next) {
   const filter = this.getFilter() || {};
   const update = this.getUpdate() || {};
   const setFields = Object.keys(update.$set || update).filter((k) => !k.startsWith('$'));
-  const allowedCloseFields = new Set(['endDate', 'isCurrent']);
+  const allowedCloseFields = new Set(['endDate', 'isCurrent', 'updatedAt']);
   const isClosingCurrent =
     filter.isCurrent === true &&
     (update.$set?.isCurrent === false || update.isCurrent === false) &&
