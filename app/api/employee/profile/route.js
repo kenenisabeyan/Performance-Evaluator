@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import User from '@/models/User';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
 import { getCorrelationId, recordAudit } from '@/lib/audit';
+import { saveProfileImage, UploadValidationError } from '@/lib/upload';
 import { sanitizeString } from '@/lib/validation';
 
 const PROTECTED_FIELDS = [
@@ -101,6 +102,9 @@ export async function GET() {
 
     return NextResponse.json({ success: true, user: profileData });
   } catch (error) {
+    if (error instanceof UploadValidationError) {
+      return apiError(error.status, error.message);
+    }
     return handleApiError(error);
   }
 }
@@ -148,6 +152,11 @@ export async function PUT(request) {
     }
 
     const updateData = {};
+
+    if (input.photo && typeof input.photo === 'object' && input.photo.size > 0) {
+      const savedPath = await saveProfileImage(input.photo);
+      if (savedPath) updateData.profileImage = savedPath;
+    }
 
     if (typeof input.firstName === 'string' && input.firstName.trim()) {
       updateData.firstName = sanitizeString(input.firstName, 80);
@@ -258,6 +267,9 @@ export async function PUT(request) {
       user: updatedUser,
     });
   } catch (error) {
+    if (error instanceof UploadValidationError) {
+      return apiError(error.status, error.message);
+    }
     return handleApiError(error);
   }
 }

@@ -7,6 +7,7 @@ import Team from '@/models/Team';
 import EmploymentAssignment from '@/models/EmploymentAssignment';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
 import { getCorrelationId, recordAudit } from '@/lib/audit';
+import { saveProfileImage, UploadValidationError } from '@/lib/upload';
 import {
   escapeRegex,
   getDefaultPermissionsForRole,
@@ -145,7 +146,12 @@ export async function POST(request) {
       }
     }
 
-    const isActiveFlag = formData.get('isActive') !== 'false';
+    const isActiveFlag = formData.get('isActive') === 'true';
+    const photo = formData.get('photo');
+    let profileImagePath;
+    if (photo && typeof photo === 'object' && photo.size > 0) {
+      profileImagePath = await saveProfileImage(photo);
+    }
     const permissions = getDefaultPermissionsForRole(role);
     const hireDate = hireDateRaw && !Number.isNaN(new Date(hireDateRaw).getTime()) ? new Date(hireDateRaw) : undefined;
     const dateOfBirth = dobRaw && !Number.isNaN(new Date(dobRaw).getTime()) ? new Date(dobRaw) : undefined;
@@ -183,6 +189,7 @@ export async function POST(request) {
             position,
             phone,
             address: `${country} ${region}`.trim(),
+            profileImage: profileImagePath || undefined,
             employeeId,
             employeeCategory,
             employmentType,
@@ -282,6 +289,9 @@ export async function POST(request) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof UploadValidationError) {
+      return apiError(error.status, error.message);
+    }
     return handleApiError(error);
   }
 }
