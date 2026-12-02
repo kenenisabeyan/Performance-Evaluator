@@ -784,10 +784,10 @@ export default function AdminEmployeeDetailPage() {
                 />
                 <div className="flex gap-2">
                   <input
-                    type="number"
-                    placeholder="Year"
-                    value={c.year || ''}
-                    onChange={(e) => updateCertification(idx, 'year', e.target.value)}
+                    type="date"
+                    placeholder="Issued Date"
+                    value={c.issuedDate ? String(c.issuedDate).slice(0, 10) : ''}
+                    onChange={(e) => updateCertification(idx, 'issuedDate', e.target.value)}
                     className="w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm"
                   />
                   <button type="button" onClick={() => removeCertification(idx)} className="p-1.5 text-red-600">
@@ -878,12 +878,12 @@ export default function AdminEmployeeDetailPage() {
               onChange={(e) => setAssignmentForm((p) => ({ ...p, changeType: e.target.value }))}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
             >
-              <option value="transfer">Transfer</option>
-              <option value="promotion">Promotion</option>
-              <option value="role_change">Role Change</option>
+              <option value="department_transfer">Department Transfer</option>
+              <option value="position_change">Position Change</option>
               <option value="team_change">Team Change</option>
-              <option value="demotion">Demotion</option>
-              <option value="rehire">Rehire</option>
+              <option value="supervisor_change">Supervisor Change</option>
+              <option value="reorganization">Reorganization</option>
+              <option value="status_change">Status Change</option>
             </select>
           </div>
           <div>
