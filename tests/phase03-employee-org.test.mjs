@@ -325,6 +325,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
         lastName: 'User',
         email: 'dawit.p3@test.local',
         password: 'Password1!',
+        role: 'employee',
         department: String(deptCSE._id),
         position: 'Staff',
       })
@@ -338,6 +339,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
         lastName: 'Dept',
         email: 'ghost.p3@test.local',
         password: 'Password1!',
+        role: 'employee',
         department: String(fakeDept),
         position: 'Staff',
       })
@@ -747,7 +749,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
 
     await assert.rejects(
       () => AuditLog.updateOne({ _id: data.logs[0]._id }, { $set: { summary: 'tampered' } }),
-      /append-only/i
+      /immutable/i
     );
   });
 });
