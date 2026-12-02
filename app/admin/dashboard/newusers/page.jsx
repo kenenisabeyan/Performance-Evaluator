@@ -261,12 +261,12 @@ export default function AdminRegisterUserPage() {
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-5 h-5 text-green-600 shrink-0" />
             <span>
-              Created employee <strong>{createdUser.firstName} {createdUser.lastName}</strong> ({createdUser.employeeId}) —
+              Created employee <strong>{createdUser.fullName || `${createdUser.firstName || ''} ${createdUser.lastName || ''}`.trim()}</strong> ({createdUser.employeeId}) —
               Account Active: <strong>{createdUser.isActive ? 'Yes' : 'No (Pending Activation)'}</strong>.
             </span>
           </div>
           <Link
-            href={`/admin/employees/${createdUser._id}`}
+            href={`/admin/employees/${createdUser.id || createdUser._id}`}
             className="px-3 py-1.5 rounded-lg bg-green-700 text-white text-xs font-semibold hover:bg-green-800 whitespace-nowrap"
           >
             Open HR Profile

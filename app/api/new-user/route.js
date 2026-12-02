@@ -36,7 +36,10 @@ export async function POST(request) {
 
     const formData = await request.formData();
 
-    const fullName = sanitizeString(formData.get('fullName'), 160);
+    const rawFirstName = sanitizeString(formData.get('firstName'), 80);
+    const rawLastName = sanitizeString(formData.get('lastName'), 80);
+    const rawFullName = sanitizeString(formData.get('fullName'), 160);
+    const fullName = rawFullName || `${rawFirstName} ${rawLastName}`.trim();
     const email = sanitizeString(formData.get('email'), 160).toLowerCase();
     const password = typeof formData.get('password') === 'string' ? formData.get('password') : '';
     const phone = sanitizeString(formData.get('phone'), 40);
@@ -97,8 +100,8 @@ export async function POST(request) {
     }
 
     const nameParts = fullName.split(/\s+/).filter(Boolean);
-    const firstName = nameParts[0];
-    const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : 'Staff';
+    const firstName = rawFirstName || nameParts[0];
+    const lastName = rawLastName || (nameParts.length > 1 ? nameParts.slice(1).join(' ') : 'Staff');
 
     await connectDB();
 
@@ -124,6 +127,9 @@ export async function POST(request) {
         deptQuery.push({ _id: department });
       }
       resolvedDepartment = await Department.findOne({ $or: deptQuery });
+      if (!resolvedDepartment || !resolvedDepartment.isActive) {
+        return apiError(404, 'Organizational unit not found or inactive');
+      }
     }
 
     let resolvedTeam = null;
@@ -136,6 +142,9 @@ export async function POST(request) {
         teamQuery.push({ _id: team });
       }
       resolvedTeam = await Team.findOne({ $or: teamQuery });
+      if (!resolvedTeam || !resolvedTeam.isActive) {
+        return apiError(404, 'Team not found or inactive');
+      }
     }
 
     if (supervisorId) {
@@ -277,11 +286,14 @@ export async function POST(request) {
         message: 'User registered successfully',
         user: {
           id: newUser._id.toString(),
+          _id: newUser._id.toString(),
           employeeId: newUser.employeeId,
           fullName: newUser.fullName,
           email: newUser.email,
           role: newUser.role,
           position: newUser.position,
+          employeeCategory: newUser.employeeCategory,
+          employmentType: newUser.employmentType,
           isActive: newUser.isActive,
           approvalStatus: newUser.approvalStatus,
         },

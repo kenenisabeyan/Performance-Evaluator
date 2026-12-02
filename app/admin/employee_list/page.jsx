@@ -24,8 +24,8 @@ function AdminEmployeeDirectoryContent() {
   const [employees, setEmployees] = useState([])
   const [departments, setDepartments] = useState([])
   const [teams, setTeams] = useState([])
-  const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0, totalPages: 1 })
-  const [statistics, setStatistics] = useState({ total: 0, active: 0, pendingApproval: 0 })
+  const [pagination, setPagination] = useState({ page: 1, limit: 15, totalEmployees: 0, totalPages: 1 })
+  const [statistics, setStatistics] = useState({ total: 0, roles: [], departments: [] })
 
   const [filters, setFilters] = useState({
     search: initialSearch,
@@ -102,8 +102,8 @@ function AdminEmployeeDirectoryContent() {
       if (!res.ok) throw new Error(data.error || 'Failed to load employees')
 
       setEmployees(data.employees || [])
-      setPagination(data.pagination || { page: 1, limit: 15, total: 0, totalPages: 1 })
-      setStatistics(data.statistics || { total: 0, active: 0, pendingApproval: 0 })
+      setPagination(data.pagination || { page: 1, limit: 15, totalEmployees: 0, totalPages: 1 })
+      setStatistics(data.statistics || { total: 0, roles: [], departments: [] })
     } catch (err) {
       setError(err.message || 'Failed to load employees')
     } finally {
@@ -202,7 +202,7 @@ function AdminEmployeeDirectoryContent() {
       team: emp.team?._id || emp.team || '',
       supervisor: emp.supervisor?._id || emp.supervisor || '',
       position: emp.position || '',
-      changeType: 'transfer',
+      changeType: 'department_transfer',
       reason: '',
     })
   }
@@ -266,11 +266,15 @@ function AdminEmployeeDirectoryContent() {
         </Card>
         <Card className="p-4 bg-white border border-gray-200 rounded-xl">
           <div className="text-xs font-semibold text-gray-500 uppercase">Active Accounts</div>
-          <div className="text-2xl font-bold text-green-700 mt-1">{statistics.active ?? 0}</div>
+          <div className="text-2xl font-bold text-green-700 mt-1">
+            {Array.isArray(statistics.roles)
+              ? statistics.roles.reduce((sum, r) => sum + (r.activeCount || 0), 0)
+              : 0}
+          </div>
         </Card>
         <Card className="p-4 bg-white border border-gray-200 rounded-xl">
-          <div className="text-xs font-semibold text-gray-500 uppercase">Pending Approval</div>
-          <div className="text-2xl font-bold text-amber-600 mt-1">{statistics.pendingApproval ?? 0}</div>
+          <div className="text-xs font-semibold text-gray-500 uppercase">Matching Current Filter</div>
+          <div className="text-2xl font-bold text-indigo-700 mt-1">{pagination.totalEmployees ?? employees.length}</div>
         </Card>
       </div>
 
@@ -559,7 +563,7 @@ function AdminEmployeeDirectoryContent() {
         {/* Pagination */}
         <div className="px-4 py-3 border-t border-gray-100 flex items-center justify-between text-xs text-gray-600 bg-gray-50">
           <span>
-            Showing page {pagination.page} of {pagination.totalPages || 1} ({pagination.total} employees)
+            Showing page {pagination.page} of {pagination.totalPages || 1} ({pagination.totalEmployees ?? 0} employees)
           </span>
           <div className="flex gap-2">
             <button
@@ -764,6 +768,4 @@ export default function AdminEmployeeDirectoryPage() {
       }
     >
       <AdminEmployeeDirectoryContent />
-    </Suspense>
-  )
-}
+    </Su
