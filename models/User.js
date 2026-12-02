@@ -135,12 +135,12 @@ userSchema.pre('save', async function(next) {
   }
 });
 
-// Guard against direct password updates through findOneAndUpdate/findByIdAndUpdate
+// Guard against direct password updates through update query hooks
 // which would bypass pre('save') hashing and risk storing plaintext passwords.
-userSchema.pre('findOneAndUpdate', function(next) {
+userSchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], function(next) {
   const update = this.getUpdate() || {};
   if (update.password !== undefined || update.$set?.password !== undefined) {
-    return next(new Error('Direct password updates via findOneAndUpdate are prohibited; use user.save()'));
+    return next(new Error('Direct password updates via query update are prohibited; use user.save()'));
   }
   next();
 });

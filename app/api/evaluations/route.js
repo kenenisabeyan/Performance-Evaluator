@@ -55,6 +55,9 @@ export async function GET(request) {
       }
       const teamMembers = await User.find({ team: actorTeamId }).select('_id');
       const teamMemberIds = teamMembers.map((member) => member._id);
+      if (evaluatee && !teamMemberIds.some((id) => id.toString() === String(evaluatee))) {
+        return apiError(403, 'Access denied outside your team scope');
+      }
       query.$or = [
         { evaluator: { $in: teamMemberIds } },
         { evaluatee: { $in: teamMemberIds } },

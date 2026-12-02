@@ -29,46 +29,49 @@ export async function POST(request) {
     const auth = await requireAuth({ roles: ['admin'] });
     if (!auth.ok) return auth.response;
 
-    const body = await request.json();
-    const { name, code, description } = body;
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return apiError(400, 'Invalid JSON request body');
+    }
+
+    const name = typeof body?.name === 'string' ? body.name.trim() : '';
+    const code = typeof body?.code === 'string' ? body.code.trim().toUpperCase() : '';
+    const description = typeof body?.description === 'string' ? body.description.trim() : '';
 
     if (!name || !code) {
-      return NextResponse.json({ 
-        error: 'Department name and code are required' 
-      }, { status: 400 });
+      return apiError(400, 'Department name and code are required');
     }
 
     await connectDB();
 
-    // Check if department already exists
-    const existingDept = await Department.findOne({ 
-      $or: [{ name: name }, { code: code }] 
-    });
-    
+    const existingDept = await Department.findOne({
+      $or: [{ name }, { code }],
+    }).select('_id');
+
     if (existingDept) {
-      return NextResponse.json({ 
-        error: 'Department with this name or code already exists' 
-      }, { status: 400 });
+      return apiError(409, 'Department with this name or code already exists');
     }
 
-    // Create new department
     const newDepartment = new Department({
       name,
       code,
-      description: description || '',
-      isActive: true
+      description,
+      isActive: true,
     });
 
     await newDepartment.save();
 
-    return NextResponse.json({
-      success: true,
-      message: 'Department created successfully',
-      department: newDepartment
-    });
-
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'Department created successfully',
+        department: newDepartment,
+      },
+      { status: 201 }
+    );
   } catch (error) {
-    console.error('Department creation error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
