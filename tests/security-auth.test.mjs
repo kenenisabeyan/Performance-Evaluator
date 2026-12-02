@@ -497,6 +497,7 @@ describe('Phase 01 Security & Authentication Test Suite', () => {
         password: 'Password1!',
         role: 'employee',
         position: 'Analyst',
+        isActive: 'true',
       })
     );
     assert.equal(adminRes.status, 201);

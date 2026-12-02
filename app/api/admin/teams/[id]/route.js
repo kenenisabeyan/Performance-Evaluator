@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
-import connectDB from '@/lib/mongodb';
+import connectDB, { withTransaction } from '@/lib/mongodb';
 import Team from '@/models/Team';
 import Department from '@/models/Department';
 import User from '@/models/User';
+import EmploymentAssignment from '@/models/EmploymentAssignment';
 import { apiError, assertTeamScope, handleApiError, requireAuth, toIdString } from '@/lib/authz';
 import { getCorrelationId, recordAudit } from '@/lib/audit';
 import { isValidObjectId, sanitizeString } from '@/lib/validation';
@@ -56,89 +57,181 @@ export async function PUT(request, { params }) {
       return apiError(400, 'Invalid JSON request body');
     }
 
-    await connectDB();
+    const correlationId = getCorrelationId(request);
 
-    const team = await Team.findById(id);
-    if (!team) {
-      return apiError(404, 'Team not found');
-    }
-
-    const { name, code, description, department, leader, members, isActive } = body || {};
-    const targetDeptId = department ? String(department) : toIdString(team.department);
-
-    if (department) {
-      if (!isValidObjectId(targetDeptId)) return apiError(400, 'Invalid department ID');
-      const deptDoc = await Department.findById(targetDeptId).select('_id isActive');
-      if (!deptDoc || !deptDoc.isActive) return apiError(404, 'Department not found or inactive');
-    }
-
-    if (code) {
-      const upperCode = sanitizeString(code, 20).toUpperCase();
-      const conflict = await Team.findOne({ _id: { $ne: id }, code: upperCode }).select('_id');
-      if (conflict) return apiError(409, 'Team with this code already exists');
-      team.code = upperCode;
-    }
-
-    if (leader !== undefined) {
-      if (leader === null || leader === '') {
-        team.leader = null;
-      } else {
-        if (!isValidObjectId(String(leader))) return apiError(400, 'Invalid leader ID');
-        const leaderDoc = await User.findById(leader).select('_id isActive department');
-        if (!leaderDoc || !leaderDoc.isActive) return apiError(404, 'Team leader user not found or inactive');
-        if (leaderDoc.department && toIdString(leaderDoc.department) !== targetDeptId) {
-          return apiError(422, 'Team leader must belong to the team department');
-        }
-        team.leader = leader;
+    const updatedTeam = await withTransaction(async (session) => {
+      const opts = session ? { session } : {};
+      const team = await Team.findById(id).session(session || null);
+      if (!team) {
+        return { error: apiError(404, 'Team not found') };
       }
-    }
 
-    if (members !== undefined) {
-      if (!Array.isArray(members)) return apiError(422, 'members must be an array');
-      const deduped = [];
-      const seen = new Set();
-      for (const m of members) {
-        const mStr = String(m);
-        if (!isValidObjectId(mStr)) return apiError(400, `Invalid member ID: ${mStr}`);
-        if (!seen.has(mStr)) {
-          seen.add(mStr);
-          deduped.push(mStr);
+      const { name, code, description, department, leader, members, isActive } = body || {};
+      const targetDeptId = department ? String(department) : toIdString(team.department);
+
+      if (department) {
+        if (!isValidObjectId(targetDeptId)) return { error: apiError(400, 'Invalid department ID') };
+        const deptDoc = await Department.findById(targetDeptId).select('_id isActive').session(session || null);
+        if (!deptDoc || !deptDoc.isActive) return { error: apiError(404, 'Department not found or inactive') };
+      }
+
+      if (code) {
+        const upperCode = sanitizeString(code, 20).toUpperCase();
+        const conflict = await Team.findOne({ _id: { $ne: id }, code: upperCode }).select('_id').session(session || null);
+        if (conflict) return { error: apiError(409, 'Team with this code already exists') };
+        team.code = upperCode;
+      }
+
+      if (leader !== undefined) {
+        if (leader === null || leader === '') {
+          team.leader = null;
+        } else {
+          if (!isValidObjectId(String(leader))) return { error: apiError(400, 'Invalid leader ID') };
+          const leaderDoc = await User.findById(leader).select('_id isActive department').session(session || null);
+          if (!leaderDoc || !leaderDoc.isActive) return { error: apiError(404, 'Team leader user not found or inactive') };
+          if (leaderDoc.department && toIdString(leaderDoc.department) !== targetDeptId) {
+            return { error: apiError(422, 'Team leader must belong to the team department') };
+          }
+          team.leader = leader;
         }
       }
-      if (deduped.length > 0) {
-        const foundUsers = await User.find({ _id: { $in: deduped }, isActive: true }).select('_id department');
-        if (foundUsers.length !== deduped.length) {
-          return apiError(422, 'All team members must be existing active users');
+
+      const prevMemberIds = new Set((team.members || []).map((m) => m.toString()));
+      let nextMemberIds = null;
+
+      if (members !== undefined) {
+        if (!Array.isArray(members)) return { error: apiError(422, 'members must be an array') };
+        const deduped = [];
+        const seen = new Set();
+        for (const m of members) {
+          const mStr = String(m);
+          if (!isValidObjectId(mStr)) return { error: apiError(400, `Invalid member ID: ${mStr}`) };
+          if (!seen.has(mStr)) {
+            seen.add(mStr);
+            deduped.push(mStr);
+          }
         }
-        const wrongDept = foundUsers.find((u) => u.department && toIdString(u.department) !== targetDeptId);
-        if (wrongDept) {
-          return apiError(422, 'Team members cannot belong to a different department');
+        if (deduped.length > 0) {
+          const foundUsers = await User.find({ _id: { $in: deduped }, isActive: true })
+            .select('_id department')
+            .session(session || null);
+          if (foundUsers.length !== deduped.length) {
+            return { error: apiError(422, 'All team members must be existing active users') };
+          }
+          const wrongDept = foundUsers.find((u) => u.department && toIdString(u.department) !== targetDeptId);
+          if (wrongDept) {
+            return { error: apiError(422, 'Team members cannot belong to a different department') };
+          }
+        }
+        team.members = deduped;
+        nextMemberIds = new Set(deduped);
+      }
+
+      if (name) team.name = sanitizeString(name, 120);
+      if (description !== undefined) team.description = sanitizeString(description, 500);
+      if (department) team.department = targetDeptId;
+      if (typeof isActive === 'boolean') team.isActive = isActive;
+
+      await team.save(opts);
+
+      // Sync User.team & EmploymentAssignment history for added/removed members
+      if (nextMemberIds) {
+        const added = [...nextMemberIds].filter((m) => !prevMemberIds.has(m));
+        const removed = [...prevMemberIds].filter((m) => !nextMemberIds.has(m));
+
+        for (const empId of added) {
+          const emp = await User.findById(empId).select('-password').session(session || null);
+          if (!emp) continue;
+          if (toIdString(emp.team) !== id) {
+            await EmploymentAssignment.findOneAndUpdate(
+              { employee: emp._id, isCurrent: true },
+              { $set: { isCurrent: false, endDate: new Date() } },
+              { new: true, ...opts }
+            );
+            await new EmploymentAssignment({
+              employee: emp._id,
+              department: emp.department || targetDeptId,
+              team: team._id,
+              position: emp.position || '',
+              supervisor: emp.supervisor || null,
+              employeeCategory: emp.employeeCategory,
+              employmentType: emp.employmentType,
+              changeType: 'team_change',
+              effectiveDate: new Date(),
+              isCurrent: true,
+              reason: `Assigned to team ${team.name}`,
+              changedBy: auth.user._id,
+            }).save(opts);
+            emp.team = team._id;
+            if (!emp.department) emp.department = targetDeptId;
+            emp.tokenVersion = (emp.tokenVersion ?? 0) + 1;
+            await emp.save(opts);
+          }
+        }
+
+        for (const empId of removed) {
+          const emp = await User.findById(empId).select('-password').session(session || null);
+          if (!emp || toIdString(emp.team) !== id) continue;
+          await EmploymentAssignment.findOneAndUpdate(
+            { employee: emp._id, isCurrent: true },
+            { $set: { isCurrent: false, endDate: new Date() } },
+            { new: true, ...opts }
+          );
+          await new EmploymentAssignment({
+            employee: emp._id,
+            department: emp.department || targetDeptId,
+            team: null,
+            position: emp.position || '',
+            supervisor: emp.supervisor || null,
+            employeeCategory: emp.employeeCategory,
+            employmentType: emp.employmentType,
+            changeType: 'team_change',
+            effectiveDate: new Date(),
+            isCurrent: true,
+            reason: `Removed from team ${team.name}`,
+            changedBy: auth.user._id,
+          }).save(opts);
+          emp.team = null;
+          emp.tokenVersion = (emp.tokenVersion ?? 0) + 1;
+          await emp.save(opts);
         }
       }
-      team.members = deduped;
-    }
 
-    if (name) team.name = sanitizeString(name, 120);
-    if (description !== undefined) team.description = sanitizeString(description, 500);
-    if (department) team.department = targetDeptId;
-    if (typeof isActive === 'boolean') team.isActive = isActive;
+      if (team.leader) {
+        await User.findByIdAndUpdate(
+          team.leader,
+          { $set: { team: team._id }, $inc: { tokenVersion: 1 } },
+          opts
+        );
+      }
 
-    await team.save();
+      await recordAudit({
+        actor: auth.user,
+        action: 'TEAM_UPDATED',
+        targetEntity: 'Team',
+        targetId: team._id,
+        summary: `Updated team ${team.name} (${team.code})`,
+        changes: {
+          name: team.name,
+          code: team.code,
+          department: targetDeptId,
+          leader: toIdString(team.leader),
+          memberCount: team.members.length,
+          isActive: team.isActive,
+        },
+        correlationId,
+        session,
+      });
 
-    await recordAudit({
-      actor: auth.user,
-      action: 'TEAM_UPDATED',
-      targetEntity: 'Team',
-      targetId: team._id,
-      summary: `Updated team ${team.name} (${team.code})`,
-      changes: { name: team.name, code: team.code, department: targetDeptId, isActive: team.isActive },
-      correlationId: getCorrelationId(request),
+      return { team };
     });
 
-    const populated = await Team.findById(team._id)
+    if (updatedTeam?.error) return updatedTeam.error;
+
+    const populated = await Team.findById(updatedTeam.team._id)
       .populate('department', 'name code')
       .populate('leader', 'firstName lastName email employeeId')
-      .populate('members', 'firstName lastName email employeeId');
+      .populate('members', 'firstName lastName email employeeId position isActive');
 
     return NextResponse.json({ success: true, team: populated });
   } catch (error) {

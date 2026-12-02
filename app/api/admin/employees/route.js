@@ -15,6 +15,8 @@ import {
 import { getCorrelationId, recordAudit } from '@/lib/audit';
 import { parsePagination } from '@/lib/pagination';
 
+const ALLOWED_SORT_FIELDS = new Set(['createdAt', 'firstName', 'lastName', 'employeeId', 'hireDate']);
+
 export async function GET(request) {
   try {
     const auth = await requireAuth({ roles: ['admin'] });
@@ -27,11 +29,18 @@ export async function GET(request) {
 
     const role = searchParams.get('role');
     const department = searchParams.get('department');
+    const includeSubunits = searchParams.get('includeSubunits') === 'true';
+    const team = searchParams.get('team');
     const isActive = searchParams.get('isActive');
     const approvalStatus = searchParams.get('approvalStatus');
     const employeeCategory = searchParams.get('employeeCategory');
     const employmentStatus = searchParams.get('employmentStatus');
     const search = searchParams.get('search');
+    const sortByRaw = searchParams.get('sortBy') || 'createdAt';
+    const sortOrderRaw = searchParams.get('sortOrder') || 'desc';
+
+    const sortBy = ALLOWED_SORT_FIELDS.has(sortByRaw) ? sortByRaw : 'createdAt';
+    const sortOrder = sortOrderRaw === 'asc' ? 1 : -1;
 
     const filter = {};
 
@@ -41,8 +50,9 @@ export async function GET(request) {
     }
 
     if (department) {
+      let targetDeptId = null;
       if (isValidObjectId(department)) {
-        filter.department = department;
+        targetDeptId = department;
       } else {
         const dept = await Department.findOne({
           $or: [
@@ -58,7 +68,25 @@ export async function GET(request) {
             statistics: { roles: [], departments: [], total: 0 },
           });
         }
-        filter.department = dept._id;
+        targetDeptId = dept._id;
+      }
+
+      if (includeSubunits) {
+        const unitTree = await Department.find({
+          $or: [{ _id: targetDeptId }, { ancestors: targetDeptId }],
+        }).select('_id');
+        filter.department = { $in: unitTree.map((u) => u._id) };
+      } else {
+        filter.department = targetDeptId;
+      }
+    }
+
+    if (team) {
+      if (team === 'none') {
+        filter.team = null;
+      } else {
+        if (!isValidObjectId(team)) return apiError(400, 'Invalid team filter');
+        filter.team = team;
       }
     }
 
@@ -98,12 +126,13 @@ export async function GET(request) {
     const totalEmployees = await User.countDocuments(filter);
     const totalPages = Math.ceil(totalEmployees / limit);
 
+    // Exclude private personal subdocuments (DOB, emergency contact) and credentials from directory list
     const employees = await User.find(filter)
-      .select('-password')
+      .select('-password -tokenVersion -administrativeMetadata -emergencyContact')
       .populate('department', 'name code unitType')
       .populate('team', 'name code')
       .populate('supervisor', 'firstName lastName email employeeId')
-      .sort({ createdAt: -1 })
+      .sort({ [sortBy]: sortOrder })
       .skip(skip)
       .limit(limit);
 

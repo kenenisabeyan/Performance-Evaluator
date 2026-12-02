@@ -18,10 +18,15 @@ export async function GET(request, { params }) {
 
     await connectDB();
 
-    const department = await Department.findById(id)
-      .populate('parentUnit', 'name code unitType')
-      .populate('manager', 'firstName lastName email employeeId')
-      .populate('employees', 'firstName lastName email employeeId position role');
+    const [department, subordinateUnits] = await Promise.all([
+      Department.findById(id)
+        .populate('parentUnit', 'name code unitType')
+        .populate('manager', 'firstName lastName email employeeId')
+        .populate('employees', 'firstName lastName email employeeId position role isActive'),
+      Department.find({ parentUnit: id })
+        .select('name code unitType isActive manager')
+        .populate('manager', 'firstName lastName email'),
+    ]);
 
     if (!department) {
       return apiError(404, 'Department not found');
@@ -30,6 +35,7 @@ export async function GET(request, { params }) {
     return NextResponse.json({
       success: true,
       department,
+      subordinateUnits,
     });
   } catch (error) {
     return handleApiError(error);
