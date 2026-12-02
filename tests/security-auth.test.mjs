@@ -516,7 +516,7 @@ describe('Phase 01 Security & Authentication Test Suite', () => {
 
     // Direct findByIdAndUpdate password bypass must be rejected by User pre('findOneAndUpdate') hook
     await assert.rejects(
-      () => User.findByIdAndUpdate(employeeUser._id, { password: 'PlaintextBypass1!' }),
+      async () => await User.findByIdAndUpdate(employeeUser._id, { password: 'PlaintextBypass1!' }),
       /prohibited/i
     );
   });
