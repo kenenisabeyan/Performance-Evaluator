@@ -1,684 +1,771 @@
 'use client'
 
-import React, { useState, useEffect, useCallback } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import React, { Suspense, useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { Badge } from '@/components/ui/badge'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Search,
-  Filter,
-  Edit,
-  Trash2,
-  UserPlus,
   Users,
-  ArrowRightLeft,
-  CheckCircle,
+  Search,
+  UserPlus,
+  CheckCircle2,
   XCircle,
-  MoreHorizontal,
+  ArrowRightLeft,
+  Edit3,
+  ExternalLink,
+  AlertCircle,
+  X,
 } from 'lucide-react'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { Card } from '@/components/ui/card'
 
-export default function EmployeeList() {
+function AdminEmployeeDirectoryContent() {
+  const searchParams = useSearchParams()
+  const initialSearch = searchParams.get('search') || ''
+
   const [employees, setEmployees] = useState([])
   const [departments, setDepartments] = useState([])
   const [teams, setTeams] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0, totalPages: 1 })
+  const [statistics, setStatistics] = useState({ total: 0, active: 0, pendingApproval: 0 })
+
   const [filters, setFilters] = useState({
-    search: '',
+    search: initialSearch,
     role: '',
     department: '',
+    includeSubunits: true,
+    team: '',
+    employeeCategory: '',
+    employmentStatus: '',
     isActive: '',
     approvalStatus: '',
+    sortBy: 'createdAt',
+    sortOrder: 'desc',
   })
-  const [pagination, setPagination] = useState({
-    page: 1,
-    limit: 20,
-    total: 0,
-    totalPages: 0,
-  })
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
-  const [editingEmployee, setEditingEmployee] = useState(null)
-  const [editForm, setEditForm] = useState({
-    role: '',
-    permissions: [],
-    isActive: true,
-  })
+  const [page, setPage] = useState(1)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
 
-  const [isTransferDialogOpen, setIsTransferDialogOpen] = useState(false)
+  // Quick edit dialog
+  const [editingEmployee, setEditingEmployee] = useState(null)
+  const [editForm, setEditForm] = useState({ role: 'employee', isActive: true, employmentStatus: 'active' })
+  const [savingEdit, setSavingEdit] = useState(false)
+
+  // Quick transfer dialog
   const [transferEmployee, setTransferEmployee] = useState(null)
   const [transferForm, setTransferForm] = useState({
     department: '',
     team: '',
+    supervisor: '',
     position: '',
-    changeType: 'department_transfer',
+    changeType: 'transfer',
     reason: '',
   })
+  const [savingTransfer, setSavingTransfer] = useState(false)
 
-  const fetchReferenceData = useCallback(async () => {
+  const loadReferenceData = useCallback(async () => {
     try {
       const [deptRes, teamRes] = await Promise.all([
-        fetch('/api/admin/departments?limit=200'),
-        fetch('/api/admin/teams?limit=200'),
+        fetch('/api/admin/departments?includeInactive=true'),
+        fetch('/api/admin/teams?includeInactive=true'),
       ])
-      if (deptRes.ok) {
-        const dData = await deptRes.json()
-        setDepartments(dData.departments || [])
-      }
-      if (teamRes.ok) {
-        const tData = await teamRes.json()
-        setTeams(tData.teams || [])
-      }
+      const [deptData, teamData] = await Promise.all([deptRes.json(), teamRes.json()])
+      if (deptRes.ok) setDepartments(deptData.departments || [])
+      if (teamRes.ok) setTeams(teamData.teams || [])
     } catch {
-      // ignore non-critical reference fetch failures
+      // Non-blocking reference fetch failure handled cleanly
     }
   }, [])
 
   const fetchEmployees = useCallback(async () => {
+    setLoading(true)
+    setError('')
     try {
-      setLoading(true)
-      const params = new URLSearchParams({
-        page: pagination.page.toString(),
-        limit: pagination.limit.toString(),
-      })
-      if (filters.search) params.set('search', filters.search)
+      const params = new URLSearchParams()
+      params.set('page', String(page))
+      params.set('limit', '15')
+      if (filters.search.trim()) params.set('search', filters.search.trim())
       if (filters.role) params.set('role', filters.role)
-      if (filters.department) params.set('department', filters.department)
+      if (filters.department) {
+        params.set('department', filters.department)
+        params.set('includeSubunits', filters.includeSubunits ? 'true' : 'false')
+      }
+      if (filters.team) params.set('team', filters.team)
+      if (filters.employeeCategory) params.set('employeeCategory', filters.employeeCategory)
+      if (filters.employmentStatus) params.set('employmentStatus', filters.employmentStatus)
       if (filters.isActive) params.set('isActive', filters.isActive)
       if (filters.approvalStatus) params.set('approvalStatus', filters.approvalStatus)
+      if (filters.sortBy) params.set('sortBy', filters.sortBy)
+      if (filters.sortOrder) params.set('sortOrder', filters.sortOrder)
 
-      const response = await fetch(`/api/admin/employees?${params.toString()}`)
-      if (!response.ok) throw new Error('Failed to fetch employees')
-      const data = await response.json()
+      const res = await fetch(`/api/admin/employees?${params.toString()}`)
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to load employees')
 
       setEmployees(data.employees || [])
-      setPagination((prev) => ({
-        ...prev,
-        total: data.pagination?.totalEmployees || 0,
-        totalPages: data.pagination?.totalPages || 0,
-      }))
-      setError('')
+      setPagination(data.pagination || { page: 1, limit: 15, total: 0, totalPages: 1 })
+      setStatistics(data.statistics || { total: 0, active: 0, pendingApproval: 0 })
     } catch (err) {
-      setError(err.message)
+      setError(err.message || 'Failed to load employees')
     } finally {
       setLoading(false)
     }
-  }, [filters, pagination.page, pagination.limit])
+  }, [filters, page])
 
   useEffect(() => {
-    fetchReferenceData()
-  }, [fetchReferenceData])
+    loadReferenceData()
+  }, [loadReferenceData])
 
   useEffect(() => {
     fetchEmployees()
   }, [fetchEmployees])
 
-  const handleFilterChange = (key, value) => {
-    setFilters((prev) => ({ ...prev, [key]: value }))
-    setPagination((prev) => ({ ...prev, page: 1 }))
+  const updateFilter = (field, value) => {
+    setPage(1)
+    setFilters((prev) => ({ ...prev, [field]: value }))
   }
 
-  const handleEdit = (employee) => {
-    setEditingEmployee(employee)
-    setEditForm({
-      role: employee.role,
-      permissions: employee.permissions || [],
-      isActive: employee.isActive,
+  const resetFilters = () => {
+    setPage(1)
+    setFilters({
+      search: '',
+      role: '',
+      department: '',
+      includeSubunits: true,
+      team: '',
+      employeeCategory: '',
+      employmentStatus: '',
+      isActive: '',
+      approvalStatus: '',
+      sortBy: 'createdAt',
+      sortOrder: 'desc',
     })
-    setIsEditDialogOpen(true)
   }
 
-  const handleEditSubmit = async (e) => {
-    e.preventDefault()
+  const handleApproval = async (id, decision) => {
+    setError('')
+    setNotice('')
     try {
-      const response = await fetch(`/api/roles/${editingEmployee._id}`, {
+      const res = await fetch(`/api/admin/users/${id}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          decision,
+          reason: decision === 'approve' ? 'Approved from employee directory' : 'Rejected from employee directory',
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Approval update failed')
+      setNotice(data.message || `User ${decision}d successfully.`)
+      await fetchEmployees()
+    } catch (err) {
+      setError(err.message || 'Approval update failed')
+    }
+  }
+
+  const openQuickEdit = (emp) => {
+    setEditingEmployee(emp)
+    setEditForm({
+      role: emp.role || 'employee',
+      isActive: Boolean(emp.isActive),
+      employmentStatus: emp.employmentStatus || 'active',
+    })
+  }
+
+  const submitQuickEdit = async (e) => {
+    e.preventDefault()
+    if (!editingEmployee) return
+    setSavingEdit(true)
+    setError('')
+    setNotice('')
+    try {
+      const res = await fetch(`/api/admin/employees/${editingEmployee._id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(editForm),
       })
-
-      if (!response.ok) {
-        const errorData = await response.json()
-        throw new Error(errorData.error || 'Failed to update employee')
-      }
-
-      setIsEditDialogOpen(false)
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to update employee')
+      setNotice(`Updated access and status for ${editingEmployee.firstName} ${editingEmployee.lastName}.`)
       setEditingEmployee(null)
-      fetchEmployees()
+      await fetchEmployees()
     } catch (err) {
-      setError(err.message)
+      setError(err.message || 'Failed to update employee')
+    } finally {
+      setSavingEdit(false)
     }
   }
 
-  const openTransferDialog = (employee) => {
-    setTransferEmployee(employee)
+  const openTransfer = (emp) => {
+    setTransferEmployee(emp)
     setTransferForm({
-      department: employee.department?._id || '',
-      team: employee.team?._id || '',
-      position: employee.position || '',
-      changeType: 'department_transfer',
+      department: emp.department?._id || emp.department || '',
+      team: emp.team?._id || emp.team || '',
+      supervisor: emp.supervisor?._id || emp.supervisor || '',
+      position: emp.position || '',
+      changeType: 'transfer',
       reason: '',
     })
-    setIsTransferDialogOpen(true)
   }
 
-  const handleTransferSubmit = async (e) => {
+  const submitTransfer = async (e) => {
     e.preventDefault()
+    if (!transferEmployee) return
+    setSavingTransfer(true)
+    setError('')
+    setNotice('')
     try {
-      const response = await fetch(`/api/admin/employees/${transferEmployee._id}/assignments`, {
+      const payload = {
+        department: transferForm.department || undefined,
+        team: transferForm.team || null,
+        supervisor: transferForm.supervisor || null,
+        position: transferForm.position || undefined,
+        changeType: transferForm.changeType,
+        reason: transferForm.reason || 'Administrative reassignment',
+      }
+      const res = await fetch(`/api/admin/employees/${transferEmployee._id}/assignments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          department: transferForm.department,
-          team: transferForm.team || null,
-          position: transferForm.position,
-          changeType: transferForm.changeType,
-          reason: transferForm.reason,
-        }),
+        body: JSON.stringify(payload),
       })
-      if (!response.ok) {
-        const errorData = await response.json()
-        throw new Error(errorData.error || 'Failed to transfer employee')
-      }
-      setIsTransferDialogOpen(false)
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Transfer failed')
+      setNotice(`Assignment recorded for ${transferEmployee.firstName} ${transferEmployee.lastName}.`)
       setTransferEmployee(null)
-      fetchEmployees()
+      await fetchEmployees()
     } catch (err) {
-      setError(err.message)
+      setError(err.message || 'Transfer failed')
+    } finally {
+      setSavingTransfer(false)
     }
-  }
-
-  const handleApproval = async (employeeId, decision) => {
-    try {
-      const response = await fetch(`/api/admin/users/${employeeId}/approve`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision }),
-      })
-      if (!response.ok) {
-        const errorData = await response.json()
-        throw new Error(errorData.error || `Failed to ${decision} account`)
-      }
-      fetchEmployees()
-    } catch (err) {
-      setError(err.message)
-    }
-  }
-
-  const handleDelete = async (employeeId) => {
-    if (!confirm('Are you sure you want to deactivate this employee?')) return
-
-    try {
-      const response = await fetch(`/api/roles/${employeeId}`, {
-        method: 'DELETE',
-      })
-
-      if (!response.ok) {
-        const errorData = await response.json()
-        throw new Error(errorData.error || 'Failed to deactivate employee')
-      }
-
-      fetchEmployees()
-    } catch (err) {
-      setError(err.message)
-    }
-  }
-
-  const getRoleColor = (role) => {
-    switch (role) {
-      case 'admin':
-        return 'bg-red-100 text-red-800'
-      case 'team-leader':
-        return 'bg-blue-100 text-blue-800'
-      case 'employee':
-        return 'bg-green-100 text-green-800'
-      default:
-        return 'bg-gray-100 text-gray-800'
-    }
-  }
-
-  const getStatusColor = (isActive) => {
-    return isActive ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-  }
-
-  if (loading && employees.length === 0) {
-    return (
-      <div className="flex justify-center items-center min-h-[50vh]">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto"></div>
-          <p className="mt-4 text-gray-600 font-medium">Loading employees...</p>
-        </div>
-      </div>
-    )
   }
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
-      <div className="flex justify-between items-center mb-8 border-b border-gray-200 pb-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900 tracking-tight">Employee Management</h1>
-          <p className="text-gray-500 mt-2 text-sm font-medium">
-            Manage accounts, approvals, roles, and organizational assignments
+          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+            <Users className="w-6 h-6 text-[#3b41c5]" /> Enterprise Employee Directory
+          </h1>
+          <p className="text-sm text-gray-500 mt-1">
+            Search, filter across organizational sub-units, manage approvals, and inspect full HR lifecycle records.
           </p>
         </div>
-
-        <Button
-          onClick={() => (window.location.href = '/admin/dashboard/newusers')}
-          className="bg-indigo-600 hover:bg-indigo-700"
+        <Link
+          href="/admin/dashboard/newusers"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#3b41c5] text-white text-sm font-semibold hover:bg-[#2f34a2]"
         >
-          <UserPlus className="w-4 h-4 mr-2" />
-          Add New Employee
-        </Button>
+          <UserPlus className="w-4 h-4" /> Register Employee
+        </Link>
+      </div>
+
+      {/* Stats */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Card className="p-4 bg-white border border-gray-200 rounded-xl">
+          <div className="text-xs font-semibold text-gray-500 uppercase">Total Employees</div>
+          <div className="text-2xl font-bold text-gray-900 mt-1">{statistics.total ?? 0}</div>
+        </Card>
+        <Card className="p-4 bg-white border border-gray-200 rounded-xl">
+          <div className="text-xs font-semibold text-gray-500 uppercase">Active Accounts</div>
+          <div className="text-2xl font-bold text-green-700 mt-1">{statistics.active ?? 0}</div>
+        </Card>
+        <Card className="p-4 bg-white border border-gray-200 rounded-xl">
+          <div className="text-xs font-semibold text-gray-500 uppercase">Pending Approval</div>
+          <div className="text-2xl font-bold text-amber-600 mt-1">{statistics.pendingApproval ?? 0}</div>
+        </Card>
       </div>
 
       {error && (
-        <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">
-          {error}
+        <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
-      <Card className="mb-6">
-        <CardHeader>
-          <CardTitle className="flex items-center">
-            <Filter className="w-5 h-5 mr-2" />
-            Filters
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-            <div>
-              <Label htmlFor="search">Search</Label>
-              <div className="relative">
-                <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
-                <Input
-                  id="search"
-                  placeholder="Search employees..."
-                  value={filters.search}
-                  onChange={(e) => handleFilterChange('search', e.target.value)}
-                  className="pl-10"
+      {notice && (
+        <div className="p-4 rounded-xl bg-green-50 border border-green-200 text-green-800 text-sm flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      {/* Filter Bar */}
+      <Card className="p-4 bg-white border border-gray-200 rounded-2xl space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="flex items-center border border-gray-300 rounded-lg px-3 py-2 bg-white">
+            <Search className="w-4 h-4 text-gray-400 mr-2" />
+            <input
+              type="text"
+              aria-label="Search employees"
+              placeholder="Name, email, ID, position..."
+              value={filters.search}
+              onChange={(e) => updateFilter('search', e.target.value)}
+              className="w-full text-sm outline-none"
+            />
+          </div>
+
+          <select
+            aria-label="Filter by organizational unit"
+            value={filters.department}
+            onChange={(e) => updateFilter('department', e.target.value)}
+            className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+          >
+            <option value="">All Organizational Units</option>
+            {departments.map((d) => (
+              <option key={d._id} value={d._id}>{d.name}</option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by team"
+            value={filters.team}
+            onChange={(e) => updateFilter('team', e.target.value)}
+            className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+          >
+            <option value="">All Teams</option>
+            {teams.map((t) => (
+              <option key={t._id} value={t._id}>{t.name}</option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by role"
+            value={filters.role}
+            onChange={(e) => updateFilter('role', e.target.value)}
+            className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+          >
+            <option value="">All Roles</option>
+            <option value="employee">Employee</option>
+            <option value="team-leader">Team Leader</option>
+            <option value="admin">Admin</option>
+          </select>
+
+          <select
+            aria-label="Filter by category"
+            value={filters.employeeCategory}
+            onChange={(e) => updateFilter('employeeCategory', e.target.value)}
+            className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+          >
+            <option value="">All Categories</option>
+            <option value="academic">Academic</option>
+            <option value="administrative">Administrative</option>
+            <option value="technical">Technical</option>
+            <option value="management">Management</option>
+            <option value="other">Other</option>
+          </select>
+
+          <select
+            aria-label="Filter by employment status"
+            value={filters.employmentStatus}
+            onChange={(e) => updateFilter('employmentStatus', e.target.value)}
+            className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+          >
+            <option value="">All Employment Statuses</option>
+            <option value="active">Active</option>
+            <option value="probation">Probation</option>
+            <option value="on_leave">On Leave</option>
+            <option value="suspended">Suspended</option>
+            <option value="terminated">Terminated</option>
+            <option value="retired">Retired</option>
+            <option value="inactive">Inactive</option>
+          </select>
+
+          <select
+            aria-label="Filter by approval status"
+            value={filters.approvalStatus}
+            onChange={(e) => updateFilter('approvalStatus', e.target.value)}
+            className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+          >
+            <option value="">All Approval States</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+          </select>
+
+          <div className="flex gap-2">
+            <select
+              aria-label="Sort by"
+              value={filters.sortBy}
+              onChange={(e) => updateFilter('sortBy', e.target.value)}
+              className="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+            >
+              <option value="createdAt">Newest Created</option>
+              <option value="lastName">Last Name</option>
+              <option value="firstName">First Name</option>
+              <option value="hireDate">Hire Date</option>
+              <option value="employeeId">Employee ID</option>
+            </select>
+            <select
+              aria-label="Sort order"
+              value={filters.sortOrder}
+              onChange={(e) => updateFilter('sortOrder', e.target.value)}
+              className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+            >
+              <option value="desc">Desc</option>
+              <option value="asc">Asc</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-4">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={filters.includeSubunits}
+                onChange={(e) => updateFilter('includeSubunits', e.target.checked)}
+                className="rounded border-gray-300 text-[#3b41c5]"
+              />
+              Include child organizational units
+            </label>
+            <select
+              aria-label="Filter by login activation"
+              value={filters.isActive}
+              onChange={(e) => updateFilter('isActive', e.target.value)}
+              className="px-2.5 py-1 border border-gray-300 rounded-lg text-xs bg-white"
+            >
+              <option value="">Login: Any</option>
+              <option value="true">Login: Active</option>
+              <option value="false">Login: Inactive</option>
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="text-xs font-semibold text-[#3b41c5] hover:underline"
+          >
+            Reset Filters
+          </button>
+        </div>
+      </Card>
+
+      {/* Table */}
+      <Card className="p-0 bg-white border border-gray-200 rounded-2xl overflow-hidden">
+        {loading ? (
+          <div className="p-12 flex justify-center">
+            <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#3b41c5]" />
+          </div>
+        ) : employees.length === 0 ? (
+          <div className="p-12 text-center text-gray-500 text-sm">
+            No employees match the selected filters.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead className="bg-gray-50 border-b border-gray-200 text-gray-600 text-xs uppercase">
+                <tr>
+                  <th className="px-4 py-3 text-left font-bold">Employee</th>
+                  <th className="px-4 py-3 text-left font-bold">ID & Role</th>
+                  <th className="px-4 py-3 text-left font-bold">Unit & Team</th>
+                  <th className="px-4 py-3 text-left font-bold">Category</th>
+                  <th className="px-4 py-3 text-left font-bold">Status</th>
+                  <th className="px-4 py-3 text-right font-bold">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {employees.map((emp) => (
+                  <tr key={emp._id} className="hover:bg-gray-50/80 transition-colors">
+                    <td className="px-4 py-3">
+                      <Link href={`/admin/employees/${emp._id}`} className="font-semibold text-gray-900 hover:text-[#3b41c5]">
+                        {emp.fullName || `${emp.firstName} ${emp.lastName}`}
+                      </Link>
+                      <div className="text-xs text-gray-500">{emp.email}</div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-mono text-xs text-gray-700">{emp.employeeId}</div>
+                      <span className="inline-block mt-0.5 px-2 py-0.5 text-xs rounded-full bg-indigo-50 text-indigo-700 capitalize font-medium">
+                        {emp.role}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium text-gray-800">{emp.department?.name || 'Unassigned'}</div>
+                      <div className="text-xs text-gray-500">
+                        {emp.position || '—'} {emp.team?.name ? `• ${emp.team.name}` : ''}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 capitalize text-xs text-gray-700">
+                      <div>{emp.employeeCategory || 'other'}</div>
+                      <div className="text-gray-500">{emp.employmentType || 'full-time'}</div>
+                    </td>
+                    <td className="px-4 py-3 space-y-1">
+                      <div className="flex flex-wrap gap-1">
+                        <span
+                          className={`px-2 py-0.5 text-xs rounded-full font-semibold ${
+                            emp.isActive ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'
+                          }`}
+                        >
+                          {emp.isActive ? 'Login Active' : 'Login Disabled'}
+                        </span>
+                        <span className="px-2 py-0.5 text-xs rounded-full font-semibold bg-slate-100 text-slate-700 capitalize">
+                          {emp.employmentStatus || 'active'}
+                        </span>
+                      </div>
+                      {emp.approvalStatus === 'pending' && (
+                        <div className="text-xs text-amber-600 font-semibold">Pending Approval</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <Link
+                          href={`/admin/employees/${emp._id}`}
+                          title="Open Full HR Profile"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#3b41c5]/10 text-[#3b41c5] hover:bg-[#3b41c5]/20 text-xs font-semibold"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" /> Details
+                        </Link>
+                        {emp.approvalStatus === 'pending' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleApproval(emp._id, 'approve')}
+                              title="Approve"
+                              className="p-1.5 rounded-lg bg-green-50 text-green-700 hover:bg-green-100"
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleApproval(emp._id, 'reject')}
+                              title="Reject"
+                              className="p-1.5 rounded-lg bg-red-50 text-red-700 hover:bg-red-100"
+                            >
+                              <XCircle className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openQuickEdit(emp)}
+                          title="Quick Role/Status Edit"
+                          className="p-1.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openTransfer(emp)}
+                          title="Transfer / Reassign"
+                          className="p-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100"
+                        >
+                          <ArrowRightLeft className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Pagination */}
+        <div className="px-4 py-3 border-t border-gray-100 flex items-center justify-between text-xs text-gray-600 bg-gray-50">
+          <span>
+            Showing page {pagination.page} of {pagination.totalPages || 1} ({pagination.total} employees)
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="px-3 py-1 rounded border border-gray-300 bg-white disabled:opacity-50"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={page >= (pagination.totalPages || 1)}
+              onClick={() => setPage((p) => p + 1)}
+              className="px-3 py-1 rounded border border-gray-300 bg-white disabled:opacity-50"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </Card>
+
+      {/* Quick Role & Status Modal */}
+      {editingEmployee && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <Card className="w-full max-w-md p-6 bg-white rounded-2xl shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-gray-900">
+                Access & Lifecycle: {editingEmployee.firstName} {editingEmployee.lastName}
+              </h2>
+              <button type="button" onClick={() => setEditingEmployee(null)} className="p-1 text-gray-500">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={submitQuickEdit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Role</label>
+                <select
+                  value={editForm.role}
+                  onChange={(e) => setEditForm((p) => ({ ...p, role: e.target.value }))}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                >
+                  <option value="employee">Employee</option>
+                  <option value="team-leader">Team Leader</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Employment Status</label>
+                <select
+                  value={editForm.employmentStatus}
+                  onChange={(e) => setEditForm((p) => ({ ...p, employmentStatus: e.target.value }))}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                >
+                  <option value="active">Active</option>
+                  <option value="probation">Probation</option>
+                  <option value="on_leave">On Leave</option>
+                  <option value="suspended">Suspended</option>
+                  <option value="terminated">Terminated</option>
+                  <option value="retired">Retired</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+              </div>
+              <label className="flex items-center gap-2 text-sm text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={editForm.isActive}
+                  onChange={(e) => setEditForm((p) => ({ ...p, isActive: e.target.checked }))}
+                />
+                Login account active
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingEmployee(null)}
+                  className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="px-4 py-2 rounded-lg bg-[#3b41c5] text-white text-sm font-semibold disabled:opacity-60"
+                >
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </Card>
+        </div>
+      )}
+
+      {/* Quick Transfer Modal */}
+      {transferEmployee && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <Card className="w-full max-w-lg p-6 bg-white rounded-2xl shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-gray-900">
+                Reassign / Transfer: {transferEmployee.firstName} {transferEmployee.lastName}
+              </h2>
+              <button type="button" onClick={() => setTransferEmployee(null)} className="p-1 text-gray-500">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={submitTransfer} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Organizational Unit *</label>
+                <select
+                  required
+                  value={transferForm.department}
+                  onChange={(e) => setTransferForm((p) => ({ ...p, department: e.target.value, team: '' }))}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                >
+                  <option value="">-- Select Unit --</option>
+                  {departments.map((d) => (
+                    <option key={d._id} value={d._id}>{d.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Team</label>
+                <select
+                  value={transferForm.team}
+                  onChange={(e) => setTransferForm((p) => ({ ...p, team: e.target.value }))}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                >
+                  <option value="">-- Unassigned --</option>
+                  {teams
+                    .filter((t) => !transferForm.department || String(t.department?._id || t.department) === String(transferForm.department))
+                    .map((t) => (
+                      <option key={t._id} value={t._id}>{t.name}</option>
+                    ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Position</label>
+                  <input
+                    type="text"
+                    value={transferForm.position}
+                    onChange={(e) => setTransferForm((p) => ({ ...p, position: e.target.value }))}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Change Type</label>
+                  <select
+                    value={transferForm.changeType}
+                    onChange={(e) => setTransferForm((p) => ({ ...p, changeType: e.target.value }))}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                  >
+                    <option value="transfer">Transfer</option>
+                    <option value="promotion">Promotion</option>
+                    <option value="role_change">Role Change</option>
+                    <option value="team_change">Team Change</option>
+                    <option value="demotion">Demotion</option>
+                    <option value="rehire">Rehire</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Reason *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Administrative reason for audit log"
+                  value={transferForm.reason}
+                  onChange={(e) => setTransferForm((p) => ({ ...p, reason: e.target.value }))}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                 />
               </div>
-            </div>
-
-            <div>
-              <Label htmlFor="role">Role</Label>
-              <Select value={filters.role} onValueChange={(value) => handleFilterChange('role', value)}>
-                <SelectTrigger>
-                  <SelectValue placeholder="All roles" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="">All roles</SelectItem>
-                  <SelectItem value="admin">Admin</SelectItem>
-                  <SelectItem value="team-leader">Team Leader</SelectItem>
-                  <SelectItem value="employee">Employee</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Label htmlFor="department">Department</Label>
-              <Select
-                value={filters.department}
-                onValueChange={(value) => handleFilterChange('department', value)}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="All departments" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="">All departments</SelectItem>
-                  {departments.map((dept) => (
-                    <SelectItem key={dept._id} value={dept._id}>
-                      {dept.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Label htmlFor="status">Status</Label>
-              <Select
-                value={filters.isActive}
-                onValueChange={(value) => handleFilterChange('isActive', value)}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="All statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="">All statuses</SelectItem>
-                  <SelectItem value="true">Active</SelectItem>
-                  <SelectItem value="false">Inactive</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Label htmlFor="approval">Approval</Label>
-              <Select
-                value={filters.approvalStatus}
-                onValueChange={(value) => handleFilterChange('approvalStatus', value)}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="All approvals" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="">All approvals</SelectItem>
-                  <SelectItem value="pending">Pending</SelectItem>
-                  <SelectItem value="approved">Approved</SelectItem>
-                  <SelectItem value="rejected">Rejected</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center justify-between">
-            <span>Employees ({pagination.total})</span>
-            <div className="text-sm text-gray-500">
-              Page {pagination.page} of {Math.max(pagination.totalPages, 1)}
-            </div>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {employees.length === 0 ? (
-            <div className="text-center py-8 text-gray-500">
-              <Users className="w-16 h-16 mx-auto mb-4 text-gray-300" />
-              <p>No employees found matching your criteria.</p>
-            </div>
-          ) : (
-            <>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Employee</TableHead>
-                    <TableHead>ID</TableHead>
-                    <TableHead>Role</TableHead>
-                    <TableHead>Department</TableHead>
-                    <TableHead>Team</TableHead>
-                    <TableHead>Position</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {employees.map((employee) => (
-                    <TableRow key={employee._id}>
-                      <TableCell>
-                        <div className="flex items-center space-x-3">
-                          <div className="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center">
-                            <span className="text-sm font-medium text-gray-600">
-                              {employee.firstName?.[0]}
-                              {employee.lastName?.[0]}
-                            </span>
-                          </div>
-                          <div>
-                            <div className="font-medium">{employee.fullName}</div>
-                            <div className="text-sm text-gray-500">{employee.email}</div>
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline">{employee.employeeId}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Badge className={getRoleColor(employee.role)}>{employee.role}</Badge>
-                      </TableCell>
-                      <TableCell>{employee.department?.name || 'Not Assigned'}</TableCell>
-                      <TableCell>{employee.team?.name || 'None'}</TableCell>
-                      <TableCell>{employee.position || '-'}</TableCell>
-                      <TableCell>
-                        <div className="flex flex-col gap-1">
-                          <Badge className={getStatusColor(employee.isActive)}>
-                            {employee.isActive ? 'Active' : 'Inactive'}
-                          </Badge>
-                          {employee.approvalStatus === 'pending' && (
-                            <Badge variant="outline" className="text-amber-700 border-amber-300">
-                              Pending Approval
-                            </Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm">
-                              <MoreHorizontal className="w-4 h-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={() => handleEdit(employee)}>
-                              <Edit className="w-4 h-4 mr-2" />
-                              Edit Role / Status
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => openTransferDialog(employee)}>
-                              <ArrowRightLeft className="w-4 h-4 mr-2" />
-                              Transfer / Reassign
-                            </DropdownMenuItem>
-                            {employee.approvalStatus === 'pending' && (
-                              <>
-                                <DropdownMenuItem onClick={() => handleApproval(employee._id, 'approve')}>
-                                  <CheckCircle className="w-4 h-4 mr-2 text-green-600" />
-                                  Approve Account
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => handleApproval(employee._id, 'reject')}>
-                                  <XCircle className="w-4 h-4 mr-2 text-red-600" />
-                                  Reject Account
-                                </DropdownMenuItem>
-                              </>
-                            )}
-                            <DropdownMenuItem
-                              onClick={() => handleDelete(employee._id)}
-                              className="text-red-600"
-                            >
-                              <Trash2 className="w-4 h-4 mr-2" />
-                              Deactivate
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-
-              {pagination.totalPages > 1 && (
-                <div className="flex justify-between items-center mt-6">
-                  <Button
-                    variant="outline"
-                    disabled={pagination.page === 1}
-                    onClick={() => setPagination((prev) => ({ ...prev, page: prev.page - 1 }))}
-                  >
-                    Previous
-                  </Button>
-
-                  <div className="text-sm text-gray-600">
-                    Page {pagination.page} of {pagination.totalPages}
-                  </div>
-
-                  <Button
-                    variant="outline"
-                    disabled={pagination.page === pagination.totalPages}
-                    onClick={() => setPagination((prev) => ({ ...prev, page: prev.page + 1 }))}
-                  >
-                    Next
-                  </Button>
-                </div>
-              )}
-            </>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Edit Employee Role/Status Dialog */}
-      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Edit Employee: {editingEmployee?.fullName}</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleEditSubmit} className="space-y-4">
-            <div>
-              <Label htmlFor="edit-role">Role</Label>
-              <Select value={editForm.role} onValueChange={(value) => setEditForm({ ...editForm, role: value })}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="admin">Admin</SelectItem>
-                  <SelectItem value="team-leader">Team Leader</SelectItem>
-                  <SelectItem value="employee">Employee</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Label htmlFor="edit-status">Status</Label>
-              <Select
-                value={editForm.isActive.toString()}
-                onValueChange={(value) => setEditForm({ ...editForm, isActive: value === 'true' })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="true">Active</SelectItem>
-                  <SelectItem value="false">Inactive</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex justify-end space-x-2">
-              <Button type="button" variant="outline" onClick={() => setIsEditDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" className="bg-indigo-600 hover:bg-indigo-700">
-                Update Employee
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Transfer / Reassign Employee Dialog */}
-      <Dialog open={isTransferDialogOpen} onOpenChange={setIsTransferDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Transfer / Reassign: {transferEmployee?.fullName}</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleTransferSubmit} className="space-y-4">
-            <div>
-              <Label htmlFor="transfer-dept">Department *</Label>
-              <select
-                id="transfer-dept"
-                value={transferForm.department}
-                onChange={(e) => setTransferForm({ ...transferForm, department: e.target.value, team: '' })}
-                className="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
-                required
-              >
-                <option value="">Select department</option>
-                {departments.map((d) => (
-                  <option key={d._id} value={d._id}>
-                    {d.name} ({d.code})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <Label htmlFor="transfer-team">Team (Optional)</Label>
-              <select
-                id="transfer-team"
-                value={transferForm.team}
-                onChange={(e) => setTransferForm({ ...transferForm, team: e.target.value })}
-                className="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
-              >
-                <option value="">No team</option>
-                {teams
-                  .filter((t) => !transferForm.department || (t.department?._id || t.department) === transferForm.department)
-                  .map((t) => (
-                    <option key={t._id} value={t._id}>
-                      {t.name} ({t.code})
-                    </option>
-                  ))}
-              </select>
-            </div>
-
-            <div>
-              <Label htmlFor="transfer-position">Position</Label>
-              <Input
-                id="transfer-position"
-                value={transferForm.position}
-                onChange={(e) => setTransferForm({ ...transferForm, position: e.target.value })}
-                placeholder="Job title / position"
-              />
-            </div>
-
-            <div>
-              <Label htmlFor="transfer-type">Change Type</Label>
-              <select
-                id="transfer-type"
-                value={transferForm.changeType}
-                onChange={(e) => setTransferForm({ ...transferForm, changeType: e.target.value })}
-                className="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
-              >
-                <option value="department_transfer">Department Transfer</option>
-                <option value="team_change">Team Change</option>
-                <option value="position_change">Position Change</option>
-                <option value="reorganization">Reorganization</option>
-              </select>
-            </div>
-
-            <div>
-              <Label htmlFor="transfer-reason">Reason</Label>
-              <Input
-                id="transfer-reason"
-                value={transferForm.reason}
-                onChange={(e) => setTransferForm({ ...transferForm, reason: e.target.value })}
-                placeholder="Optional reason for assignment change"
-              />
-            </div>
-
-            <div className="flex justify-end space-x-2">
-              <Button type="button" variant="outline" onClick={() => setIsTransferDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" className="bg-indigo-600 hover:bg-indigo-700">
-                Save Assignment
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setTransferEmployee(null)}
+                  className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingTransfer}
+                  className="px-4 py-2 rounded-lg bg-[#3b41c5] text-white text-sm font-semibold disabled:opacity-60"
+                >
+                  {savingTransfer ? 'Saving...' : 'Confirm Transfer'}
+                </button>
+              </div>
+            </form>
+          </Card>
+        </div>
+      )}
     </div>
+  )
+}
+
+export default function AdminEmployeeDirectoryPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-12 flex justify-center">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#3b41c5]" />
+        </div>
+      }
+    >
+      <AdminEmployeeDirectoryContent />
+    </Suspense>
   )
 }
