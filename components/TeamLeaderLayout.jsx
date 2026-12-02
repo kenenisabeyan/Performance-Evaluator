@@ -3,7 +3,8 @@
 import React, { useState, useEffect } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { Home, User, Menu, Moon } from 'lucide-react'
+import { signOut } from 'next-auth/react'
+import { Home, User, Menu, Users, ClipboardList, FileText, LogOut } from 'lucide-react'
 
 // Layout component combining Navbar and Sidebar
 export default function TeamLeaderLayout({ children }) {
@@ -45,12 +46,24 @@ export default function TeamLeaderLayout({ children }) {
           <span className="text-lg font-semibold tracking-wide">Team Leader</span>
         </div>
 
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-4">
           <Link href="/team-leader/dashboard" className="text-sm font-medium hover:text-white/80 transition-colors">
             Home
           </Link>
-          <button className="p-1.5 rounded-full bg-white/20 hover:bg-white/30 transition-colors">
+          <Link
+            href="/profile"
+            aria-label="My Profile"
+            className="p-1.5 rounded-full bg-white/20 hover:bg-white/30 transition-colors"
+          >
             <User className="w-5 h-5" />
+          </Link>
+          <button
+            type="button"
+            onClick={() => signOut({ callbackUrl: '/auth/login' })}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+            <span className="hidden sm:inline">Sign Out</span>
           </button>
         </div>
       </header>
@@ -80,19 +93,23 @@ export default function TeamLeaderLayout({ children }) {
                   <Home className="w-5 h-5" /> Home
                 </Link>
                 <Link href="/team-leader/teams" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#8D92EB] transition-colors font-medium text-sm">
-                  <User className="w-5 h-5" /> Teams
+                  <Users className="w-5 h-5" /> My Teams
                 </Link>
                 <Link href="/team-leader/peer-evaluation" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#8D92EB] transition-colors font-medium text-sm">
-                  <User className="w-5 h-5" /> Create Peer Tasks
+                  <ClipboardList className="w-5 h-5" /> Create Peer Tasks
                 </Link>
                 <Link href="/team-leader/self-evaluationform" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#8D92EB] transition-colors font-medium text-sm">
-                  <User className="w-5 h-5" /> Create Self Evaluation
+                  <FileText className="w-5 h-5" /> Create Self Evaluation
                 </Link>
               </nav>
 
-              <div className="p-4 mt-auto">
-                <button className="w-10 h-10 rounded-full bg-[#2A2E33] text-white flex items-center justify-center hover:bg-black transition-colors">
-                  <Moon className="w-5 h-5" />
+              <div className="p-4 mt-auto border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => signOut({ callbackUrl: '/auth/login' })}
+                  className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-gray-100 text-gray-700 hover:bg-red-50 hover:text-red-700 transition-colors text-sm font-medium"
+                >
+                  <LogOut className="w-4 h-4" /> Sign Out
                 </button>
               </div>
             </>

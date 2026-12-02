@@ -3,7 +3,21 @@
 import React, { useState, useEffect } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { Home, User, Menu, Moon, Users, UserPlus, Settings, BarChart3 } from 'lucide-react'
+import { usePathname } from 'next/navigation'
+import { signOut } from 'next-auth/react'
+import {
+  Home,
+  User,
+  Menu,
+  Users,
+  UserPlus,
+  Settings,
+  BarChart3,
+  Building2,
+  Layers,
+  FileClock,
+  LogOut,
+} from 'lucide-react'
 
 // Unified Admin Layout Component
 export default function AdminLayout({ children }) {
@@ -45,12 +59,24 @@ export default function AdminLayout({ children }) {
           <span className="text-lg font-bold tracking-wide">Admin Portal</span>
         </div>
 
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-4">
           <Link href="/admin/dashboard" className="text-sm font-medium hover:text-white/80 transition-colors">
             Dashboard
           </Link>
-          <button className="p-1.5 rounded-full bg-white/20 hover:bg-white/30 transition-colors">
+          <Link
+            href="/profile"
+            aria-label="My Profile"
+            className="p-1.5 rounded-full bg-white/20 hover:bg-white/30 transition-colors"
+          >
             <User className="w-5 h-5" />
+          </Link>
+          <button
+            type="button"
+            onClick={() => signOut({ callbackUrl: '/auth/login' })}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+            <span className="hidden sm:inline">Sign Out</span>
           </button>
         </div>
       </header>
@@ -81,26 +107,39 @@ export default function AdminLayout({ children }) {
               
               {/* Navigation Links */}
               <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-                <Link href="/admin/dashboard" className="flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
+                <Link href="/admin/dashboard" className="flex items-center gap-3 px-4 py-2.5 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
                   <Home className="w-5 h-5" /> Dashboard
                 </Link>
-                <Link href="/admin/dashboard/newusers" className="flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
+                <Link href="/admin/dashboard/newusers" className="flex items-center gap-3 px-4 py-2.5 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
                   <UserPlus className="w-5 h-5" /> Register Users
                 </Link>
-                <Link href="/employee/employee_list" className="flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
-                  <Users className="w-5 h-5" /> Manage Users
+                <Link href="/admin/employee_list" className="flex items-center gap-3 px-4 py-2.5 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
+                  <Users className="w-5 h-5" /> Employee Directory
                 </Link>
-                <Link href="/report" className="flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
+                <Link href="/admin/department" className="flex items-center gap-3 px-4 py-2.5 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
+                  <Building2 className="w-5 h-5" /> Org Units
+                </Link>
+                <Link href="/admin/teams" className="flex items-center gap-3 px-4 py-2.5 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
+                  <Layers className="w-5 h-5" /> Teams
+                </Link>
+                <Link href="/admin/audit-logs" className="flex items-center gap-3 px-4 py-2.5 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
+                  <FileClock className="w-5 h-5" /> Audit Logs
+                </Link>
+                <Link href="/admin/reports" className="flex items-center gap-3 px-4 py-2.5 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
                   <BarChart3 className="w-5 h-5" /> Reports
                 </Link>
-                <Link href="/admin/setting" className="flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
+                <Link href="/admin/setting" className="flex items-center gap-3 px-4 py-2.5 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
                   <Settings className="w-5 h-5" /> Settings
                 </Link>
               </nav>
 
-              <div className="p-4 mt-auto">
-                <button className="w-10 h-10 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center hover:bg-gray-200 hover:text-gray-900 transition-colors shadow-sm">
-                  <Moon className="w-5 h-5" />
+              <div className="p-4 mt-auto border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => signOut({ callbackUrl: '/auth/login' })}
+                  className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-gray-100 text-gray-700 hover:bg-red-50 hover:text-red-700 transition-colors text-sm font-semibold"
+                >
+                  <LogOut className="w-4 h-4" /> Sign Out
                 </button>
               </div>
             </>

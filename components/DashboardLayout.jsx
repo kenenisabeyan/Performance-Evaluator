@@ -4,20 +4,18 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Image from "next/image";
+import { signOut } from "next-auth/react";
 import {
   Menu,
   User,
-  BookOpen,
   FileText,
-  History,
-  GraduationCap,
-  HelpCircle,
   Home,
   ChevronLeft,
   ChevronRight,
-  ClipboardList,
   Users,
-  BarChart
+  BarChart,
+  LogOut,
+  UserCog
 } from "lucide-react";
 
 export default function DashboardLayout({ children }) {
@@ -28,6 +26,7 @@ export default function DashboardLayout({ children }) {
 
   const navLinks = [
     { name: "Profile", href: "/employee/profile", icon: User },
+    { name: "Edit Profile", href: "/employee/employee_profile_edit", icon: UserCog },
     { name: "Dashboard", href: "/employee/employee-dashboard", icon: Home },
     { name: "Self Evaluation", href: "/employee/self-evaluation-form", icon: FileText },
     { name: "Peer Evaluation", href: "/employee/peer-evaluation", icon: Users },

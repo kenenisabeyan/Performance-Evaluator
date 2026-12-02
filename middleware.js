@@ -36,7 +36,7 @@ export default withAuth(
       return NextResponse.redirect(new URL('/unauthorized', req.url));
     }
 
-    if (pathname.startsWith('/profile') || pathname.startsWith('/report')) {
+    if (pathname.startsWith('/profile') || pathname.startsWith('/report') || pathname.startsWith('/department')) {
       return NextResponse.next();
     }
 
@@ -56,6 +56,7 @@ export const config = {
     '/employee/:path*',
     '/profile/:path*',
     '/report/:path*',
+    '/department/:path*',
     '/api/:path*',
   ],
 };
