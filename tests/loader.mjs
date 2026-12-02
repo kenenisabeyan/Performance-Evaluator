@@ -40,6 +40,13 @@ export async function resolve(specifier, context, nextResolve) {
     };
   }
 
+  if (specifier === 'next-auth/providers/credentials') {
+    return {
+      shortCircuit: true,
+      url: pathToFileURL(path.join(rootDir, 'tests', 'stubs', 'credentials-provider.mjs')).href,
+    };
+  }
+
   if (specifier.startsWith('@/')) {
     const rel = specifier.slice(2);
     const resolved = resolveFileCandidate(path.join(rootDir, rel));
