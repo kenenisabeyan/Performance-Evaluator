@@ -148,7 +148,9 @@ export default function AdminAuditLogsPage() {
                     <td className="px-4 py-3 text-xs">
                       <span className="font-semibold text-gray-800">{log.targetEntity}</span>
                     </td>
-                    <td className="px-4 py-3 text-xs text-gray-700 max-w-md truncate">{log.summary || '—'}</td>
+                    <td className="px-4 py-3 text-xs text-gray-700 max-w-[220px] xl:max-w-xs truncate" title={log.summary || ''}>
+                      {log.summary || '—'}
+                    </td>
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"

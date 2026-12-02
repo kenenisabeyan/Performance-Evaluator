@@ -267,7 +267,10 @@ export async function PUT(request) {
       auth.user._id,
       { $set: updateData },
       { new: true, runValidators: true }
-    ).select('-password');
+    )
+      .populate('department', 'name code unitType')
+      .populate('team', 'name code')
+      .select('-password');
 
     if (!updatedUser) {
       return apiError(404, 'User not found');
