@@ -1,0 +1,277 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+const {
+  ENGINE_VERSION,
+  ScoringValidationError,
+  roundHalfUp,
+  validateTemplateStructure,
+  normalizeRawRating,
+  resolvePerformanceBand,
+  scoreComponentSubmission,
+  computeCompositeScore,
+} = await import('@/lib/evaluation/scoringEngine');
+
+function makeBaseTemplate(overrides = {}) {
+  return {
+    templateKey: 'TEST-TPL',
+    ratingScale: {
+      scaleType: 'discrete_likert',
+      min: 1,
+      max: 4,
+      step: 1,
+      anchors: [
+        { value: 1, label: 'Level 1' },
+        { value: 2, label: 'Level 2' },
+        { value: 3, label: 'Level 3' },
+        { value: 4, label: 'Level 4' },
+      ],
+      normalizationMode: 'proportional_max',
+      roundingPrecision: 2,
+    },
+    components: [
+      {
+        componentKey: 'supervisor',
+        evaluationType: 'supervisor',
+        label: 'Supervisor',
+        weight: 60,
+        required: true,
+        enabled: true,
+        sections: [
+          {
+            sectionKey: 'core',
+            title: 'Core',
+            criteria: [
+              { criterionKey: 'c1', title: 'Delivery', weight: 60, requiresEvidence: false },
+              { criterionKey: 'c2', title: 'Quality', weight: 40, requiresEvidence: false },
+            ],
+          },
+        ],
+      },
+      {
+        componentKey: 'peer',
+        evaluationType: 'peer',
+        label: 'Peer',
+        weight: 25,
+        required: true,
+        enabled: true,
+        sections: [
+          {
+            sectionKey: 'collab',
+            title: 'Collaboration',
+            criteria: [{ criterionKey: 'p1', title: 'Teamwork', weight: 100, requiresEvidence: false }],
+          },
+        ],
+      },
+      {
+        componentKey: 'self',
+        evaluationType: 'self',
+        label: 'Self',
+        weight: 15,
+        required: true,
+        enabled: true,
+        sections: [
+          {
+            sectionKey: 'reflect',
+            title: 'Self',
+            criteria: [{ criterionKey: 's1', title: 'Reflection', weight: 100, requiresEvidence: false }],
+          },
+        ],
+      },
+    ],
+    performanceBands: [],
+    missingComponentPolicy: 'fail_completeness',
+    ...overrides,
+  };
+}
+
+describe('Phase 04B Scoring Engine Unit Tests', () => {
+  it('1. roundHalfUp handles floating-point boundary values deterministically', () => {
+    assert.equal(roundHalfUp(1.005, 2), 1.01);
+    assert.equal(roundHalfUp(2.675, 2), 2.68);
+    assert.equal(roundHalfUp(83.3349, 2), 83.33);
+    assert.equal(roundHalfUp(83.335, 2), 83.34);
+    assert.equal(roundHalfUp(75.555, 1), 75.6);
+    assert.equal(roundHalfUp(75.5, 0), 76);
+  });
+
+  it('2. validateTemplateStructure allows unconfigured performanceBands ([]) and enforces weight invariants', () => {
+    const valid = makeBaseTemplate();
+    assert.equal(validateTemplateStructure(valid, { forPublish: true }), true);
+
+    // Invalid component weights sum (!= 100)
+    const badCompSum = makeBaseTemplate();
+    badCompSum.components[0].weight = 50;
+    assert.throws(
+      () => validateTemplateStructure(badCompSum, { forPublish: true }),
+      (err) => err instanceof ScoringValidationError && err.status === 422
+    );
+
+    // Custom goal allowance + fixed criteria === 100 invariant
+    const withCustomGoals = makeBaseTemplate();
+    withCustomGoals.components[0].allowCustomGoals = true;
+    withCustomGoals.components[0].maxCustomGoalWeight = 40;
+    withCustomGoals.components[0].sections[0].criteria = [
+      { criterionKey: 'c1', title: 'Delivery', weight: 60 },
+    ];
+    assert.equal(validateTemplateStructure(withCustomGoals, { forPublish: true }), true);
+
+    // Overlapping bands rejected when configured
+    const badBands = makeBaseTemplate({
+      performanceBands: [
+        { code: 'A', label: 'A', minScore: 0, maxScore: 60 },
+        { code: 'B', label: 'B', minScore: 55, maxScore: 100 },
+      ],
+    });
+    assert.throws(
+      () => validateTemplateStructure(badBands, { forPublish: true }),
+      ScoringValidationError
+    );
+  });
+
+  it('3. normalizeRawRating supports proportional_max, zero_anchored_range, and percentage modes with strict bounds/step checks', () => {
+    const propScale = { scaleType: 'discrete_likert', min: 1, max: 4, step: 1, normalizationMode: 'proportional_max' };
+    assert.equal(normalizeRawRating(4, propScale), 100);
+    assert.equal(normalizeRawRating(3, propScale), 75);
+    assert.equal(normalizeRawRating(1, propScale), 25);
+
+    const anchoredScale = { scaleType: 'discrete_likert', min: 1, max: 5, step: 1, normalizationMode: 'zero_anchored_range' };
+    assert.equal(normalizeRawRating(1, anchoredScale), 0);
+    assert.equal(normalizeRawRating(3, anchoredScale), 50);
+    assert.equal(normalizeRawRating(5, anchoredScale), 100);
+
+    const pctScale = { scaleType: 'percentage', min: 0, max: 100, step: 0.5, normalizationMode: 'percentage' };
+    assert.equal(normalizeRawRating(88.5, pctScale), 88.5);
+
+    // Invalid bounds and non-aligned step
+    assert.throws(() => normalizeRawRating(5, propScale), ScoringValidationError);
+    assert.throws(() => normalizeRawRating(0, propScale), ScoringValidationError);
+    assert.throws(() => normalizeRawRating(2.5, propScale), ScoringValidationError);
+    assert.throws(() => normalizeRawRating(Number.NaN, propScale), ScoringValidationError);
+  });
+
+  it('4. scoreComponentSubmission validates completeness, rejects client weights, handles partial drafts, and enforces required evidence', () => {
+    const tpl = makeBaseTemplate();
+    tpl.components[0].sections[0].criteria[1].requiresEvidence = true;
+
+    // Partial draft allowed without evidence or missing criterion c2
+    const draft = scoreComponentSubmission({
+      templateSnapshot: tpl,
+      componentKey: 'supervisor',
+      responses: [{ criterionKey: 'c1', rawRating: 4 }],
+      allowPartialDraft: true,
+    });
+    assert.equal(draft.engineVersion, ENGINE_VERSION);
+    assert.equal(draft.criteria.length, 2);
+    assert.equal(draft.criteria[1].normalizedScore, null);
+    assert.equal(draft.overallScore, 100);
+
+    // Submitted rejects missing criterion
+    assert.throws(
+      () =>
+        scoreComponentSubmission({
+          templateSnapshot: tpl,
+          componentKey: 'supervisor',
+          responses: [{ criterionKey: 'c1', rawRating: 4 }],
+          allowPartialDraft: false,
+        }),
+      /Missing required rating/
+    );
+
+    // Submitted rejects missing required evidence
+    assert.throws(
+      () =>
+        scoreComponentSubmission({
+          templateSnapshot: tpl,
+          componentKey: 'supervisor',
+          responses: [
+            { criterionKey: 'c1', rawRating: 4 },
+            { criterionKey: 'c2', rawRating: 3, evidenceIds: [] },
+          ],
+          allowPartialDraft: false,
+        }),
+      /Supporting evidence attachment is required/
+    );
+
+    // Rejects client-supplied tampering weight
+    assert.throws(
+      () =>
+        scoreComponentSubmission({
+          templateSnapshot: tpl,
+          componentKey: 'supervisor',
+          responses: [
+            { criterionKey: 'c1', rawRating: 4, weight: 99 },
+            { criterionKey: 'c2', rawRating: 3, evidenceIds: ['ev1'] },
+          ],
+          allowPartialDraft: false,
+        }),
+      /does not match template authority/
+    );
+
+    // Valid full calculation: c1(100 * 0.60) + c2(75 * 0.40) = 90
+    const full = scoreComponentSubmission({
+      templateSnapshot: tpl,
+      componentKey: 'supervisor',
+      responses: [
+        { criterionKey: 'c1', rawRating: 4 },
+        { criterionKey: 'c2', rawRating: 3, evidenceIds: ['ev1'] },
+      ],
+      allowPartialDraft: false,
+    });
+    assert.equal(full.overallScore, 90);
+  });
+
+  it('5. computeCompositeScore handles missingComponentPolicy variants, multiple raters, and unconfigured bands (null)', () => {
+    const tpl = makeBaseTemplate();
+    const evals = [
+      { _id: 'e1', componentKey: 'supervisor', status: 'approved', isActive: true, overallScore: 90 },
+      { _id: 'e2', componentKey: 'peer', status: 'approved', isActive: true, overallScore: 80 },
+      { _id: 'e3', componentKey: 'peer', status: 'finalized', isActive: true, overallScore: 84 },
+      { _id: 'e4', componentKey: 'self', status: 'approved', isActive: true, overallScore: 88 },
+    ];
+
+    // Peer average = 82.00 -> 90*0.6 + 82*0.25 + 88*0.15 = 54 + 20.5 + 13.2 = 87.7
+    const complete = computeCompositeScore({ templateSnapshot: tpl, evaluations: evals });
+    assert.equal(complete.compositeScore, 87.7);
+    assert.equal(complete.performanceBand, null); // DEC-07: unconfigured bands => null
+    assert.equal(complete.componentScores[1].includedEvaluationIds.length, 2);
+
+    // Missing component under fail_completeness rejects
+    assert.throws(
+      () =>
+        computeCompositeScore({
+          templateSnapshot: tpl,
+          evaluations: evals.slice(0, 3), // self missing
+        }),
+      /no approved evaluation/
+    );
+
+    // Missing component under renormalize scales active weights (60 + 25 = 85%)
+    const renormTpl = makeBaseTemplate({ missingComponentPolicy: 'renormalize' });
+    const renormRes = computeCompositeScore({
+      templateSnapshot: renormTpl,
+      evaluations: evals.slice(0, 3),
+    });
+    // (54 + 20.5) / 85 * 100 = 87.647059 -> 87.65
+    assert.equal(renormRes.compositeScore, 87.65);
+
+    // Missing component under zero_fill
+    const zeroTpl = makeBaseTemplate({ missingComponentPolicy: 'zero_fill' });
+    const zeroRes = computeCompositeScore({
+      templateSnapshot: zeroTpl,
+      evaluations: evals.slice(0, 3),
+    });
+    // 54 + 20.5 + 0 = 74.5
+    assert.equal(zeroRes.compositeScore, 74.5);
+  });
+
+  it('6. resolvePerformanceBand returns null when unconfigured and maps accurately only when explicitly configured', () => {
+    assert.equal(resolvePerformanceBand(85, []), null);
+    const configured = [
+      { code: 'B1', label: 'Tier 1', minScore: 0, maxScore: 59.99 },
+      { code: 'B2', label: 'Tier 2', minScore: 60, maxScore: 100 },
+    ];
+    assert.equal(resolvePerformanceBand(59.99, configured), 'Tier 1');
+    assert.equal(resolvePerformanceBand(60, configured), 'Tier 2');
+  });
+});
