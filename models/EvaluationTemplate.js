@@ -210,6 +210,10 @@ evaluationTemplateSchema.post('init', function (doc) {
   doc._persistedStatus = doc.status;
 });
 
+evaluationTemplateSchema.post('save', function (doc) {
+  doc._persistedStatus = doc.status;
+});
+
 evaluationTemplateSchema.pre('validate', function (next) {
   if (this.ratingScale && this.ratingScale.max <= this.ratingScale.min) {
     this.invalidate('ratingScale.max', 'ratingScale.max must be greater than ratingScale.min');

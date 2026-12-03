@@ -180,6 +180,11 @@ evaluationSchema.post('init', function (doc) {
   doc._persistedSchemaVersion = doc.schemaVersion;
 });
 
+evaluationSchema.post('save', function (doc) {
+  doc._persistedStatus = doc.status;
+  doc._persistedSchemaVersion = doc.schemaVersion;
+});
+
 evaluationSchema.pre('validate', function (next) {
   const isV2 = this.schemaVersion === 2;
   const isMutableDraft = isV2 && ['draft', 'revision_requested'].includes(this.status);
