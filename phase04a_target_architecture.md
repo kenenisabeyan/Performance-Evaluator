@@ -1,23 +1,30 @@
 # Phase 04A — Target Enterprise Architecture (ASTU-EPMS Phase 04)
 
-**Phase:** Phase 04A — Audit and Architecture Design (Read-Only)  
+**Phase:** Phase 04A — Audit, Architecture Design & Correction Round (Read-Only)  
+**Revision:** `v2.0` (Updated during Correction Round 2 resolving `COR-01`–`COR-15`)  
 **System:** ASTU Employee Management & Performance Evaluation System (ASTU-EPMS)  
 **Stack Constraints:** Next.js 15 App Router, React 19, JavaScript (ESM), MongoDB 8, Mongoose 8.17, NextAuth.js 4, Tailwind CSS 4, Radix UI.
+
+### Revision History
+| Version | Date | Summary |
+|---|---|---|
+| `v1.0` | 2026-12-03 | Initial target data architecture, scoring engine, workflows, and migration design. |
+| `v2.0` | 2026-12-03 | Resolved `COR-01`–`COR-15`: expanded `AuditLog.targetEntity` + full audit metadata (`COR-01`); added version-aware `Evaluation` v1/v2 save-hook isolation + fixed `appeal_resolved` placement (`COR-02`); removed all unapproved defaults (`performanceBands`, `appealConfig`, `minGroupSizeForStats`, `approvalChainTemplate`, `minPeersForAggregate`) + added cycle launch unapproved-policy blockers (`COR-03`); specified 3-role auth + delegated org-unit resolvers + `middleware.js` boundary (`COR-04`); added `DEC-02` 8-step migration gates + `{ schemaVersion: { $ne: 2 } }` query rules + Atlas DB `BLOCKED` status (`COR-05`); specified Anonymity vs Confidentiality + peer evidence redaction + threshold suppression (`COR-07`); added `EvaluationAssignment.customGoals[]` + `blindSupervisorUntilSelfSubmitted` API redaction (`COR-08`); standardized `lockVersion`, multi-step `approvalSteps` delegation/escalation, and reuse of existing `withTransaction` in [lib/mongodb.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/mongodb.js) (`COR-09`, `COR-10`); added `superseded: false` unique index fix (`COR-10`); specified mixed-scale & `roundHalfUp` determinism (`COR-12`); added `EvidenceStorageProvider` comparison (`COR-13`) and server-side PDF / Noto Sans Ethiopic Amharic evaluation + test plan (`COR-14`). |
 
 ---
 
 ## 1. Architectural Principles & Phase 02/03 Integration
 
-1. **Zero Policy Hardcoding:** Criteria, component weights, rating scales, cycles, peer rules, and performance bands live exclusively in versioned `EvaluationTemplate` and `EvaluationCycle` documents—never hardcoded in UI forms or API route constants.
-2. **Immutable Historical Snapshots:** Once an evaluation cycle/assignment binds a template or an evaluation is submitted/approved/finalized, criteria, weights, rating scales, and the evaluatee's point-in-time organizational placement (`orgSnapshot`) are copied verbatim so later template edits or department transfers never corrupt history.
-3. **Reuse Phase 02/03 Enterprise Foundations (No Duplication):**
-   - **Identity & Category Metadata:** Reuse [User.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/User.js) (`role`, `employeeCategory`, `employmentType`, `employmentStatus`, `academicRank`, `department`, `team`, `supervisor`).
+1. **Zero Policy Hardcoding or Substitute Defaults:** Criteria, component weights, rating scales, cycles, grading bands, approval chains, appeal rules, student evaluation toggles, and anonymity thresholds MUST remain **explicitly unconfigured (`null`, `[]`, `disabled`)** until official ASTU HR approval. A template/cycle cannot become active if it enables a policy-dependent feature whose configuration is unapproved.
+2. **Immutable Historical Snapshots:** Once an assignment binds a template or an evaluation is submitted/approved/finalized, criteria, custom goals, weights, rating scales, and point-in-time org placement (`orgSnapshot`) are frozen so subsequent edits or transfers never alter historical records.
+3. **Reuse Existing Phase 01–03 Infrastructure (No Duplication):**
+   - **Identity & Category Metadata:** Reuse [User.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/User.js) (`role` strictly `['admin', 'team-leader', 'employee']`, `employeeCategory`, `employmentType`, `employmentStatus`, `academicRank`, `department`, `team`, `supervisor`).
    - **Multi-Level Org Hierarchy:** Reuse [Department.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/Department.js) (`unitType`, `parentUnit`, `ancestors[]`, `manager`) and [Team.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/Team.js) (`leader`, `department`).
-   - **Historical Org Assignments:** Reuse [EmploymentAssignment.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/EmploymentAssignment.js) to resolve point-in-time `department`, `team`, `supervisor`, and `employeeCategory` at cycle enrollment.
+   - **Historical Assignments:** Reuse [EmploymentAssignment.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/EmploymentAssignment.js) to resolve point-in-time `orgSnapshot`.
+   - **Transaction Manager:** Reuse existing `withTransaction(workFn)` in [lib/mongodb.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/mongodb.js#L42-L76) (supports MongoDB Replica Set sessions and standalone fallback).
    - **Append-Only Audit Trail:** Reuse [AuditLog.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/AuditLog.js) and [lib/audit.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/audit.js) (`recordAudit`, `getCorrelationId`).
-   - **Secure Upload Validation Pattern:** Extend the magic-byte & UUID storage pattern established in [lib/upload.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/upload.js).
-4. **Backend Authority:** All scores, completeness checks, state transitions, and RBAC/scope filters are computed and enforced server-side.
-5. **Non-Destructive Coexistence:** Existing `Evaluation` and `Task` records remain intact (`schemaVersion: 1`) and isolated from Phase 04 cycle calculations (`schemaVersion: 2`).
+   - **Validation & Security Patterns:** Reuse [lib/validation.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/validation.js) and extend magic-byte validation concepts from [lib/upload.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/upload.js).
+4. **Backend Authority:** Every API independently calls `requireAuth()` and resource-level scope assertions; `middleware.js` is strictly an edge authentication/prefix layer, never the sole security boundary.
 
 ---
 
@@ -30,16 +37,16 @@ erDiagram
     User ||--o{ EmploymentAssignment : "has history"
     Department ||--o{ EmploymentAssignment : "unit"
 
-    EvaluationTemplate ||--o{ EvaluationCycle : "default / allowed templates"
-    EvaluationCycle ||--o{ EvaluationAssignment : "scopes evaluatees"
-    EvaluationTemplate ||--o{ EvaluationAssignment : "snapshots version"
+    EvaluationTemplate ||--o{ EvaluationCycle : "binds published version"
+    EvaluationCycle ||--o{ EvaluationAssignment : "enrolls evaluatees"
+    EvaluationTemplate ||--o{ EvaluationAssignment : "snapshots config"
     User ||--o{ EvaluationAssignment : "evaluatee"
 
     EvaluationAssignment ||--o{ Evaluation : "tracks component evaluations"
     EvaluationCycle ||--o{ Evaluation : "cycle"
     User ||--o{ Evaluation : "evaluator"
     User ||--o{ Evaluation : "evaluatee"
-    Task ||--o{ Evaluation : "optional deliverable link"
+    Task ||--o{ Evaluation : "optional context link"
 
     Evaluation ||--o{ EvaluationEvidence : "supports criteria"
     User ||--o{ EvaluationEvidence : "uploadedBy"
@@ -55,21 +62,22 @@ Defines a formal institutional appraisal period.
 
 | Field | Type / Constraint | Purpose |
 |---|---|---|
-| `code` | `String`, required, unique, uppercase | e.g., `2018-EC-SEM1` or `2026-H1-ADMIN` |
-| `name` | `String`, required | Human-readable cycle title |
+| `code` | `String`, required, unique, uppercase | Cycle identifier |
+| `name` | `String`, required | Cycle title |
 | `cycleType` | `String` enum: `annual`, `biannual`, `semester`, `quarterly`, `probation`, `custom` | Period classification |
-| `academicYear` / `calendarLabel` | `String` (optional) | Institutional calendar label (e.g., EC / Gregorian) |
+| `calendarLabel` | `String` (optional) | Institutional calendar label (e.g., EC / Gregorian) |
 | `periodStart` / `periodEnd` | `Date`, required | Assessed performance window |
-| `selfEvalWindow` | `{ openAt: Date, closeAt: Date }` | Self-evaluation submission window |
-| `peerEvalWindow` | `{ openAt: Date, closeAt: Date }` | Peer-evaluation submission window |
-| `supervisorEvalWindow` | `{ openAt: Date, closeAt: Date }` | Supervisor evaluation submission window |
-| `reviewWindow` | `{ openAt: Date, closeAt: Date }` | Calibration / manager approval window |
-| `appealWindowDays` | `Number` (default configurable, e.g., `10`) | Days after `finalizedAt` evaluatee may submit appeal |
-| `allowLateWithOverride` | `Boolean` (default `false`) | Allows Admin/HR deadline extension per assignment |
-| `eligibilityRules` | `{ categories: [String], employmentTypes: [String], unitIds: [ObjectId], minTenureDays: Number, excludeStatuses: [String] }` | Controls auto-enrollment eligibility |
-| `templateBindings` | `[{ employeeCategory: String, employmentType: String, unitId: ObjectId, templateId: ObjectId, templateVersion: Number }]` | Maps target employee groups to exact published template versions |
-| `visibilityPolicy` | `{ peerAnonymity: 'anonymous' \| 'supervisor_visible' \| 'open', minPeersForAggregate: Number, blindSupervisorUntilSelfSubmitted: Boolean, releaseDetailsToEvaluateeOn: 'approved' \| 'finalized' }` | Privacy & release configuration (defaults strictest: `'anonymous'`, `'finalized'`) |
+| `selfEvalWindow` / `peerEvalWindow` / `supervisorEvalWindow` / `reviewWindow` | `{ openAt: Date, closeAt: Date }` | Configurable submission & review dates |
+| `appealConfig` | `{ enabled: Boolean (default false), windowDays: Number (default null), adjudicatorRule: String (default null) }` | **`DEC-09` / `COR-03`:** Disabled & unconfigured until HR policy confirmed; cannot set `enabled: true` without explicit `windowDays >= 1` and `adjudicatorRule` |
+| `requirePerformanceBands` | `Boolean`, default `false` | **`DEC-07` / `COR-03`:** Must remain `false` unless bound templates define valid `performanceBands` |
+| `enableStudentEvaluation` | `Boolean`, default `false` | **`DEC-08`:** Disabled unless ASTU authorizes student course evaluation scope |
+| `requireMultiStepApproval` | `Boolean`, default `false` | **`COR-09`:** When `true`, launch requires bound templates to have non-empty `approvalChainTemplate` |
+| `allowLateWithOverride` | `Boolean`, default `false` | Audited HR deadline extension flag |
+| `eligibilityRules` | `{ categories: [String], employmentTypes: [String], unitIds: [ObjectId], minTenureDays: Number (default null), excludeStatuses: [String] }` | Eligibility filters |
+| `templateBindings` | `[{ employeeCategory: String, employmentType: String, unitId: ObjectId, templateId: ObjectId, templateVersion: Number }]` | Maps target employee groups to exact published templates |
+| `visibilityPolicy` | `{ peerAnonymity: 'anonymous' \| 'supervisor_visible' \| 'open', minPeersForAggregate: Number (default null), blindSupervisorUntilSelfSubmitted: Boolean (default true), releaseDetailsToEvaluateeOn: 'finalized' \| 'approved', minGroupSizeForStats: Number (default null) }` | **`DEC-03` / `COR-03`:** Strict defaults (`anonymous`, `finalized`, `blindSupervisorUntilSelfSubmitted: true`); numeric thresholds remain `null` (unconfigured) until HR/QA confirms |
 | `status` | `String` enum: `draft`, `scheduled`, `active`, `review_locked`, `closed`, `archived` | Cycle lifecycle state |
+| `lockVersion` | `Number`, default `0` | Optimistic concurrency token |
 | `createdBy`, `closedBy`, `closedAt` | `ObjectId` (`User`), `Date` | Governance accountability |
 | `isActive` | `Boolean`, default `true` | Soft archive flag |
 
@@ -78,251 +86,227 @@ Defines a formal institutional appraisal period.
 ---
 
 ### 3.2 `EvaluationTemplate` (`models/EvaluationTemplate.js`)
-Versioned, policy-driven blueprint for evaluating an employee category. **Templates become strictly immutable once `status === 'published'` and referenced by any cycle/evaluation**; edits create a new `version` under the same `templateKey`.
+Versioned, immutable-once-published blueprint.
 
 | Field | Type / Constraint | Purpose |
 |---|---|---|
-| `templateKey` | `String`, required | Logical family identifier (e.g., `ASTU-ACAD-TEACH`, `ASTU-ADMIN-STAFF`) |
-| `version` | `Number`, required, `min: 1` | Monotonic version (`templateKey + version` unique) |
+| `templateKey` | `String`, required | Logical template family |
+| `version` | `Number`, required, `min: 1` | Monotonic version (`{ templateKey: 1, version: 1 }` unique) |
 | `name` / `description` | `String` | Display metadata |
-| `applicableCategories` | `[String]` (`academic`, `administrative`, `technical`, `management`, `other`) | Target staff categories |
-| `applicableEmploymentTypes` | `[String]` | e.g., `full_time`, `contract` |
-| `applicableUnitTypes` | `[String]` (`Department.unitType` values) | Optional unit scoping |
-| `status` | `String` enum: `draft`, `published`, `retired` | Governance state |
-| `ratingScale` | `{ scaleType: 'discrete_likert' \| 'percentage', min: Number, max: Number, step: Number, anchors: [{ value: Number, label: String, description: String }], normalizationMode: 'proportional_max' \| 'zero_anchored_range', roundingPrecision: Number }` | Authoritative rating scale & normalization rule |
-| `components` | `[ComponentSchema]` | Defines evaluator sources (see below) |
-| `performanceBands` | `[{ code: String, label: String, minScore: Number, maxScore: Number }]` | Ordered non-overlapping 0–100 bands |
-| `missingComponentPolicy` | `String` enum: `fail_completeness`, `renormalize`, `zero_fill` | How missing/N/A components behave |
-| `approvalChainTemplate` | `[{ stepOrder: Number, approverRule: 'unit_manager' \| 'parent_unit_manager' \| 'hr_admin' \| 'committee' }]` | Configurable approval steps |
-| `publishedBy`, `publishedAt` | `ObjectId`, `Date` | Change control |
+| `applicableCategories` / `applicableEmploymentTypes` / `applicableUnitTypes` | `[String]` | Scope matching rules |
+| `status` | `String` enum: `draft`, `published`, `retired` | Governance state (`published` is immutable) |
+| `ratingScale` | `{ scaleType: 'discrete_likert' \| 'percentage', min: Number, max: Number, step: Number, anchors: [{ value: Number, label: String, description: String }], normalizationMode: 'proportional_max' \| 'zero_anchored_range' \| 'percentage', roundingPrecision: Number (default 2) }` | **`DEC-06`:** Configurable scale & normalization strategy |
+| `components` | `[ComponentSchema]` | Evaluator sources (supports optional per-component `ratingScale` override — `COR-12`) |
+| `performanceBands` | `[{ code: String, label: String, minScore: Number, maxScore: Number }]` (default `[]`) | **`DEC-07` / `COR-03`:** Intentionally unconfigured (`[]`) on publish unless supplied; contiguous non-overlapping validation runs ONLY when `length > 0` |
+| `missingComponentPolicy` | `String` enum: `fail_completeness`, `renormalize`, `zero_fill` | Behavior when optional/exempt component missing |
+| `approvalChainTemplate` | `[{ stepOrder: Number, approverRule: 'supervisor' \| 'unit_manager' \| 'parent_unit_manager' \| 'hr_admin' \| 'committee' }]` (default `[]`) | **`COR-09`:** Unconfigured (`[]`) until official ASTU approval hierarchy is confirmed |
+| `lockVersion` | `Number`, default `0` | Optimistic concurrency token |
+| `publishedBy`, `publishedAt` | `ObjectId`, `Date` | Change provenance |
 
 **`ComponentSchema` Structure:**
-- `componentKey`: `String` (`self`, `peer`, `supervisor`, `behavioral`, `student_import`, `committee`, etc.)
-- `evaluationType`: `String` (`self`, `peer`, `supervisor`, `external_import`, `committee`)
-- `label`: `String`
-- `weight`: `Number` (`0..100`; sum of active component weights in a template MUST equal `100` unless flagged optional/bonus)
-- `required`: `Boolean`
-- `minRaters` / `maxRaters`: `Number` (e.g., peer min/max count)
-- `allowCustomGoals`: `Boolean` + `maxCustomGoalWeight`: `Number` (allows supervisor/employee goal-setting alongside fixed criteria)
-- `sections`: `[{ sectionKey: String, title: String, weight: Number, criteria: [{ criterionKey: String, title: String, description: String, weight: Number, requiresEvidence: Boolean, evidenceHint: String }] }]`
-  - **Invariant:** Within each component, `sum(sections[].weight) === 100` (or criterion weights sum to `100`), enforced on template publish.
+- `componentKey`, `evaluationType` (`self`, `peer`, `supervisor`, `external_import`, `committee`), `label`, `weight` (`0..100`), `required`, `enabled` (default `false` for `external_import` per `DEC-08`), `minRaters`, `maxRaters`, `ratingScale` (optional component-level scale override per `COR-12`), `allowCustomGoals` (`Boolean`), `maxCustomGoalWeight` (`Number`, `0..100`), `sections[] -> criteria[]` (`criterionKey`, `title`, `description`, `weight`, `requiresEvidence`).
+- **Publish Mathematical Invariant (`COR-12`):**
+  1. Sum of active enabled `components[].weight` MUST equal `100` (within integer exactness or `1e-6` epsilon).
+  2. Within each component, `sum(fixedCriteriaWeights) + (allowCustomGoals ? maxCustomGoalWeight : 0) === 100`.
 
 ---
 
 ### 3.3 `EvaluationAssignment` (`models/EvaluationAssignment.js`)
-The **authoritative cycle dossier** for one evaluatee in one cycle. Eliminates dynamic `User.team` lookup bugs on transfer and tracks multi-rater progress & final composite scores.
+Authoritative cycle dossier for one evaluatee in one cycle.
 
 | Field | Type / Constraint | Purpose |
 |---|---|---|
 | `cycle` | `ObjectId` (`EvaluationCycle`), required | Target cycle |
-| `evaluatee` | `ObjectId` (`User`), required | Employee being evaluated |
-| `template` | `ObjectId` (`EvaluationTemplate`), required | Bound template |
-| `templateVersion` | `Number`, required | Explicit version pin |
-| `orgSnapshot` | `{ department: ObjectId, departmentName: String, departmentAncestors: [ObjectId], team: ObjectId, teamName: String, position: String, employeeCategory: String, employmentType: String, academicRank: String, supervisor: ObjectId, assignmentSourceId: ObjectId }` | Point-in-time snapshot from `User` + `EmploymentAssignment` at enrollment |
-| `templateSnapshot` | `Mixed` (frozen copy of template `ratingScale`, `components`, `performanceBands`, `missingComponentPolicy`, `approvalChainTemplate`) | Guarantees historical immunity |
-| `raters` | `[{ componentKey: String, evaluator: ObjectId, evaluationType: String, status: 'pending' \| 'in_progress' \| 'submitted' \| 'exempt', evaluationId: ObjectId, dueAt: Date }]` | Explicit assignment roster (self, supervisor, nominated/assigned peers, committee) |
-| `overallStatus` | `String` enum: `pending`, `in_progress`, `ready_for_review`, `under_review`, `revision_requested`, `approved`, `finalized`, `appealed`, `appeal_resolved`, `exempt` | Aggregate appraisal status for the evaluatee |
-| `finalScoreSummary` | `{ componentScores: [{ componentKey: String, rawAverage: Number, normalizedScore: Number, weight: Number, weightedContribution: Number, count: Number, status: String }], compositeScore: Number, performanceBand: String, calculatedAt: Date, engineVersion: String }` | Persisted official result after approval/finalization |
-| `approvalSteps` | `[{ stepOrder: Number, approverRule: String, actor: ObjectId, decision: 'pending' \| 'approved' \| 'revision_requested' \| 'rejected', comments: String, decidedAt: Date }]` | Multi-level approval audit trail |
-| `evaluateeAcknowledgment` | `{ acknowledged: Boolean, acknowledgedAt: Date, comments: String }` | Optional employee acknowledgment |
-| `appeal` | `{ status: 'none' \| 'submitted' \| 'under_review' \| 'upheld' \| 'denied', reason: String, submittedAt: Date, resolvedBy: ObjectId, resolutionNotes: String, adjustedScore: Number, resolvedAt: Date }` | Formal grievance workflow |
-| `version` | `Number` (optimistic locking `__v` / `lockVersion`) | Prevents concurrent transition races |
+| `evaluatee` | `ObjectId` (`User`), required | Employee evaluated |
+| `template` / `templateVersion` | `ObjectId`, `Number`, required | Bound template provenance |
+| `orgSnapshot` | `{ department: ObjectId, departmentName: String, departmentAncestors: [ObjectId], team: ObjectId, teamName: String, position: String, employeeCategory: String, employmentType: String, academicRank: String, supervisor: ObjectId, assignmentSourceId: ObjectId }` | Point-in-time snapshot from `User` + `EmploymentAssignment` |
+| `templateSnapshot` | `Mixed` | Frozen template `ratingScale`, `components`, `performanceBands`, `missingComponentPolicy`, `approvalChainTemplate` |
+| `customGoals` (`COR-08`) | `[{ goalId: String, componentKey: String, title: String, description: String, weight: Number, status: 'draft' \| 'submitted' \| 'approved' \| 'locked', createdBy: ObjectId, approvedBy: ObjectId, approvedAt: Date, lockedAt: Date }]` | Cycle-specific custom goals (only populated when template sets `allowCustomGoals: true`; weights must equal `maxCustomGoalWeight` before locking evaluation) |
+| `raters` | `[{ componentKey: String, evaluator: ObjectId, evaluationType: String, status: 'pending' \| 'in_progress' \| 'submitted' \| 'exempt', evaluationId: ObjectId, dueAt: Date }]` | Explicit rater assignment roster |
+| `overallStatus` | `String` enum: `pending`, `in_progress`, `ready_for_review`, `under_review`, `revision_requested`, `approved`, `finalized`, `appealed`, `appeal_resolved`, `exempt` | Authoritative composite lifecycle state (owns `appealed` & `appeal_resolved`) |
+| `finalScoreSummary` | `{ componentScores: [{ componentKey, rawAverage, normalizedScore, weight, weightedContribution, count, status, includedEvaluationIds: [ObjectId] }], compositeScore: Number, performanceBand: String \| null, calculatedAt: Date, engineVersion: String }` | Immutable final output + full calculation provenance (`performanceBand: null` when bands unconfigured) |
+| `approvalSteps` (`COR-09`) | `[{ stepOrder: Number, approverRule: String, assignedApproverIds: [ObjectId], delegatedTo: ObjectId \| null, actor: ObjectId, decision: 'pending' \| 'approved' \| 'revision_requested' \| 'rejected', comments: String, decidedAt: Date }]` | Multi-step approval audit trail |
+| `evaluateeAcknowledgment` | `{ acknowledged: Boolean, acknowledgedAt: Date, comments: String }` | Employee receipt acknowledgment |
+| `appeal` | `{ status: 'none' \| 'submitted' \| 'under_review' \| 'upheld' \| 'denied', reason: String, disputedComponentKeys: [String], supportingEvidenceIds: [ObjectId], submittedAt: Date, resolvedBy: ObjectId, resolutionNotes: String, originalCompositeScore: Number, adjustedCompositeScore: Number, resolvedAt: Date }` | Immutable grievance amendment record (preserves original score) |
+| `lockVersion` (`COR-09`) | `Number`, default `0` | Unified optimistic concurrency token |
+| `isActive` | `Boolean`, default `true` | Retention flag (cannot flip to `false` once `finalized`) |
 
 **Indexes:**
-- `{ cycle: 1, evaluatee: 1 }` — **UNIQUE** (`partialFilterExpression: { isActive: true }`) preventing duplicate evaluatee enrollment per cycle.
-- `{ cycle: 1, 'orgSnapshot.departmentAncestors': 1, overallStatus: 1 }` — fast hierarchical unit rollups.
-- `{ 'raters.evaluator': 1, cycle: 1 }` — fast "My Assigned Evaluations" inbox queries.
+- `{ cycle: 1, evaluatee: 1 }` (**UNIQUE**, `partialFilterExpression: { isActive: true }`)
+- `{ cycle: 1, 'orgSnapshot.departmentAncestors': 1, overallStatus: 1 }`
+- `{ 'raters.evaluator': 1, cycle: 1 }`
+- `{ 'approvalSteps.assignedApproverIds': 1, overallStatus: 1 }`
 
 ---
 
-### 3.4 `Evaluation` (`models/Evaluation.js` — Extended Non-Destructively)
-Preserves existing fields (`task`, `evaluator`, `evaluatee`, `evaluationType`, `evaluationPeriod`, `criteria`, `overallScore`, `status`, `reviewedBy`, `reviewDate`, `reviewComments`, `isActive`) for `schemaVersion: 1`, and adds Phase 04 fields for `schemaVersion: 2`:
-
-| New Field | Type / Constraint | Purpose |
-|---|---|---|
-| `schemaVersion` | `Number`, default `1` (`2` for Phase 04 cycle evaluations) | Cleanly partitions legacy vs. Phase 04 records |
-| `cycle` | `ObjectId` (`EvaluationCycle`), index | Cycle scoping |
-| `evaluationAssignment` | `ObjectId` (`EvaluationAssignment`), index | Parent dossier link |
-| `template` / `templateVersion` | `ObjectId` (`EvaluationTemplate`), `Number` | Template provenance |
-| `componentKey` | `String` | e.g., `'self'`, `'peer'`, `'supervisor'` |
-| `criteria[]` additions | `criterionKey: String`, `sectionKey: String`, `rawRating: Number`, `normalizedScore: Number`, `evidenceIds: [{ type: ObjectId, ref: 'EvaluationEvidence' }]` | Stores raw scale input + server-computed normalized score + file references |
-| `configSnapshot` | `{ ratingScale: Mixed, componentWeight: Number, criterionDefinitions: [Mixed] }` | Frozen evaluation-time config |
-| `orgSnapshot` | `{ department: ObjectId, departmentAncestors: [ObjectId], team: ObjectId, position: String, employeeCategory: String }` | Point-in-time unit context |
-| `submittedAt` / `lockedAt` | `Date` | Lifecycle timestamps |
-| `revisionHistory` | `[{ revisionNumber: Number, returnedBy: ObjectId, reason: String, returnedAt: Date, priorScore: Number }]` | Tracks pre-approval corrections |
-| `status` enum extension | Keep `['draft', 'submitted', 'reviewed', 'approved', 'rejected']` + add `'under_review'`, `'revision_requested'`, `'finalized'` | Full enterprise workflow compatibility |
-
-**Duplicate Prevention & Immutability Guards:**
-- **Unique Index:** `{ cycle: 1, evaluationAssignment: 1, evaluator: 1, componentKey: 1 }` (`unique: true`, `partialFilterExpression: { schemaVersion: 2, isActive: true }`) — makes duplicate peer/self/supervisor submission mathematically impossible in MongoDB even under race conditions.
-- **Immutability Pre-Hooks:** `pre('save')` and `pre(['findOneAndUpdate', 'updateOne', 'updateMany'])` reject criterion/score/weight mutations when the persisted record is already `'approved'` or `'finalized'` (unless explicitly transitioning to `'appeal_resolved'` via an authorized administrative appeal service with mandatory audit logging).
+### 3.4 `Evaluation` (`models/Evaluation.js` — Version-Aware Non-Destructive Extension, `COR-02`, `COR-10`)
+**Version Compatibility Strategy (`COR-02`):**
+- Existing `v1` records remain **untouched** (`schemaVersion` absent / `{ $ne: 2 }`) and continue using legacy field behavior during UI transition.
+- **New fields added for `schemaVersion: 2`:** `schemaVersion` (Number, default `1` on legacy schema, explicitly set `2` by all Phase 04 services), `cycle` (`ObjectId`), `evaluationAssignment` (`ObjectId`), `template` (`ObjectId`), `templateVersion` (`Number`), `componentKey` (`String`), `criteria[].criterionKey`, `criteria[].sectionKey`, `criteria[].rawRating`, `criteria[].normalizedScore`, `criteria[].evidenceIds[]`, `configSnapshot`, `orgSnapshot`, `submittedAt`, `lockedAt`, `revisionHistory[]`, `superseded` (Boolean, default `false`), `lockVersion` (Number, default `0`), and `status` enum extended to `['draft', 'submitted', 'reviewed', 'under_review', 'revision_requested', 'approved', 'rejected', 'finalized']` (note: `'appeal_resolved'` does **NOT** belong on `Evaluation` — it lives solely on `EvaluationAssignment.overallStatus`).
+- **Save-Hook & Validation Isolation (`COR-02`):**
+  1. `criteria[].score` `required` validator is scoped conditionally: required ONLY when `schemaVersion !== 2` OR status is outside `['draft', 'revision_requested']`; for `v2`, `criteria[].score` mirrors server-computed `normalizedScore`.
+  2. Existing `pre('save')` math hook explicitly guards at entry: `if (this.schemaVersion === 2) return next();` so legacy `Math.round(...)` NEVER executes on `v2` drafts/submissions or overrides `scoringEngine` rounding precision.
+  3. `evaluationPeriod` (`startDate`, `endDate`) is auto-populated server-side from `EvaluationCycle.periodStart` / `periodEnd` on `v2` draft creation.
+  4. **Immutability Pre-Hooks:** `pre('save')` and `pre(['findOneAndUpdate', 'updateOne', 'updateMany'])` reject any mutation to `criteria`, `overallScore`, `configSnapshot`, `orgSnapshot`, or `rawRating` once persisted status is `'approved'` or `'finalized'` (post-finalization appeals create immutable adjustments on `EvaluationAssignment.appeal` without modifying underlying `Evaluation` scores).
+- **Duplicate Prevention & Replacement Index (`COR-10`):**
+  - **Unique Index:** `{ cycle: 1, evaluationAssignment: 1, evaluator: 1, componentKey: 1 }` with `unique: true`, `partialFilterExpression: { schemaVersion: 2, isActive: true, superseded: false }`.
+  - When the same evaluator must correct an evaluation, transitions use `revision_requested` on the same document (no duplicate created). If a reviewer rejects an evaluation and replaces the rater/submission, the rejected record is atomically marked `status: 'rejected'` AND `superseded: true` (audit reference kept in `EvaluationAssignment`), unblocking replacement without violating uniqueness.
 
 ---
 
 ### 3.5 `EvaluationEvidence` (`models/EvaluationEvidence.js`)
-Replaces unused plain-string `criteria[].evidence` with governed, access-controlled evidence attachments.
+Private, access-controlled evidence metadata decoupled from storage location (`COR-13`).
 
 | Field | Type | Purpose |
 |---|---|---|
-| `cycle`, `evaluationAssignment`, `evaluation` | `ObjectId` refs | Scope and ownership binding |
-| `criterionKey` | `String` | Links file to specific criterion |
-| `uploadedBy` | `ObjectId` (`User`) | Uploader identity |
-| `originalName` | `String` | Sanitized display name (never used as disk path) |
-| `storageKey` | `String`, unique | UUID filename stored **outside** `public/` (e.g., `storage/uploads/evidence/<uuid>.<ext>`) |
-| `mimeType`, `sizeBytes`, `sha256` | `String`, `Number`, `String` | Magic-byte verified metadata & integrity hash |
-| `virusScanStatus` | `String` enum: `not_configured`, `clean`, `quarantined` | Extensible security hook |
-| `isActive` | `Boolean` | Soft-delete before submission only (locked once submitted/finalized) |
+| `cycle`, `evaluationAssignment`, `evaluation` | `ObjectId` refs | Scope and ownership |
+| `criterionKey` | `String` | Criterion linkage |
+| `uploadedBy` | `ObjectId` (`User`) | Uploader (redacted on peer evals!) |
+| `originalName` | `String` | Sanitized display name (redacted on peer evals!) |
+| `storageProvider` | `String` enum: `object_storage`, `local_private` | Provider abstraction (`DEC-04`) |
+| `storageKey` | `String`, unique | Random UUID object key (`evidence/<cycleId>/<uuid>.<ext>`), NEVER under `public/` |
+| `mimeType`, `sizeBytes`, `sha256` | `String`, `Number`, `String` | Magic-byte validated type, size, and SHA-256 digest |
+| `retentionLockUntil` | `Date \| null` | Prevents deletion after submission/finalization |
+| `isActive` | `Boolean`, default `true` | Mutable ONLY while parent evaluation is `draft`/`revision_requested` |
+
+---
+
+### 3.6 `AuditLog` Integration Specification (`COR-01`)
+Without editing [models/AuditLog.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/AuditLog.js) during Phase 04A, Phase 04B expands its enums non-destructively:
+- **Expanded `targetEntity` Enum:** Add `'EvaluationCycle'`, `'EvaluationTemplate'`, `'EvaluationAssignment'`, `'EvaluationEvidence'` alongside existing `['User', 'Department', 'Team', 'EmploymentAssignment', 'Evaluation', 'Task']`.
+- **Expanded `AUDIT_ACTIONS` Enum:** Add:
+  - *Cycle:* `EVALUATION_CYCLE_CREATED`, `EVALUATION_CYCLE_LAUNCHED`, `EVALUATION_CYCLE_STATE_CHANGED`, `EVALUATION_CONFIG_CHANGED` (already exists)
+  - *Template:* `EVALUATION_TEMPLATE_CREATED`, `EVALUATION_TEMPLATE_UPDATED`, `EVALUATION_TEMPLATE_PUBLISHED`, `EVALUATION_TEMPLATE_RETIRED`
+  - *Assignment & Goals:* `EVALUATION_GOALS_UPDATED`, `EVALUATION_PEER_ASSIGNED`, `EVALUATION_OVERRIDE_APPLIED`, `EVALUATION_APPROVAL_STEP_DECIDED`, `EVALUATION_FINALIZED`, `EVALUATION_ACKNOWLEDGED`, `EVALUATION_APPEAL_SUBMITTED`, `EVALUATION_APPEAL_RESOLVED`
+  - *Evaluation & Evidence:* `EVALUATION_DRAFT_CREATED`, `EVALUATION_SUBMITTED`, `EVALUATION_REVISION_REQUESTED`, `EVALUATION_APPROVED`, `EVALUATION_REJECTED`, `EVALUATION_EVIDENCE_UPLOADED`, `EVALUATION_EVIDENCE_DELETED`, `EVALUATION_EVIDENCE_ACCESSED`, `EVALUATION_REPORT_EXPORTED`, `EVALUATION_LEGACY_REMEDIATED`
+- **Mandatory Audit Record Contract:** Every write passes `{ actor: user._id, actorRole: user.role, action, targetEntity, targetId, summary, changes: { before, after, orgContext: { department, team, cycle } }, correlationId: getCorrelationId(req) }` (`createdAt` auto-recorded). **Never log passwords, raw tokens, binary file payloads, sensitive personal DOB/emergency contacts, or unredacted peer evaluator identities in evaluatee-visible payloads.**
 
 ---
 
 ## 4. Flexible Template & Employee Group Design
 
-To accommodate ASTU's diverse workforce without hardcoding policies, `EvaluationTemplate` decouples **template structure** from **institutional policy values**:
-
-1. **Applicability Resolution Order (Specificity Precedence):**
-   1. Cycle explicit unit + category override (`cycle.templateBindings`)
-   2. Active published template matching `(employeeCategory + employmentType + unitType)`
-   3. Active published template matching `(employeeCategory)`
-   4. Organization fallback template (only if permitted by cycle config)
-2. **Illustrative Group Configurations (**[ILLUSTRATIVE EXAMPLE ONLY — NOT AN OFFICIAL ASTU POLICY]**):**
-   - *Academic Staff Example:* Might configure components such as Teaching & Course Delivery, Research & Scholarly Output, Institutional/Community Service, Peer Review, and Self Reflection — **exact weights, criteria, and inclusion of student scores require ASTU Academic Affairs & HR confirmation**.
-   - *Administrative / Support Staff Example:* Might configure Job Task Execution, Service Punctuality & Quality, Behavioral Competencies, Supervisor Evaluation, Peer Collaboration, and Self-Evaluation — **exact weights and scale require ASTU HR confirmation**.
-   - *Laboratory / Technical Staff Example:* Might include Lab Safety & Equipment Maintenance, Practical Instruction Support, and Supervisor/Peer ratings.
-   - *Academic/Admin Management Example:* Might include Strategic Unit KPIs, Budget/Resource Stewardship, and Multi-Rater/Upward Feedback.
+Supports ASTU's diverse workforce via `EvaluationTemplate` applicability rules (`employeeCategory`, `employmentType`, `unitType`) resolved in precedence: (1) Cycle explicit `templateBindings`, (2) Category + EmploymentType + UnitType match, (3) Category match. Zero ASTU group templates are pre-seeded or hardcoded before HR confirmation (`REQ-01`–`REQ-05`).
 
 ---
 
-## 5. Centralized Scoring Engine Architecture (`lib/evaluation/scoringEngine.js`)
+## 5. Centralized Scoring Engine (`lib/evaluation/scoringEngine.js`, `COR-02`, `COR-12`)
 
-All score math is removed from React components, Mongoose hooks, and ad-hoc API handlers into one deterministic pure-function module (`lib/evaluation/scoringEngine.js`).
-
-### 5.1 Calculation Pipeline
-1. **Input Validation:** Verify all required criteria for the component exist (`rawRating` within `[scale.min, scale.max]` and conforms to `scale.step` for discrete scales). Reject unknown criteria or client-supplied weights (`422`).
-2. **Raw-to-Normalized Conversion (0–100 Scale):**
-   - `proportional_max`: `normalized = (rawRating / scale.max) * 100` (e.g., on 1–4 scale, 4 = 100, 3 = 75, 2 = 50, 1 = 25).
-   - `zero_anchored_range`: `normalized = ((rawRating - scale.min) / (scale.max - scale.min)) * 100` (e.g., on 1–4 scale, 4 = 100, 1 = 0).
-   - `percentage`: `normalized = rawRating` (where scale is already `0..100`).
-   - *(Note: Choice of normalization mode is configurable per template pending ASTU HR confirmation — see Gap REQ-04.)*
-3. **Component Score Calculation:**
-   - Given template criterion weights $w_i$ summing to $100$:
-     $$\text{componentNormalized} = \sum_{i} \left(\text{normalized}_i \times \frac{w_i}{100}\right)$$
-   - When multiple raters exist for the same component (e.g., $k$ approved peer evaluations):
-     $$\text{componentMean} = \frac{1}{k}\sum_{j=1}^{k} \text{componentNormalized}_j$$
-4. **Composite Assignment Score:**
-   - Applies template component weights $W_c$ (summing to $100$):
-   - Handles any missing/exempt component via `template.missingComponentPolicy`:
-     - `fail_completeness`: blocks finalization until component submitted/waived.
-     - `renormalize`: divides sum of `(componentMean_c * W_c)` by `sum(activeWeights)` so valid components scale proportionally to `100`.
-     - `zero_fill`: treats missing required component as `0` (only when explicitly configured for missed deadlines).
-   - Rounds according to `ratingScale.roundingPrecision` (default 2 decimal places) and maps to `performanceBands[]`.
-
-### 5.2 Illustrative Worked Example
-> **[ILLUSTRATIVE EXAMPLE ONLY — NOT AN OFFICIAL ASTU POLICY]**
-> Suppose a hypothetical template uses a `1–4` scale with `proportional_max` normalization, and hypothetical weights `Supervisor = 70%`, `Peer = 15%`, `Self = 15%`:
-> - **Supervisor Evaluation** (2 criteria, weights 60% and 40%): rated `4` (`100`) and `3` (`75`). Component normalized score = `100 * 0.60 + 75 * 0.40 = 90.00`.
-> - **Peer Evaluations** (2 raters completed): Rater A normalized = `80.00`, Rater B normalized = `84.00`. Component mean = `82.00`.
-> - **Self Evaluation**: normalized = `88.00`.
-> - **Composite Score:** `(90.00 * 0.70) + (82.00 * 0.15) + (88.00 * 0.15) = 63.00 + 12.30 + 13.20 = 88.50 / 100`.
-> *Notice how in the legacy codebase, raw rating `3` was stored directly as `score = 3` instead of `75`, producing `3.0` instead of `75.0`!*
+Pure deterministic module — zero Math in React UI or `Evaluation` v2 Mongoose hooks.
+1. **Validation:** Verifies every required criterion has `rawRating` in `[scale.min, scale.max]` matching `scale.step`, validates `sum(weights) === 100` (fixed + approved `customGoals`), and rejects client-supplied weights (`422`).
+2. **Scale Selection & Normalization (`DEC-06`, `COR-12`):** Resolves `component.ratingScale || template.ratingScale`. Computes:
+   - `proportional_max`: `(rawRating / max) * 100`
+   - `zero_anchored_range`: `((rawRating - min) / (max - min)) * 100`
+   - `percentage`: `rawRating`
+3. **Deterministic Arithmetic & Precision (`COR-12`):** Uses exact `roundHalfUp(val, 6)` for intermediate criterion/component weighted products to prevent IEEE-754 binary float drift, applying `ratingScale.roundingPrecision` (default `2`) once at final component & composite output.
+4. **Missing Component & Grading Band Handling (`DEC-07`, `COR-03`):** Applies `missingComponentPolicy` (`fail_completeness`, `renormalize`, `zero_fill`). Resolves `performanceBand` strictly from `template.performanceBands[]` — returning `null` if `performanceBands.length === 0`.
+5. **Audit Provenance:** Stores `engineVersion`, `includedEvaluationIds[]`, per-criterion `rawRating` + `normalizedScore`, and `componentScores[]` in `EvaluationAssignment.finalScoreSummary`.
 
 ---
 
-## 6. Workflow & State Machines
+## 6. Workflow & State Machines (`COR-02`, `COR-09`)
 
-### 6.1 Evaluation Cycle State Machine
+### 6.1 Individual Evaluation (`Evaluation`) Lifecycle
+`draft` → `submitted` → `under_review` → (`revision_requested` → `submitted` | `approved` | `rejected` [+ `superseded: true` if replaced]) → `finalized` (mirrors assignment release; zero `'appeal_resolved'` on `Evaluation`).
 
-```mermaid
-stateDiagram-v2
-    [*] --> draft
-    draft --> scheduled: Publish Cycle & Bind Templates
-    scheduled --> active: Start Date Reached / Manual Open
-    active --> review_locked: Submission Windows Closed
-    review_locked --> active: Admin Reopen Extension (Audited)
-    review_locked --> closed: All Pending Resolved / Admin Close
-    closed --> archived: Retention Archive
-```
+### 6.2 Assignment & Multi-Step Approval Lifecycle (`EvaluationAssignment`, `COR-09`)
+`pending` → `in_progress` → `ready_for_review` → `under_review` (sequential `approvalSteps[]`) → (`revision_requested` → `ready_for_review` | `approved`) → `finalized` → (optional if `appealConfig.enabled`: `appealed` → `appeal_resolved`).
 
-### 6.2 Individual Evaluation (`Evaluation`) State Machine
-
-```mermaid
-stateDiagram-v2
-    [*] --> draft: Auto-created / First Save
-    draft --> submitted: Evaluator Submits (Lock Inputs)
-    submitted --> under_review: Reviewer Opens / Enters Review
-    under_review --> revision_requested: Reviewer Returns (Reason Required)
-    revision_requested --> submitted: Evaluator Resubmits (Revision Count++)
-    under_review --> approved: Authorized Approver (Not Self/Evaluatee)
-    under_review --> rejected: Reviewer Rejects (Replaced or Waived)
-    approved --> finalized: Parent Assignment Released
-```
-
-### 6.3 Composite Assignment & Appeal State Machine (`EvaluationAssignment`)
-
-```mermaid
-stateDiagram-v2
-    [*] --> pending
-    pending --> in_progress: First Component Started
-    in_progress --> ready_for_review: Required Components Complete
-    ready_for_review --> under_review: Approver Review Started
-    under_review --> revision_requested: Component Returned
-    revision_requested --> ready_for_review: Resubmitted
-    under_review --> approved: Final Chain Approver Approves
-    approved --> finalized: Released to Evaluatee (Score Snapshot Locked)
-    finalized --> appealed: Evaluatee Files Appeal Within Window
-    appealed --> appeal_resolved: Appeal Committee / HR Decision (Audited)
-```
-
-**Strict Separation-of-Duties Guards:**
-1. `evaluator` can mutate ONLY while `status` is `draft` or `revision_requested` and cycle window permits.
-2. Nobody (`team-leader`, `department_head`, `admin`) may approve an `Evaluation` where `evaluator === actor._id` or `evaluatee === actor._id` (unless a distinct next-tier approver signs off on a composite assignment step; evaluator cannot sign their own step).
-3. Once `Evaluation.status` reaches `approved` or `finalized`, no score/criteria field can change except through a formal `appeal_resolved` amendment entry that preserves `originalScore` alongside `adjustedScore` and writes a mandatory `AuditLog`.
+- **Configurable Chain & Unavailable Approver Handling (`COR-09`):** `approvalChainTemplate` remains `[]` until HR confirmation. Approvers resolve dynamically from `orgSnapshot` (`Department.manager`, parent `Department.manager` via `ancestors`, `Team.leader`, or `admin`). Delegation requires explicit active assignment/admin delegation override (`POST /override` audited); unavailable approvers escalate via audited admin override to parent `Department.manager` or `admin`.
+- **Self-Approval Prohibition:** An actor (`employee`, `team-leader`, `admin`) can NEVER approve an `Evaluation` or `approvalStep` where `actor === evaluatee` or `actor === evaluator` (`403 Forbidden`).
 
 ---
 
-## 7. Authorization & Organizational Visibility Matrix
+## 7. Security, Privacy & Organizational Authorization (`COR-04`, `COR-07`, `COR-08`)
 
-Replaces exact-equality `assertDepartmentScope` in [lib/authz.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/authz.js) with **Hierarchy-Aware Scope Helpers** (`assertHierarchyDepartmentScope`, using `Department.ancestors` + `Department.manager` + `Team.leader` + point-in-time `orgSnapshot`).
+### 7.1 Strictly 3 Authentication Roles + Delegated Org Authorization (`DEC-01`, `COR-04`)
+- Authentication enum (`User.role`) stays strictly `['admin', 'team-leader', 'employee']`. **Zero new auth roles.**
+- **Middleware vs API Authorization Boundary:**
+  - `middleware.js` performs edge JWT validity checks and top-level path checks (`/admin`, `/team-leader`, `/employee`, `/evaluations`, `/api`). **Middleware is NOT a resource authorization boundary.** Unified Phase 04 evaluation UI routes live under `/evaluations/**` (accessible to all 3 authenticated roles) so an `employee`-role `Department.manager` or a teamless `team-leader` is never blocked at the edge.
+  - **Every API route independently executes `requireAuth()` + server-side `assertEvaluationScope(...)`** resolving:
+    1. `actor.role === 'admin'`: Institutional governance (still blocked from self-evaluation approval).
+    2. `Team.leader === actor._id` or (`actor.role === 'team-leader' && actor.team === orgSnapshot.team`): Team scope (historical/active `orgSnapshot.team`); teamless `team-leader` gets zero team-wide grants unless named `Department.manager` or `supervisor`.
+    3. `Department.manager === actor._id`: Subtree unit scope where managed `Department._id` is in `[orgSnapshot.department, ...orgSnapshot.departmentAncestors]`. Never grants global admin privileges (`admin`-only cycle/template CRUD stays denied `403`).
+    4. `orgSnapshot.supervisor === actor._id`: Direct-report supervisor scope for that assignment only.
 
-| Capability | `employee` | `team-leader` | Unit Manager / Dept Head / Dean* | `admin` / HR Admin |
+### 7.2 Delegated Capability Permission Matrix (`COR-04`)
+
+| Capability | `employee` (Self) | `employee` / `team-leader` (Assigned `supervisor` / `Team.leader`) | Delegated `Department.manager` (Any role via `ancestors`) | `admin` |
 |---|---|---|---|---|
-| **Manage Cycles & Templates** | Denied (`403`) | Denied (`403`) | Read published templates only | Full CRUD / Publish / Close |
-| **Assign Peers / Goals in Cycle** | Nominate (if template allows) | Own team members (`Team.leader` / `orgSnapshot.team`) | Subtree units via `Department.ancestors` | Institutional |
-| **Submit Self Evaluation** | Own assignment only (`403` otherwise) | Own assignment only | Own assignment only | Denied (unless own employee assignment) |
-| **Submit Peer Evaluation** | Assigned peer pairs only; never self | Assigned peer pairs only | Assigned peer pairs only | Denied (unless explicitly assigned peer) |
-| **Submit Supervisor Evaluation** | Denied (`403`) | Direct reports / team members (`orgSnapshot`) | Subtree direct reports (`Department.manager`) | Override only when unit lacks manager (audited) |
-| **View Peer Evaluator Identity** | **REDACTED** (anonymized aggregate when `>= minPeers`) | Policy-controlled (default redacted or count-only in review) | Policy-controlled | Allowed for audit/integrity investigation |
-| **Review / Request Revision / Approve** | Denied (`403`) | Team scope, **cannot approve own submitted eval** | Subtree scope (`ancestors`), **cannot approve own** | Institutional, **cannot approve own** |
-| **File Appeal** | Own `finalized` assignment within window | Own `finalized` assignment | Own `finalized` assignment | N/A (adjudicates or routes) |
-| **View Reports & Export PDF/CSV** | Own released/finalized results only | Team historical snapshot analytics (`orgSnapshot.team`) | Subtree historical analytics (`orgSnapshot.departmentAncestors`) | Full university analytics & exports |
+| **Templates & Cycles CRUD / Launch** | Denied (`403`) | Denied (`403`) | Read published only | Allowed |
+| **Own `self` Evaluation** | Allowed | Allowed | Allowed | Only if enrolled evaluatee |
+| **Assigned `peer` Evaluation** | Assigned pairs only (never self) | Assigned pairs only (never self) | Assigned pairs only (never self) | Only if assigned pair |
+| **View/Manage Unit Assignments & Peers** | Own assignment only | Scoped to `orgSnapshot.team` / `supervisor` | Scoped to `Department` subtree (`ancestors`) | All units |
+| **Create/Edit Custom Goals** | Own assignment (if template allows) | Scoped unit reports | Scoped subtree | All (audited) |
+| **Submit Supervisor Appraisal** | Denied (`403`) | Direct reports (`supervisor` / `Team.leader`) | Subtree direct reports | Override only (audited) |
+| **Approve Evaluation / Approval Step** | Denied (`403`) | Unit scope, **never own eval or self** | Subtree scope, **never own eval or self** | Institutional, **never own eval** |
+| **View/Export Unit Reports** | Own finalized only | `orgSnapshot.team` historical rollups | `orgSnapshot.departmentAncestors` historical rollups | Full university + `AuditLog` |
 
-*\*Note:* Whether College Deans / Department Heads use the existing `team-leader` role scoped via `Department.manager` or new dedicated role enum values is flagged in Gap REQ-07 / Phase 04A Decision #4. Using `Department.manager` + `Department.ancestors` works seamlessly even before adding new `User.role` enum values!
-
----
-
-## 8. Reporting, Analytics & Secure Export Architecture
-
-1. **Server-Computed Cycle Analytics (`/api/reports/evaluations/...`):**
-   - Replaces the broken placeholder in [app/api/admin/reports/route.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/api/admin/reports/route.js) and JSON-only [app/api/reports/generate-pdf/route.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/api/reports/generate-pdf/route.js).
-   - Queries `EvaluationAssignment` indexed by `{ cycle, 'orgSnapshot.departmentAncestors', overallStatus }` — **filtering strictly by `evaluatee`'s unit snapshot**, preventing cross-team evaluator pollution (fixing AUD-12).
-   - Separates **Completion Funnel Metrics** (`pending`, `in_progress`, `under_review`, `finalized`) from **Official Score Distributions** (computed strictly from `approved` / `finalized` / `appeal_resolved` assignments).
-   - Enforces a configurable minimum unit anonymity threshold (`minGroupSizeForStats`, default e.g. `3` for peer/aggregate score distributions) so tiny units do not leak individual scores.
-2. **Server-Side PDF & CSV Export Pipeline:**
-   - Generates PDFs server-side (e.g., via `pdfkit` or server-side `jspdf` structured table generator — avoiding brittle client-side `html2canvas` DOM screenshots) with dynamic ASTU headers/stamps, cycle metadata, component breakdown, and redacted peer identities.
-   - CSV exports escape leading formula characters (`=`, `+`, `-`, `@`, `\t`, `\r`) to neutralize spreadsheet formula injection, stream with `Content-Disposition: attachment`, and log export events to `AuditLog`.
+### 7.3 Anonymity, Confidentiality & Evidence Redaction (`COR-07`, `COR-08`)
+- **Explicit Technical Distinctions:**
+  - **Authorization:** Who may invoke an endpoint/record (`orgSnapshot` + role + relationship).
+  - **Confidentiality:** Preventing non-authorized actors (or evaluatees before release) from reading scores/comments/drafts.
+  - **Anonymity:** Hiding *which specific peer* produced a rating/comment/evidence (`evaluator`, `uploadedBy`, `originalName`, `storageKey`, submission timestamps, exact ordering).
+  - **Aggregation & Statistical Disclosure Risk:** In small teams (e.g., 1–2 assigned peers), showing a peer average exposes individual ratings by deduction even when anonymized.
+- **Technical Enforcement:**
+  1. When `visibilityPolicy.peerAnonymity === 'anonymous'`, evaluatee DTOs MUST strip `evaluator`, timestamps, sort order, and **ALL peer-uploaded `EvaluationEvidence` references/metadata**. `/api/evaluation-evidence/[id]` returns `403` if an evaluatee requests evidence attached to a `peer` evaluation.
+  2. When `visibilityPolicy.minPeersForAggregate` is configured (`N > 0`) and completed peers `< N`, API redacts separate peer component breakdown/comments for the evaluatee (`peerScoreStatus: 'suppressed_below_threshold'`). Default remains **`null`** (unconfigured) until HR confirms threshold `N` (`COR-03`).
+  3. **`blindSupervisorUntilSelfSubmitted` API Enforcement (`COR-08`):** `GET /api/evaluations` and `GET /api/evaluation-assignments/[id]` strip the evaluatee's `self` scores/responses from `supervisor` responses until the supervisor submits (and strip `supervisor`/`peer` scores from evaluatees until `finalized`).
 
 ---
 
-## 9. Non-Functional Requirements
+## 8. Evidence Storage, Server-Side PDF & Reporting Architecture (`COR-06`, `COR-13`, `COR-14`)
 
-- **Concurrency & Idempotency:** Unique partial index on `(cycle, evaluationAssignment, evaluator, componentKey)` prevents double submissions; `EvaluationAssignment.lockVersion` rejects stale concurrent approvals with `409 Conflict`.
-- **Performance & Indexing:** All list/report endpoints enforce bounded pagination (`limit <= 100`), projection, and compound indexes on `cycle`, `orgSnapshot.departmentAncestors`, `evaluatee`, `raters.evaluator`, and `overallStatus`.
-- **Evidence File Security:** Magic-byte validation + size caps + SHA-256 checksum + UUID filenames stored outside `public/` + authenticated authorization check on `GET /api/evaluation-evidence/[id]` (never unauthenticated direct static serving).
-- **Comprehensive Auditability:** Expand `AUDIT_ACTIONS` in [models/AuditLog.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/AuditLog.js) with evaluation actions (`EVALUATION_CYCLE_CREATED`, `EVALUATION_CYCLE_STATE_CHANGED`, `EVALUATION_TEMPLATE_PUBLISHED`, `EVALUATION_SUBMITTED`, `EVALUATION_REVISION_REQUESTED`, `EVALUATION_APPROVED`, `EVALUATION_FINALIZED`, `EVALUATION_APPEAL_SUBMITTED`, `EVALUATION_APPEAL_RESOLVED`, `EVALUATION_REPORT_EXPORTED`, `EVALUATION_LEGACY_REMEDIATED`) and invoke `recordAudit` on every mutation.
+### 8.1 Reporting & Immediate Legacy Hardening (`COR-06`)
+- `POST /api/reports/generate-pdf` is hardened immediately in **Phase 04B** (not 04E): enforces `requireAuth()`, team/department org scope, `status: 'approved'` filter for evaluatee requests, complete `evaluator` field redaction on peer evaluations, and `AuditLog` (`EVALUATION_REPORT_EXPORTED`) logging (returning explicit `501 Not Implemented` for unready binary PDF format until Phase 04E ships `/api/reports/evaluations/export`).
+
+### 8.2 Provider-Neutral Private Evidence Storage (`EvidenceStorageProvider`, `COR-13`, `DEC-04`)
+- **Zero `public/` Access:** Files are NEVER stored in `public/` or served via static URLs. Downloads stream solely through `GET /api/evaluation-evidence/[id]` with server-side auth/scope check, `Content-Disposition: attachment`, and `X-Content-Type-Options: nosniff`.
+- **Interface:** `putObject({ key, buffer, contentType, sha256 })`, `getObjectStream(key)`, `deleteObject(key)`, `headObject(key)`.
+- **Deployment Comparison:**
+
+| Dimension | `LocalPrivateStorageAdapter` (Dev Only) | `ObjectStorageAdapter` (Production Recommended — S3-Compatible) |
+|---|---|---|
+| **Persistence & Multi-Instance** | Single host disk only (`storage/uploads/evidence/<cycleId>/<uuid>.<ext>`); fails horizontal scaling / ephemeral containers | Persistent across containers/instances; bucket versioning & cross-AZ durability |
+| **Security & Encryption** | OS file permissions + API auth gate; unencrypted at rest unless host volume encrypted | Private bucket (Block Public Access), SSE-KMS/AES-256 encryption at rest, IAM least privilege |
+| **Backup & Recovery** | Must manually include `storage/` folder in host snapshots alongside MongoDB | Managed bucket replication + lifecycle retention lock matching statutory HR policy |
+| **Deployment Info Needed Before 04D** | Writable persistent local path (dev) | Confirm S3-compatible endpoint/region/bucket, max file MB & per-assignment quota (`REQ-10`) |
+
+- **Integrity & Failure Handling:** Validates MIME + magic bytes + size quota, computes SHA-256 prior to `putObject`, writes `EvaluationEvidence` inside `withTransaction`, runs compensating `deleteObject` if DB persistence fails, and prevents `delete` once evaluation is submitted (`retentionLockUntil`).
+
+### 8.3 Server-Side Multilingual PDF Engine Assessment (`COR-14`, `DEC-05`)
+
+| Criterion | `pdfkit` + Embedded Noto Sans & Noto Sans Ethiopic TTF (Recommended) | Server-Side `jspdf` (`^3.0.1` in `package.json`) | Headless Chromium (`puppeteer`/`playwright`) |
+|---|---|---|---|
+| **Amharic / Ge'ez Unicode (`U+1200..U+137F`)** | **Supported cleanly via custom `.ttf` registration** (`NotoSansEthiopic-Regular.ttf`), though complex line-wrapping requires testing Amharic word/syllable breaks explicitly | Built-in fonts fail Ethiopic; requires Base64 VFS `.ttf` embedding per font & custom `jspdf-autotable` hacks — brittle for long bilingual docs | Native OS/HarfBuzz shaping (highest typographic fidelity) |
+| **Security** | High — programmatic coordinates/text, zero HTML/DOM/JS execution or SSRF risk | High — programmatic API | **High Risk** — requires strict HTML escaping, disabled network/file URIs to block SSRF/XSS |
+| **Tables, Long Docs & Headers/Footers** | Native multi-page `pageAdded` hooks, headers/footers, page `X of Y` numbering (`bufferedPages: true`), programmatic table grids | Basic table plugins, manual pagination adjustments | CSS `@page` headers/footers & `break-inside` |
+| **Deployment Compatibility** | ~5MB pure Node package + ~2MB font assets; runs reliably in containers & serverless | Pure Node; awkward stream piping | **Poor** — 300MB+ Chromium binary, high RAM/CPU footprint |
+
+- **Recommendation (`DEC-05`):** Adopt **`pdfkit` + bundled Noto Sans + Noto Sans Ethiopic `.ttf` fonts** in Phase 04E (no install in 04A). Note: Ethiopic does not use Arabic-style cursive ligation, *but* line-wrapping, glyph fallback (switching between Latin English and Ge'ez Amharic in the same cell), and table cell overflow MUST be explicitly tested.
+- **Phase 04E Automated PDF Test Plan (`COR-14`):**
+  1. Generate PDFs using mixed-language fixture strings (`"አዳማ ሳይንስና ቴክኖሎጂ ዩኒቨርሲቲ — ASTU Performance Transcript"`, Ethiopian dates, Latin scores, long 40+ criterion rows spanning 3+ pages).
+  2. Extract rendered text streams programmatically (`pdf-parse` or raw PDF glyph verification test) asserting zero replacement glyphs (`□` / missing font encoding) and verifying dynamic header/footer/page numbers.
+  3. Render sample PDF pages cleanly during E2E QA for visual inspection of table borders, page breaks, and Ethiopic baseline alignment.
 
 ---
 
-## 10. Non-Destructive MongoDB Migration & Legacy Coexistence Strategy
+## 9. Concurrency, Transactions & Non-Destructive Migration (`COR-05`, `COR-09`, `COR-10`)
 
-1. **Zero Data Loss:** Existing `Evaluation` and `Task` documents remain in MongoDB untouched, tagged with `schemaVersion: 1` (via non-destructive backfill script `scripts/migrate-phase04.mjs`).
-2. **Isolation of Corrupted Legacy Scores:** Because legacy `/api/self-evaluation/submit` and `/api/peer-evaluation/submit` wrote `1–4` ranks into `0–100` `score` fields (AUD-03), legacy `schemaVersion: 1` records MUST NOT be merged into `schemaVersion: 2` cycle averages.
-3. **Coexistence View:** Legacy records remain readable in a clearly badged **"Legacy Pre-Cycle Archive (Read-Only)"** view for historical audit purposes while all active Phase 04 workflows operate strictly on `schemaVersion: 2` `EvaluationCycle` + `EvaluationAssignment` + `Evaluation` records.
-4. **Rollback Plan:** Because Phase 04 introduces new collections (`evaluationcycles`, `evaluationtemplates`, `evaluationassignments`, `evaluationevidences`) and adds optional nullable fields + sparse/partial indexes to `Evaluation`, rolling back code or Phase 04 collections leaves all Phase 01–03 collections (`users`, `departments`, `teams`, `employmentassignments`, `auditlogs`, legacy `evaluations`, `tasks`) 100% functional.
+### 9.1 Optimistic Locking & Existing `withTransaction` Reuse (`COR-09`, `COR-10`)
+- Standardize `lockVersion` (`Number`, default `0`) across `EvaluationCycle`, `EvaluationTemplate`, `EvaluationAssignment`, and `Evaluation`. Mutations perform atomic `{ _id, lockVersion }` updates (`$inc: { lockVersion: 1 }`), returning `409 Conflict` on mismatch.
+- Reuse **`withTransaction(workFn)` from [lib/mongodb.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/mongodb.js#L42-L76)** for multi-document state changes (`submit`, `review`, `approve-step`, `finalize`, `cycle launch`). When Atlas/Replica Set is active, all document + `AuditLog` writes commit atomically; when local dev runs standalone MongoDB (code `20`), `withTransaction` falls back sequentially, protected by unique indexes (`11000` -> `409`) and idempotent assignment sync checks.
+
+### 9.2 Migration & Legacy Coexistence (`COR-05`, `DEC-02`)
+- **Current Pre-Migration Audit Status:** **`BLOCKED — READ-ONLY DATABASE INSPECTION NOT PERFORMED`** (Atlas cluster connection rejected from host IP due to IP whitelist).
+- **Mandatory 8-Step Pre-Migration Gate (`DEC-02`):** Zero `schemaVersion` backfills or updates may execute until completed in order:
+  1. Read-only legacy inspection of `evaluations` and `tasks` (zero PII printed).
+  2. Document total record counts per collection.
+  3. Status, type/category, and `isActive` distributions.
+  4. Anonymized representative document inspection (verifying `criteria.weight` / `criteria.score` integrity).
+  5. Verified MongoDB backup (`mongodump` / Atlas snapshot).
+  6. Migration script `--dry-run` emitting diff report without writes.
+  7. Verified rollback test on non-production restore.
+  8. Explicit Owner approval prior to production backfill execution.
+- **Query Partitioning & Edge-Case Handling (`COR-05`):**
+  - Phase 04 v2 queries ALWAYS filter `{ schemaVersion: 2 }` strictly.
+  - Legacy Archive views ALWAYS filter `{ schemaVersion: { $ne: 2 } }` (safely matching documents with missing `schemaVersion`, `null`, or `1`). Unexpected `schemaVersion > 2` or malformed legacy subdocuments are quarantined to read-only inspection views and NEVER included in Phase 04 scoring or reports.
