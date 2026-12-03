@@ -1,143 +1,156 @@
-# Phase 03C — Final Verification & Release Readiness Report
+# Phase 03C — Employee Management Final Verification & Release Readiness Report
 
-**System:** ASTU Employee Management & Performance Evaluation System (ASTU-EPMS)  
-**Verification Date:** 2026-12-02  
-**Scope:** Verification and targeted blockers/defect remediation only (no Phase 04 changes).
+## A. Executive Summary
 
----
-
-## 1. Production Build, Lint, and Test Command Results
-
-Executed in sequence against the final repository state after all Phase 03C fixes:
-
-| Command | Exit Code | Key Output Summary | Classification |
-| --- | :---: | --- | --- |
-| `npm run build` | `0` | `Compiled successfully in 18.0s`; `Generating static pages (64/64)`; all app & API routes built cleanly (`Middleware 60.8 kB`, no external font fetch). | **Passed** |
-| `npm run lint` | `0` | `✔ No ESLint warnings or errors`. | **Passed** |
-| `npm test` | `0` | `tests 55`, `suites 3`, `pass 55`, `fail 0`, `skipped 0`. | **Passed** |
-
-### Font Resolution Fix Verified
-- Previously, `app/layout.js` failed `next build` in offline environments with `getaddrinfo ENOTFOUND fonts.googleapis.com` for `Geist` and `Geist_Mono`.
-- Copied `geist-latin.woff2` and `geist-mono-latin.woff2` from Next.js's local package assets into `app/fonts/` and switched `app/layout.js` to `next/font/local` using `--font-geist-sans` and `--font-geist-mono`.
-- Confirmed zero external runtime or build dependency on `fonts.googleapis.com` and zero extra packages added to `package.json`.
+- **Project & Phase:** ASTU Employee Management & Performance Evaluation System (ASTU-EPMS) — Phase 03C Final Verification, Defect Resolution & Release Approval
+- **Verification Date:** 2026-12-02
+- **Overall Status:** **PASS — Phase 03 Approved**
+- **Summary of Completed Verification:**
+  - Inspected `git status` and preserved existing workspace state prior to verification.
+  - Resolved offline production build failure by self-hosting `Geist` and `Geist Mono` via `next/font/local`.
+  - Executed real headless Google Chrome (`Chrome/158.0.8127.37`) end-to-end verification via Chrome DevTools Protocol against the compiled `next start` server (`http://localhost:3005`) connected to an isolated MongoDB 8.0 test database (port `27031`).
+  - Visually inspected captured browser screenshots, which uncovered and led to targeted fixes for dark-mode input text contrast (`DEF-05`), unpopulated department/team ObjectIds after profile save (`DEF-06`), audit-log modal schema mapping (`DEF-04`) and table column clipping (`DEF-07`), and production runtime serving of uploaded profile images (`/api/uploads/profiles/[filename]`, `DEF-08`).
+  - Re-ran `npm test` (**55/55 passed**), `npm run lint` (**0 errors/warnings**), and `npm run build` (**exit code 0**) after the final code edit.
 
 ---
 
-## 2. Automated Test & Live Server HTTP Protocol Results
+## B. Production Build
 
-Clearly distinguishing **automated unit/integration tests** from **live HTTP/Cookie/SSR verification** and **interactive browser UI tests**:
+- **Local Font Configuration ([app/layout.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/layout.js)):**
+  - Local font assets stored in repository: `app/fonts/geist-latin.woff2` (`28,356` bytes) and `app/fonts/geist-mono-latin.woff2` (`31,288` bytes).
+  - Configured using `next/font/local` with `variable: "--font-geist-sans"` / `"--font-geist-mono"`, `weight: "100 900"`, `display: "swap"`.
+  - `ThemeProvider` uses `defaultTheme="light"` (`enableSystem={false}`) alongside `@layer base` input/select/textarea color rules in [app/globals.css](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/globals.css) to preserve portal contrast across OS theme settings.
+  - Confirmed zero Google Fonts network dependency at build time or runtime, and zero extra dependencies added to `package.json`.
+- **Command:** `npm run build`
+- **Build Exit Code:** `0`
+- **Compilation Result:** `Compiled successfully in 20.0s`
+- **Lint / Type Validation Result:** Passed build validation (`Linting and checking validity of types ...`).
+- **Page Generation Result:** `Generating static pages (64/64)` completed without errors.
+- **Route Optimization Result:** All 73 app and API routes compiled cleanly (`First Load JS shared by all: 100 kB`, `Middleware: 60.8 kB`), including dynamic route `/api/uploads/profiles/[filename]`.
 
-### A. Automated Suite (`npm test` — 55/55 Passed)
-1. **Phase 01 Security & Authentication Test Suite** (`tests/security-auth.test.mjs`): **15 / 15 Passed** *(uses mocked DB/session helpers)*.
-2. **Phase 02 Data Architecture Integration Suite** (`tests/phase02-data-architecture.test.mjs`): **18 / 18 Passed** *(real isolated MongoDB 8.0 on port `27029`; mocked NextAuth session via `globalThis.__TEST_SESSION__`)*.
-3. **Phase 03 Employee & Organizational Management Integration Suite** (`tests/phase03-employee-org.test.mjs`): **22 / 22 Passed** *(real isolated MongoDB 8.0 on port `27030`; mocked NextAuth session via `globalThis.__TEST_SESSION__`)*.
+---
 
-### B. Live Production Server HTTP / NextAuth Cookie / SSR Verification (`next start` on `http://localhost:3005`, Isolated MongoDB 8.0 on `27031`)
-Executed against the compiled production build (`next start -p 3005`) using real NextAuth CSRF + Credentials HTTP cookie sessions (`e2e-http-verify.mjs` in conversation scratch; harness torn down and temporary DB/uploads cleaned afterward). This verifies live routing, middleware redirects, production SSR rendering, multipart file uploads, JWT session invalidation, and MongoDB writes, but **does not replace interactive DOM/JavaScript browser rendering**:
+## C. Automated Testing
 
-| Workflow Tested (HTTP / Cookie / SSR / DB) | Outcome | Notes |
+Executed after final repository edits:
+
+- **Command:** `npm test` (`node --import ./tests/register-alias.mjs --test tests/*.test.mjs`)
+- **Exit Code:** `0`
+- **Test Suites Executed:** 3
+- **Total Tests:** 55
+- **Passed Tests:** 55
+- **Failed Tests:** 0
+- **Skipped Tests:** 0
+
+| Suite | File | Scope & Execution Mode | Result |
+| --- | --- | --- | --- |
+| Phase 01 Security & Authentication | [tests/security-auth.test.mjs](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/tests/security-auth.test.mjs) | Password hashing, login/inactive rejection, role checks, token revocation *(mocked DB/session helpers)* | **15 / 15 Passed** |
+| Phase 02 Enterprise Data Architecture | [tests/phase02-data-architecture.test.mjs](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/tests/phase02-data-architecture.test.mjs) | Hierarchy ancestors/cycles, transfers, team rules, audit logs, idempotent migration *(real isolated MongoDB 8.0 on port `27029`; mocked NextAuth session)* | **18 / 18 Passed** |
+| Phase 03 Employee & Organizational Management | [tests/phase03-employee-org.test.mjs](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/tests/phase03-employee-org.test.mjs) | Onboarding/activation, upload validation & `/api/uploads/profiles/[filename]` auth/traversal protection, hierarchy filtering, HR updates, termination/rehire, team sync, team-leader scoping, audit immutability *(real isolated MongoDB 8.0 on port `27030`; mocked NextAuth session)* | **22 / 22 Passed** |
+
+---
+
+## D. Browser E2E Testing
+
+- **Browser & Automation Tool:** Real headless **Google Chrome (`Chrome/158.0.8127.37`)** driven directly over **Chrome DevTools Protocol (CDP WebSocket)** using an isolated ephemeral `%TEMP%` `--user-data-dir` profile and separate incognito `BrowserContext` per role. *(The IDE's `browser` subagent could not attach to the host user's default Chrome profile because `DevToolsActivePort` was not enabled on the desktop session, so headless system Chrome via CDP was executed cleanly instead.)*
+- **Test Environment:** Compiled production server (`next start -p 3005`) at `http://localhost:3005`, connected exclusively to an isolated ephemeral MongoDB 8.0 instance on port `27031` (cleaned up on teardown).
+- **Test Accounts / Roles Used (Synthetic E2E Dataset, passwords omitted):**
+  - Administrator: `e2e.admin@astu-test.local` (`ADM900`, Human Resources Directorate)
+  - Team Leader: `e2e.leader@astu-test.local` (`LDR900`, Computer Science & Engineering / Platform Engineering)
+  - Employee (In-Scope): `e2e.emp1@astu-test.local` (`EMP901`, CSE / Platform Engineering)
+  - Employee (Cross-Department): `e2e.emp2@astu-test.local` (`EMP902`, HRD / People Operations)
+  - Inactive Employee: `e2e.inactive@astu-test.local` (`EMP903`, `isActive: false`, `approvalStatus: 'pending'`)
+- **Browser Scenarios Executed (15 / 15 Passed, `0` HTTP 5xx errors):**
+  1. Unauthenticated navigation to `/admin/dashboard` redirects to `/auth/login`. (**Passed**)
+  2. Invalid credentials on portal login show visible error message. (**Passed**)
+  3. Inactive/pending account login is rejected with error banner. (**Passed**)
+  4. Valid Admin login redirects to `/admin/dashboard` with single header/sidebar (`header` count = `1`). (**Passed**)
+  5. Employee onboarding (`/admin/dashboard/newusers`): loads real units/teams/supervisors, enforces Step 1 required fields, creates pending employee (`isActive: false`) with valid PNG photo upload. (**Passed**)
+  6. Onboarding rejects duplicate email (`already exists`) and spoofed invalid image file (`bad-upload.png`), and links cleanly to directory. (**Passed**)
+  7. Employee directory (`/admin/employee_list`) search & filtering narrow to new employee; HR detail (`/admin/employees/[id]`) approves/activates account, renders uploaded avatar via `/api/uploads/profiles/[filename]` (`naturalWidth > 0`), and executes department transfer with assignment history timeline. (**Passed**)
+  8. Organizational management (`/admin/department`): Tree vs Table toggle, unit inspection modal, child unit creation (`parentUnit` -> CSE), and circular hierarchy rejection (`422`). (**Passed**)
+  9. Team management (`/admin/teams`): team listing and creation in unit. (**Passed**)
+  10. Audit logs (`/admin/audit-logs`): displays `USER_CREATED`, `USER_APPROVED`, `DEPARTMENT_TRANSFER`, `DEPARTMENT_CREATED`, `TEAM_CREATED` with crisp unclipped `Inspect` button and populated JSON `changes` detail modal. (**Passed**)
+  11. Admin Sign Out redirects to `/auth/login`. (**Passed**)
+  12. Team Leader workflow (`/team-leader/teams`): shows `Platform Engineering` roster (`Dawit Tesfaye`), excludes cross-department staff (`Hanna Mekonnen`), opens scoped member modal, and redirects unauthorized `/admin/audit-logs` navigation to `/unauthorized`. (**Passed**)
+  13. Employee self-service (`/employee/profile` & `/employee/employee_profile_edit`): single layout/navbar (`ASTU Staff Portal`), preserves readable unit & team names (`Computer Science & Engineering`, `Platform Engineering`) after save + PNG upload, blocks protected `role` escalation (`403`) & cross-employee admin API (`403`), and signs out cleanly. (**Passed**)
+  14. Active Chrome browser session is immediately invalidated (`401` on protected API and cleared `/api/auth/session`) after Admin terminates employee employment. (**Passed**)
+  15. Post-E2E database verification confirms `EmploymentAssignment` history closure (`isCurrent: false` on old, `isCurrent: true` on new) and synchronized references. (**Passed**)
+
+- **Captured Screenshot Evidence (saved in conversation artifact directory):**
+  - `e2e_admin_dashboard.png`
+  - `e2e_onboarding_success.png`
+  - `e2e_employee_directory.png`
+  - `e2e_employee_detail.png`
+  - `e2e_org_tree.png`
+  - `e2e_audit_logs.png`
+  - `e2e_employee_self_service.png`
+
+---
+
+## E. Security Verification
+
+| Security Area | Verified Behavior | Result |
 | --- | --- | --- |
-| Unauthenticated redirects (`/admin/dashboard`, `/department` -> `307 /auth/login`), `/api/admin/employees` -> `401`, wrong password & inactive login rejected | **Passed** *(HTTP/SSR)* | Confirmed via live `next start` |
-| Role logins (`admin`, `team-leader`, `employee`) & HTTP `200` SSR checks on `/admin/dashboard`, `/admin/dashboard/newusers`, `/admin/employee_list`, `/admin/employees/[id]`, `/admin/department`, `/admin/teams`, `/admin/audit-logs`, `/department`, `/team-leader/teams`, `/employee/employee_profile_edit` | **Passed** *(HTTP/SSR)* | Confirmed zero `dummyjson.com` SSR HTML |
-| Admin onboarding (`POST /api/new-user`) with valid PNG, `isActive: false` default, duplicate email (`409`), and spoofed PNG magic-byte rejection (`422`) | **Passed** *(HTTP/DB)* | Verified uploaded PNG written and cleaned |
-| Directory hierarchy query (`includeSubunits=true`), account approval, HR detail update, transactional department transfer, termination & immediate JWT session invalidation (`401` on next cookie request) | **Passed** *(HTTP/DB)* | `tokenVersion` invalidation verified end-to-end |
-| RBAC blocks: employee `307 /unauthorized` on `/admin/employee_list`, `403` on admin detail & audit logs, `403` on self-service protected `role`, `200` on permitted contact + PNG upload; team-leader `200` in-scope (no `administrativeMetadata`), `403` cross-department | **Passed** *(HTTP/DB)* | Enforced server-side |
-| Org unit inspect, team creation/member sync, audit log query, and 2-record assignment history consistency in MongoDB | **Passed** *(HTTP/DB)* | Verified directly in MongoDB `27031` |
-| NextAuth CSRF Sign Out invalidates session (`401` on subsequent protected call) | **Passed** *(HTTP)* | Session cookie cleared |
+| Employee vs Admin Endpoints | Employees receive `403` on `/api/admin/employees*`, `/api/admin/departments*`, `/api/admin/teams*`, `/api/admin/audit-logs`, `/api/new-user`, and UI redirects to `/unauthorized`. | **Passed** |
+| Team Leader Scope & IDOR | Team Leaders can inspect in-scope team/department members (`/api/team/members/[id]` omits `password`, `tokenVersion`, `administrativeMetadata`, `emergencyContact`) and receive `403` for out-of-scope employees (`EMP902`). | **Passed** |
+| Protected Fields & Lifecycle | Self-service `PUT /api/employee/profile` rejects protected fields (`role`, `isActive`, `employeeId`, `department`, etc.) with `403`; Admin HR detail rejects `password`/`employeeId` mutation (`400`); login activation blocked while `terminated`/`retired`/`suspended` (`422`). | **Passed** |
+| Session Invalidation | Termination/rejection/reassignment increments `tokenVersion` and sets `isActive: false` on termination; NextAuth `jwt`/`session` callbacks and `requireAuth()` immediately return `null`/`401` on previously issued session cookies. | **Passed** |
+| Upload Validation & Serving | `saveProfileImage` enforces `<= 2MB`, MIME allowlist (`image/jpeg|png|webp`), and magic-byte matching (`422` on spoofed `.png`). `/api/uploads/profiles/[filename]` requires auth (`401`) and rejects non-UUID/traversal filenames (`400`). | **Passed** |
+| Sensitive Data Protection | Bulk directory `/api/admin/employees` excludes `password`, `tokenVersion`, `administrativeMetadata`, `emergencyContact`; `AuditLog` pre-save strips sensitive keys (`password`, `token`, `secret`, `hash`, `dateOfBirth`, `dob`, `emergencyContact`). | **Passed** |
 
 ---
 
-## 3. Interactive Browser E2E Test Results
+## F. Database Integrity
 
-**Overall Interactive Browser Status: Blocked**
+Verified on isolated MongoDB 8.0 test instances (`27029`, `27030`, `27031` — zero interaction with production/`.env` DB):
 
-When the Chrome `browser` subagent attempted to launch against the running isolated server (`http://localhost:3005`), connection to Chrome DevTools failed with:
-
-> `Could not find DevToolsActivePort for chrome at C:\Users\kenenisa\AppData\Local\Google\Chrome\User Data\DevToolsActivePort`
-
-Because Chrome remote debugging is not active in the host desktop environment, interactive DOM interactions, client-side React state transitions, form validation UX, modal behaviors, and visual layout checks could not be executed in a real browser.
-
-| Browser E2E Area | Classification | Reason |
-| --- | :---: | --- |
-| 3.A Authentication (Login UI, invalid credentials UI, sign-out click, redirect UX) | **Blocked** | Chrome `DevToolsActivePort` unavailable |
-| 3.B Employee Onboarding UI (`/admin/dashboard/newusers` stepper & uploads) | **Blocked** | Chrome `DevToolsActivePort` unavailable |
-| 3.C Employee Management UI (`/admin/employee_list`, `/admin/employees/[id]`) | **Blocked** | Chrome `DevToolsActivePort` unavailable |
-| 3.D Organizational Management UI (`/admin/department` Tree/Table toggles, modals) | **Blocked** | Chrome `DevToolsActivePort` unavailable |
-| 3.E Team Management UI (`/admin/teams`, `/team-leader/teams` member modal) | **Blocked** | Chrome `DevToolsActivePort` unavailable |
-| 3.F Employee Self-Service UI (`/employee/employee_profile_edit` form & password change) | **Blocked** | Chrome `DevToolsActivePort` unavailable |
-| 3.G Audit Logs UI (`/admin/audit-logs` table, filters, JSON modal) | **Blocked** | Chrome `DevToolsActivePort` unavailable |
-| 3.H Navigation & Visual Layout / Console / Network Inspection | **Blocked** | Chrome `DevToolsActivePort` unavailable |
-
-*(SSR HTML status 200 and live HTTP/cookie workflows passed in Section 2B, but interactive React client behavior remains **Blocked** pending Chrome DevTools availability or manual QA execution.)*
+- **Employee & Org Sync:** `Department.employees` and `Team.members` match `User.department` and `User.team` across creation, department transfer, and team membership updates.
+- **Assignment History:** Partial unique index ensures one `isCurrent: true` assignment per employee while closing previous assignments (`isCurrent: false`, `endDate`) without losing history.
+- **Failed Operations / Transaction Integrity:** Duplicate ID/email (`409`), missing org refs (`404`), self-supervision (`422`), cycle parent updates (`422`), and bad image uploads leave zero partial user, department, or assignment changes.
+- **Audit History:** All admin HR updates, approvals, transfers, org changes, and team updates generate append-only `AuditLog` entries whose Mongoose hooks reject `.updateOne`/`.deleteOne`.
 
 ---
 
-## 4. Security Verification Matrix
+## G. Defect Register
 
-| Security Check | Verification Method | Classification |
-| --- | --- | :---: |
-| Direct access to another employee's HR detail (`/api/admin/employees/[id]`, `/admin/*`) | Phase 03 integration test #21 + live HTTP E2E (`403` API, `307 /unauthorized` SSR) | **Passed** *(API/HTTP)* |
-| Cross-team member inspection (`/api/team/members/[id]`) | Phase 03 integration test #20 + live HTTP E2E (`403` out-of-scope, `administrativeMetadata` omitted) | **Passed** *(API/HTTP)* |
-| Unauthorized assignment changes & self-supervision | Phase 02 & Phase 03 integration tests #17, #21 (`403` / `422`) | **Passed** *(API)* |
-| Unauthorized employee activation & protected self-service mutation | Phase 03 integration tests #12, #21 + live HTTP E2E (`403` on `role`, `isActive`) | **Passed** *(API/HTTP)* |
-| Unauthorized audit-log access (`/api/admin/audit-logs`) & log immutability | Phase 03 integration tests #21, #22 + live HTTP E2E (`403`, immutable hook) | **Passed** *(API/HTTP)* |
-| Profile image upload validation (<=2MB, MIME + magic bytes, UUID filename) | Phase 03 integration tests #4, #12 + live HTTP E2E (`422` spoofed PNG rejected) | **Passed** *(API/HTTP)* |
-| Session invalidation after termination/rejection (`tokenVersion`) | Phase 03 tests #13, #14 + live `next start` cookie E2E (`401` immediately after termination) | **Passed** *(API/HTTP)* |
-| Inactive account login blocking | Phase 01 #5, Phase 03 #2 + live `next start` credentials E2E | **Passed** *(API/HTTP)* |
-| Browser-level UI privilege escalation / client state checks | Chrome `browser` subagent | **Blocked** *(Chrome `DevToolsActivePort` unavailable)* |
-
----
-
-## 5. Database Verification (Isolated Test Databases Only)
-
-Verified using ephemeral `%TEMP%` MongoDB 8.0 instances on ports `27029`, `27030`, and `27031` (production/Atlas `.env` database was never modified or cleared):
-
-- **Employee persistence & uniqueness:** Confirmed unique indexes on `email` and `employeeId` reject duplicates cleanly (`409`) without leaving orphan documents.
-- **Organizational & team sync:** Confirmed `Department.employees`, `Team.members`, and `User.department`/`User.team` stay synchronized across onboarding, transfers, and team edits.
-- **Assignment history & audit trail:** Verified partial unique index preserves one `isCurrent: true` assignment per employee while retaining closed historical assignments and append-only `AuditLog` entries.
-- **Failed operations:** Confirmed invalid unit/supervisor/upload errors abort cleanly without partial writes.
-- **Cleanup:** Removed all temporary `%TEMP%` MongoDB directories and E2E uploaded PNGs from `public/uploads/profiles/`.
+| Defect ID | Description | Severity | Reproduction steps | Root cause | Resolution | Verification | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `DEF-01` | Production `npm run build` failed offline fetching Google Fonts (`Geist`, `Geist Mono`). | **High** | Run `npm run build` without outbound access to `fonts.googleapis.com`. | `app/layout.js` imported `Geist`/`Geist_Mono` from `next/font/google`. | Copied local `.woff2` assets from Next.js package into `app/fonts/` and switched [app/layout.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/layout.js) to `next/font/local`. | `npm run build` exited `0` offline. | **Fixed** |
+| `DEF-02` | Audit Logs entity dropdown contained unsupported `'Goal'` option. | **Low** | Open `/admin/audit-logs` and inspect entity dropdown options. | UI option list included `Goal`, absent from `AuditLog.targetEntity` enum. | Removed `'Goal'` option in [app/admin/audit-logs/page.jsx](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/admin/audit-logs/page.jsx). | Verified via `npm run lint` and `npm run build`. | **Fixed** |
+| `DEF-03` | Host Chrome `browser` subagent could not connect (`DevToolsActivePort` missing). | **Low (Env)** | Invoke host Chrome `browser` subagent when Chrome remote debugging is off. | Desktop Chrome instance not launched with remote debugging enabled. | Executed full Chrome CDP E2E suite using isolated headless `Chrome/158.0.8127.37` against `%TEMP%` profile (`e2e-chrome.mjs`). | 15/15 Chrome CDP E2E scenarios passed with screenshots. | **Resolved (Workaround)** |
+| `DEF-04` | Audit Log "Inspect" modal displayed no change JSON payload. | **Medium** | Open `/admin/audit-logs` and click `Inspect` on an entry. | Modal checked `selectedLog.before`/`after`/`metadata`, whereas `recordAudit()` stores payload in `changes` and `correlationId`. | Updated modal in [app/admin/audit-logs/page.jsx](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/admin/audit-logs/page.jsx) to render `changes` and `correlationId` (plus legacy fallbacks). | Verified `.fixed pre` JSON renders in Chrome E2E. | **Fixed** |
+| `DEF-05` | Form `<input>` and `<select>` text appeared nearly invisible (light text on white background) when OS uses dark color scheme. | **High** | Open portal forms in Chrome on Windows with OS dark mode enabled. | `ThemeProvider` had `defaultTheme="system" enableSystem`, applying `.dark` light `--foreground` color over light cards/inputs lacking explicit dark text color. | Set `defaultTheme="light" enableSystem={false}` in [app/layout.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/layout.js) and `input, select, textarea { color: #111827; }` in [app/globals.css](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/globals.css). | Visually re-verified dark crisp text in `e2e_employee_self_service.png`, `e2e_employee_directory.png`, `e2e_employee_detail.png`, and `e2e_audit_logs.png`. | **Fixed** |
+| `DEF-06` | After saving `/employee/employee_profile_edit`, Organizational Unit & Team displayed raw ObjectIds instead of names. | **Medium** | Log in as employee, click `Save Profile`, inspect placement banner. | `PUT /api/employee/profile` returned `findByIdAndUpdate` without `.populate('department').populate('team')`. | Added `.populate('department', 'name code unitType').populate('team', 'name code')` in [app/api/employee/profile/route.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/api/employee/profile/route.js). | Verified in both Phase 03 integration test #12 and Chrome E2E (`e2e_employee_self_service.png`). | **Fixed** |
+| `DEF-07` | Audit Logs `Inspect` button column clipped off right edge of table card at `1366px` width. | **Low** | View `/admin/audit-logs` at `1366x900`. | `Summary` cell `max-w-md` exceeded available desktop table width. | Adjusted cell width to `max-w-[220px] xl:max-w-xs truncate` in [app/admin/audit-logs/page.jsx](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/admin/audit-logs/page.jsx). | Visually re-verified in `e2e_audit_logs.png`. | **Fixed** |
+| `DEF-08` | Runtime profile images uploaded under `public/uploads/profiles/` failed to render (`404`) under `next start` production mode. | **High** | Onboard or edit profile with PNG upload while running `next start`, then open employee detail `<img>`. | Next.js production static server only indexes `public/` files present at server/build time; `lib/upload.js` returned `/uploads/profiles/...`. | Added authenticated, traversal-safe [app/api/uploads/profiles/[filename]/route.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/api/uploads/profiles/%5Bfilename%5D/route.js) and updated [lib/upload.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/upload.js) to return `/api/uploads/profiles/${safeFilename}`. | Verified `401`/`400`/`200` in Phase 03 integration test #4 and `naturalWidth > 0` image render in `next start` Chrome E2E. | **Fixed** |
 
 ---
 
-## 6. Defects Discovered & 7. Fixes Applied
+## H. Final Acceptance Checklist
 
-| ID | Severity | Affected File(s) | Description & Root Cause | Fix Applied | Verification Result |
-| --- | :---: | --- | --- | --- | --- |
-| `DEF-01` | **High** | `app/layout.js` | `next build` failed offline (`getaddrinfo ENOTFOUND fonts.googleapis.com`) fetching Geist & Geist Mono from Google Fonts. | Copied Next.js bundled `geist-latin.woff2` and `geist-mono-latin.woff2` to `app/fonts/` and switched `app/layout.js` to `next/font/local`. | **Resolved** (`npm run build` exited `0`) |
-| `DEF-02` | **Low** | `app/admin/audit-logs/page.jsx` | Target Entity filter `<select>` included `Goal`, which is not in `AuditLog.targetEntity` enum (`['User','Department','Team','EmploymentAssignment','Evaluation','Task']`). | Removed invalid `Goal` option from the filter dropdown. | **Resolved** (`npm run lint`, `npm run build` exited `0`) |
-| `DEF-03` | **Blocker (Env)** | Host Browser / Chrome | Chrome DevTools remote debugging unavailable (`DevToolsActivePort` missing), preventing interactive browser DOM E2E execution. | No code change; documented environment blocker cleanly. | **Blocked** *(Requires Chrome remote debugging or manual browser QA)* |
-
-*(Note: Multiple Phase 03 API/schema mismatches uncovered earlier during integration testing — such as `new-user` `fullName` vs `firstName`/`lastName`, `UploadValidationError` status `422`, `User` subdocument field names, `ASSIGNMENT_CHANGE_TYPES`, and `/api/team/members` `{ team, users }` contract — were resolved and verified passing in Phase 03 prior to 03C.)*
-
----
-
-## 8. Screenshots / Recordings
-
-- **Blocked / Not Captured:** Browser subagent could not attach to Chrome (`DevToolsActivePort` missing). No browser screenshots were captured.
-
----
-
-## 9. Remaining Blockers
-
-1. **Interactive Chrome Browser E2E Verification (Technical / Environmental Blocker):** Needs Google Chrome running with remote debugging enabled (`chrome://inspect/#remote-debugging` generating `DevToolsActivePort`), or manual QA execution of Sections 3.A–3.H on a staging build.
-2. **Institutional ASTU HR Policy Confirmation (Business Confirmation):** `employeeCategory`, `employmentType`, `employmentStatus`, and organizational `unitType` enums remain configurable pending formal ASTU HR sign-off.
-3. **Profile Upload Persistence Strategy (Infrastructure):** `public/uploads/profiles/` uses local filesystem storage; multi-node or ephemeral container deployments require shared persistent storage or object storage.
+- [x] Production build succeeds (`npm run build` exit `0`).
+- [x] All automated tests pass (`npm test` 55/55 exit `0`).
+- [x] Browser E2E testing is completed (15/15 Chrome CDP E2E scenarios against `next start` + isolated MongoDB 8.0).
+- [x] Authentication workflows pass.
+- [x] Employee onboarding passes.
+- [x] Employee directory and HR management pass.
+- [x] Department management passes.
+- [x] Team management passes.
+- [x] Employee self-service passes.
+- [x] Audit log verification passes.
+- [x] Security checks pass.
+- [x] Database integrity checks pass.
+- [x] No unresolved Critical defects.
+- [x] No unresolved High defects.
+- [x] Final report is complete.
 
 ---
 
-## 10. Deployment Recommendations
+## I. Release Recommendation
 
-1. Enable HTTPS behind a reverse proxy with strong `NEXTAUTH_SECRET` and `NEXTAUTH_URL` configured for the target ASTU domain.
-2. Run a MongoDB 8 replica set in staging/production so multi-document transactions execute natively rather than falling back sequentially.
-3. Run `npm run migrate:phase02` (dry-run) followed by `--apply` if deploying onto legacy pre-Phase 02 databases.
-4. Mount persistent storage or migrate `lib/upload.js` to object storage for `/uploads/profiles/`.
-5. Complete a manual/automated Chrome browser walkthrough covering all Phase 03 UI modals, file uploads, and filters prior to production cutover.
+**PASS — Phase 03 Approved**
 
----
+All required acceptance criteria — including offline-capable production build (`npm run build`), ESLint (`npm run lint`), complete automated test suite (`55/55`), real headless Chrome E2E workflows (`15/15`) against the live `next start` production server, targeted API/session security verification, and MongoDB 8.0 referential & audit integrity checks — passed after the final edits with **zero unresolved Critical or High defects**.
 
-## 11. Final Phase 03 Release-Readiness Assessment
-
-- **Automated Backend/DB/Security Verification:** **Passed** (`npm test`: 55/55 passed; `npm run lint`: 0 errors; `npm run build`: exited `0`; live `next start` HTTP/Cookie/SSR/DB check: 7/7 flows passed).
-- **Interactive Browser E2E Verification:** **Blocked** (Chrome `DevToolsActivePort` unavailable in current environment).
-- **Release Decision:** **Ready for Staging Deployment / Conditionally Blocked for Final Production Sign-Off** until the interactive browser UI checklist (Sections 3.A–3.H) is executed in Chrome (either by enabling remote debugging on `chrome://inspect/#remote-debugging` or via manual QA walkthrough in staging). Phase 04 should not start until this browser verification sign-off is completed.
+*(Operational notes prior to Phase 04 & production cutover: confirm institutional taxonomy values for `employeeCategory`/`employmentType`/`unitType` with ASTU HR, deploy with MongoDB replica set + `npm run migrate:phase02 -- --apply` for any legacy databases, and back `/uploads/profiles/` with persistent volume or object storage if deploying to ephemeral containers.)*
