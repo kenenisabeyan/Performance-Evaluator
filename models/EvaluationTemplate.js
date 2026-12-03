@@ -212,15 +212,21 @@ evaluationTemplateSchema.post('init', function (doc) {
 
 evaluationTemplateSchema.pre('validate', function (next) {
   if (this.ratingScale && this.ratingScale.max <= this.ratingScale.min) {
-    return next(new Error('ratingScale.max must be greater than ratingScale.min'));
+    this.invalidate('ratingScale.max', 'ratingScale.max must be greater than ratingScale.min');
   }
   if (Array.isArray(this.components)) {
     for (const comp of this.components) {
       if (comp.ratingScale && comp.ratingScale.max <= comp.ratingScale.min) {
-        return next(new Error(`Component "${comp.componentKey}" ratingScale.max must exceed min`));
+        this.invalidate(
+          'components',
+          `Component "${comp.componentKey}" ratingScale.max must exceed min`
+        );
       }
       if (comp.minRaters !== null && comp.maxRaters !== null && comp.maxRaters < comp.minRaters) {
-        return next(new Error(`Component "${comp.componentKey}" maxRaters cannot be less than minRaters`));
+        this.invalidate(
+          'components',
+          `Component "${comp.componentKey}" maxRaters cannot be less than minRaters`
+        );
       }
     }
   }

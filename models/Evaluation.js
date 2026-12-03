@@ -185,9 +185,13 @@ evaluationSchema.pre('validate', function (next) {
   const isMutableDraft = isV2 && ['draft', 'revision_requested'].includes(this.status);
 
   if (Array.isArray(this.criteria) && !isMutableDraft) {
-    for (const c of this.criteria) {
+    for (let i = 0; i < this.criteria.length; i++) {
+      const c = this.criteria[i];
       if (c.score === undefined || c.score === null) {
-        return next(new Error('criteria.score is required for submitted or v1 evaluations'));
+        this.invalidate(
+          `criteria.${i}.score`,
+          'criteria.score is required for submitted or v1 evaluations'
+        );
       }
     }
   }

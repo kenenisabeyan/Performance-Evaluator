@@ -141,22 +141,28 @@ const evaluationCycleSchema = new mongoose.Schema(
 
 evaluationCycleSchema.pre('validate', function (next) {
   if (this.periodStart && this.periodEnd && this.periodEnd < this.periodStart) {
-    return next(new Error('periodEnd must be on or after periodStart'));
+    this.invalidate('periodEnd', 'periodEnd must be on or after periodStart');
   }
 
   for (const key of ['selfEvalWindow', 'peerEvalWindow', 'supervisorEvalWindow', 'reviewWindow']) {
     const win = this[key];
     if (win?.openAt && win?.closeAt && win.closeAt < win.openAt) {
-      return next(new Error(`${key}.closeAt must be on or after openAt`));
+      this.invalidate(`${key}.closeAt`, `${key}.closeAt must be on or after openAt`);
     }
   }
 
   if (this.appealConfig?.enabled) {
     if (!Number.isInteger(this.appealConfig.windowDays) || this.appealConfig.windowDays < 1) {
-      return next(new Error('appealConfig.windowDays (>= 1) is required when appealConfig.enabled is true'));
+      this.invalidate(
+        'appealConfig.windowDays',
+        'appealConfig.windowDays (>= 1) is required when appealConfig.enabled is true'
+      );
     }
     if (!this.appealConfig.adjudicatorRule) {
-      return next(new Error('appealConfig.adjudicatorRule is required when appealConfig.enabled is true'));
+      this.invalidate(
+        'appealConfig.adjudicatorRule',
+        'appealConfig.adjudicatorRule is required when appealConfig.enabled is true'
+      );
     }
   }
 
