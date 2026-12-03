@@ -804,4 +804,192 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
     });
     assert.ok(reportAuditCount >= 2);
   });
+
+  it('6. Enforces v2 duplicate unique index with superseded replacement, approved immutability, evidence delete guard, and blind/threshold redaction', async () => {
+    setSessionFor(adminUser);
+    const tplBody = makeValidTemplateBody({
+      components: [
+        {
+          componentKey: 'self',
+          evaluationType: 'self',
+          label: 'Self',
+          weight: 50,
+          required: true,
+          enabled: true,
+          sections: [{ sectionKey: 's1', title: 'Self', criteria: [{ criterionKey: 'c1', title: 'T1', weight: 100 }] }],
+        },
+        {
+          componentKey: 'peer',
+          evaluationType: 'peer',
+          label: 'Peer',
+          weight: 50,
+          required: true,
+          enabled: true,
+          sections: [{ sectionKey: 's2', title: 'Peer', criteria: [{ criterionKey: 'p1', title: 'P1', weight: 100 }] }],
+        },
+      ],
+    });
+    const tpl = await (
+      await createTemplatePost(makeJsonReq('http://localhost/api/evaluation-templates', 'POST', tplBody))
+    ).json();
+    await publishTemplatePost(
+      makeJsonReq(`http://localhost/api/evaluation-templates/${tpl._id}/publish`, 'POST', {
+        lockVersion: tpl.lockVersion,
+      }),
+      { params: Promise.resolve({ id: tpl._id.toString() }) }
+    );
+
+    const cycle = await (
+      await createCyclePost(
+        makeJsonReq('http://localhost/api/evaluation-cycles', 'POST', {
+          code: '2026-SEC-PRIV',
+          name: 'Privacy & Index Cycle',
+          cycleType: 'semester',
+          periodStart: '2026-01-01',
+          periodEnd: '2026-06-30',
+          eligibilityRules: { unitIds: [collegeUnit._id] },
+          visibilityPolicy: {
+            peerAnonymity: 'anonymous',
+            minPeersForAggregate: 3,
+            blindSupervisorUntilSelfSubmitted: true,
+            releaseDetailsToEvaluateeOn: 'finalized',
+          },
+        })
+      )
+    ).json();
+    await launchCyclePost(
+      makeJsonReq(`http://localhost/api/evaluation-cycles/${cycle._id}/launch`, 'POST', {
+        lockVersion: cycle.lockVersion,
+      }),
+      { params: Promise.resolve({ id: cycle._id.toString() }) }
+    );
+
+    const assign = await EvaluationAssignment.findOne({ cycle: cycle._id, evaluatee: empA1._id });
+
+    // Create v2 peer evaluation & verify duplicate index prevents second active non-superseded record
+    const ev1 = await Evaluation.create({
+      schemaVersion: 2,
+      cycle: cycle._id,
+      evaluationAssignment: assign._id,
+      template: tpl._id,
+      templateVersion: 1,
+      componentKey: 'peer',
+      evaluator: empA2._id,
+      evaluatee: empA1._id,
+      evaluationType: 'peer',
+      evaluationPeriod: { startDate: cycle.periodStart, endDate: cycle.periodEnd },
+      criteria: [{ criterionKey: 'p1', criterion: 'P1', weight: 100, rawRating: 3, normalizedScore: 75, score: 75 }],
+      overallScore: 75,
+      status: 'submitted',
+    });
+
+    await assert.rejects(
+      () =>
+        Evaluation.create({
+          schemaVersion: 2,
+          cycle: cycle._id,
+          evaluationAssignment: assign._id,
+          template: tpl._id,
+          templateVersion: 1,
+          componentKey: 'peer',
+          evaluator: empA2._id,
+          evaluatee: empA1._id,
+          evaluationType: 'peer',
+          evaluationPeriod: { startDate: cycle.periodStart, endDate: cycle.periodEnd },
+          criteria: [{ criterionKey: 'p1', criterion: 'P1', weight: 100, rawRating: 4, normalizedScore: 100, score: 100 }],
+          overallScore: 100,
+          status: 'submitted',
+        }),
+      /E11000|duplicate/i
+    );
+
+    // Reject & supersede ev1 -> replacement succeeds cleanly (COR-10)
+    setSessionFor(teamLeaderA);
+    const rejectRes = await approveEvalPost(
+      makeJsonReq(`http://localhost/api/evaluations/${ev1._id}/approve`, 'POST', {
+        status: 'rejected',
+        reviewComments: 'Incomplete rationale',
+      }),
+      { params: Promise.resolve({ id: ev1._id.toString() }) }
+    );
+    assert.equal(rejectRes.status, 200);
+
+    const evReplacement = await Evaluation.create({
+      schemaVersion: 2,
+      cycle: cycle._id,
+      evaluationAssignment: assign._id,
+      template: tpl._id,
+      templateVersion: 1,
+      componentKey: 'peer',
+      evaluator: empA2._id,
+      evaluatee: empA1._id,
+      evaluationType: 'peer',
+      evaluationPeriod: { startDate: cycle.periodStart, endDate: cycle.periodEnd },
+      criteria: [{ criterionKey: 'p1', criterion: 'P1', weight: 100, rawRating: 4, normalizedScore: 100, score: 100 }],
+      overallScore: 100,
+      status: 'approved',
+    });
+
+    // Approved v2 evaluation resists score mutation (COR-02)
+    evReplacement.overallScore = 50;
+    await assert.rejects(() => evReplacement.save(), /immutable/i);
+
+    // EvaluationEvidence validates fields & blocks physical deletion
+    const evidence = await EvaluationEvidence.create({
+      cycle: cycle._id,
+      evaluationAssignment: assign._id,
+      evaluation: evReplacement._id,
+      criterionKey: 'p1',
+      uploadedBy: empA2._id,
+      originalName: 'peer-note.pdf',
+      storageProvider: 'local_private',
+      storageKey: `evidence/${cycle._id}/test-uuid.pdf`,
+      mimeType: 'application/pdf',
+      sizeBytes: 1024,
+      sha256: 'abc123',
+    });
+    await assert.rejects(
+      () => EvaluationEvidence.deleteOne({ _id: evidence._id }),
+      /cannot be physically deleted/i
+    );
+
+    // Blind supervisor check & peer threshold suppression (< minPeersForAggregate = 3)
+    assign.overallStatus = 'finalized';
+    assign.finalScoreSummary = {
+      componentScores: [
+        {
+          componentKey: 'peer',
+          rawAverage: 100,
+          normalizedScore: 100,
+          weight: 50,
+          weightedContribution: 50,
+          count: 1, // < 3 threshold!
+          status: 'scored',
+          includedEvaluationIds: [evReplacement._id],
+        },
+      ],
+      compositeScore: 100,
+      performanceBand: null,
+    };
+    await assign.save();
+
+    setSessionFor(empA1);
+    const viewAssignRes = await getAssignmentGet(
+      new Request(`http://localhost/api/evaluation-assignments/${assign._id}`),
+      { params: Promise.resolve({ id: assign._id.toString() }) }
+    );
+    assert.equal(viewAssignRes.status, 200);
+    const viewAssign = await viewAssignRes.json();
+    assert.equal(viewAssign.finalScoreSummary.componentScores[0].status, 'suppressed_below_threshold');
+    assert.equal(viewAssign.finalScoreSummary.componentScores[0].normalizedScore, null);
+    assert.equal(viewAssign.finalScoreSummary.componentScores[0].includedEvaluationIds.length, 0);
+
+    setSessionFor(teamLeaderA);
+    const blindViewRes = await getAssignmentGet(
+      new Request(`http://localhost/api/evaluation-assignments/${assign._id}`),
+      { params: Promise.resolve({ id: assign._id.toString() }) }
+    );
+    const blindView = await blindViewRes.json();
+    assert.equal(blindView.blindSelfEvaluationMasked, true);
+  });
 });
