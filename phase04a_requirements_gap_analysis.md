@@ -107,7 +107,7 @@
 ### REQ-13 — Probationary, Contract, and Special Evaluation Rules
 - **Status Classification:** **Requires official ASTU HR policy**
 - **What ASTU Requirement Is Needed:** Special cycles, templates, or pass/confirmation thresholds for probationary/contract/temporary staff (`User.employmentType`).
-- **Proposed Handling:** Supported via `cycleType: 'probation'` and `applicableEmploymentTypes` filtering (`minTenureDays: null` until confirmed).
+- **Proposed Handling:** Supported via `cycleType: 'probation'` and `applicableEmploymentTypes`; zero hardcoded thresholds.
 - **Required Evidence / Approval:** ASTU HR probation & contract policy.
 
 ### REQ-14 — Official Appraisal Transcript / PDF Format & Signatures
@@ -125,7 +125,7 @@
 ### REQ-16 — Data Retention, Archiving & Historical Amendment Rules
 - **Status Classification:** **Requires official ASTU HR policy**
 - **What ASTU Requirement Is Needed:** Statutory retention period for appraisal records and evidence files, archival transitions, and extraordinary closed-cycle amendment governance.
-- **Proposed Handling:** Append-only `AuditLog`, soft-delete prohibition on finalized/closed records, non-destructive retention schema.
+- **Proposed Handling:** Append-only `AuditLog`, soft-delete prohibition on finalized/closed records, non-destructive retention design.
 - **Required Evidence / Approval:** ASTU HR / Legal / Records Management retention directive.
 
 ### REQ-17 — HR Calibration, Completion SLAs & Executive Analytics Requirements
@@ -139,3 +139,4 @@
 - **What ASTU Requirement Is Needed:** Disposition of existing `Evaluation` and `Task` records after mandatory read-only inspection (currently `BLOCKED — READ-ONLY DATABASE INSPECTION NOT PERFORMED` due to Atlas IP whitelist).
 - **Proposed Handling (`DEC-02`, `COR-05`):** Preserve all existing records untouched; partition Phase 04 queries strictly via `{ schemaVersion: 2 }` vs `{ schemaVersion: { $ne: 2 } }`; execute **zero** `schemaVersion` writes/backfills until inspection, counts, status distribution, representative samples, backup verification, dry-run, rollback test, and Owner sign-off are complete.
 - **Required Evidence / Approval:** Atlas read-only DB inspection + backup verification + Owner sign-off.
+

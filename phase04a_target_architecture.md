@@ -310,3 +310,4 @@ Pure deterministic module — zero Math in React UI or `Evaluation` v2 Mongoose 
 - **Query Partitioning & Edge-Case Handling (`COR-05`):**
   - Phase 04 v2 queries ALWAYS filter `{ schemaVersion: 2 }` strictly.
   - Legacy Archive views ALWAYS filter `{ schemaVersion: { $ne: 2 } }` (safely matching documents with missing `schemaVersion`, `null`, or `1`). Unexpected `schemaVersion > 2` or malformed legacy subdocuments are quarantined to read-only inspection views and NEVER included in Phase 04 scoring or reports.
+

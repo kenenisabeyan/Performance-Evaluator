@@ -44,3 +44,4 @@ Every contradiction `C-01` through `C-15` flagged in Round 1 has been eliminated
 - Zero invented HR defaults remain anywhere in schemas, launch rules, or roadmap acceptance criteria.
 - Zero `User.role` additions exist; delegated unit management works uniformly within `['admin', 'team-leader', 'employee']`.
 - Existing codebase helper `withTransaction` in [lib/mongodb.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/mongodb.js) is reused directly instead of inventing a duplicate wrapper.
+

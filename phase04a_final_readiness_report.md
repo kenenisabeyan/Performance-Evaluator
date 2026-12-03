@@ -39,3 +39,4 @@ All **15 architecture defects, contradictions, and policy/security gaps (`COR-01
 1. **Owner Sign-Off on Conditional Phase 04B Scope:** Authorize Phase 04B engineers to implement new Phase 04 schemas, `scoringEngine`, template/cycle/assignment APIs, delegated `assertEvaluationScope()`, and immediate legacy security fixes (`/api/evaluations`, `/approve`, `/api/reports/generate-pdf`) **with zero modifications to existing DB records**.
 2. **Pre-Backfill `DEC-02` Action:** Whitelist inspection IP / provide MongoDB snapshot so the 8-step read-only legacy data audit completes before any `scripts/migrate-phase04.mjs` write runs.
 3. **Upcoming Stage Gates:** Supply `EvidenceStorageProvider` deployment config before Phase 04D (Gate 2) and official ASTU HR templates/bands/letterhead prior to Phase 04E/production rollout (Gate 3 / Cycle Launch).
+

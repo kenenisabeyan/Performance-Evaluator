@@ -117,3 +117,4 @@ Before new Phase 04 features launch, [app/api/reports/generate-pdf/route.js](fil
 | `GET /api/employee/evaluation-results` | `app/employee/employee-result/page.jsx` | `GET /api/reports/evaluations/employee/[id]` | Upgraded to read `schemaVersion: 2` finalized results first (returning legacy archive DTO only via explicit `/legacy` opt-in). Deprecated in Phase 04E once `employee-result` UI migrates. |
 | `GET /api/evaluations` & `POST /[id]/approve` | `app/report/page.jsx`, `app/team-leader/board/page.jsx` | Phase 04 v2 `/api/evaluations` + `/review` + `/approve-step` | Hardened immediately in **Phase 04B** (visibility redaction, self-approval block `403`, `AuditLog`). |
 | `GET /api/admin/reports?type=performance` | `app/admin/reports/page.jsx` | `GET /api/reports/evaluations/summary` | Replaced in **Phase 04E** alongside Admin Reports UI upgrade. |
+
