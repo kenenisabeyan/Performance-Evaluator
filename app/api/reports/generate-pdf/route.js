@@ -5,10 +5,21 @@ import Task from '@/models/Task';
 import User from '@/models/User';
 import Team from '@/models/Team';
 import Department from '@/models/Department';
-import { apiError, assertSelfOrRoles, assertTeamScope, handleApiError, requireAuth } from '@/lib/authz';
+import {
+  apiError,
+  assertHierarchyDepartmentScope,
+  assertSelfOrRoles,
+  assertTeamScope,
+  handleApiError,
+  requireAuth,
+  resolveActorOrgScope,
+  toIdString,
+} from '@/lib/authz';
+import { recordAudit, getCorrelationId } from '@/lib/audit';
 import { isValidObjectId } from '@/lib/validation';
+import { redactEvaluationForActor } from '@/lib/evaluation/privacy';
 
-// POST generate report payload with strict role & scope enforcement
+// POST generate report payload with Phase 04B immediate security, status, and peer-privacy hardening (COR-06)
 export async function POST(request) {
   try {
     const auth = await requireAuth();
@@ -21,7 +32,15 @@ export async function POST(request) {
       return apiError(400, 'Invalid JSON request body');
     }
 
-    const { reportType, userId, startDate, endDate, department, team } = body || {};
+    const { reportType, userId, startDate, endDate, department, team, format } = body || {};
+
+    // COR-06: Safe explicit failure if caller demands binary PDF prior to Phase 04E server renderer
+    if (format === 'pdf') {
+      return apiError(
+        501,
+        'Server-side binary PDF export will be delivered in /api/reports/evaluations/export (Phase 04E)'
+      );
+    }
 
     await connectDB();
 
@@ -60,22 +79,42 @@ export async function POST(request) {
           return apiError(404, 'User not found');
         }
 
+        const actorId = toIdString(auth.user._id);
+        const targetId = toIdString(targetUser._id);
+        const isSelfRequest = actorId === targetId;
+
         if (auth.user.role === 'team-leader') {
           const teamScope = assertTeamScope(auth.user, targetUser.team);
           if (!teamScope.ok) return teamScope.response;
-        } else {
-          const selfOrAdmin = assertSelfOrRoles(auth.user, userId, ['admin']);
-          if (!selfOrAdmin.ok) return selfOrAdmin.response;
+        } else if (auth.user.role !== 'admin') {
+          if (!isSelfRequest) {
+            const deptScope = await assertHierarchyDepartmentScope(auth.user, targetUser.department);
+            if (!deptScope.ok) {
+              const selfOrAdmin = assertSelfOrRoles(auth.user, userId, ['admin']);
+              if (!selfOrAdmin.ok) return selfOrAdmin.response;
+            }
+          }
         }
 
-        const userEvaluations = await Evaluation.find({
+        // COR-06: Exclude drafts and rejected evaluations; employees only see approved/finalized
+        const evalQuery = {
           ...query,
           evaluatee: userId,
-        })
+          status:
+            isSelfRequest && auth.user.role !== 'admin'
+              ? { $in: ['approved', 'finalized'] }
+              : { $nin: ['draft', 'rejected'] },
+        };
+
+        const rawEvaluations = await Evaluation.find(evalQuery)
           .populate('task', 'title description category')
           .populate('evaluator', 'firstName lastName email')
           .populate('evaluatee', 'firstName lastName email employeeId')
           .sort({ createdAt: -1 });
+
+        const userEvaluations = rawEvaluations.map((ev) =>
+          redactEvaluationForActor(ev, auth.user, { peerAnonymity: 'anonymous' })
+        );
 
         const userTasks = await Task.find({
           ...query,
@@ -107,29 +146,42 @@ export async function POST(request) {
           return apiError(400, 'Valid team ID is required for team performance report');
         }
 
-        if (!['admin', 'team-leader'].includes(auth.user.role)) {
-          return apiError(403, 'Forbidden');
+        const teamDoc = await Team.findById(team).populate('leader', 'firstName lastName email');
+        if (!teamDoc) {
+          return apiError(404, 'Team not found');
         }
 
-        if (auth.user.role === 'team-leader') {
-          const teamScope = assertTeamScope(auth.user, team);
-          if (!teamScope.ok) return teamScope.response;
+        if (auth.user.role !== 'admin') {
+          if (auth.user.role === 'team-leader') {
+            const teamScope = assertTeamScope(auth.user, team);
+            if (!teamScope.ok) return teamScope.response;
+          } else {
+            const orgScope = await resolveActorOrgScope(auth.user);
+            const isLed = orgScope.ledTeamIds.includes(String(team));
+            const deptScope = isLed
+              ? { ok: true }
+              : await assertHierarchyDepartmentScope(auth.user, teamDoc.department);
+            if (!deptScope.ok) return apiError(403, 'Forbidden');
+          }
         }
 
         const teamMembers = await User.find({ ...userQuery, team }).select('-password');
         const teamMemberIds = teamMembers.map((m) => m._id);
 
-        const teamEvaluations = await Evaluation.find({
+        // Fix AUD-12: filter strictly by evaluatee unit membership and exclude draft/rejected
+        const rawTeamEvaluations = await Evaluation.find({
           ...query,
-          $or: [
-            { evaluator: { $in: teamMemberIds } },
-            { evaluatee: { $in: teamMemberIds } },
-          ],
+          evaluatee: { $in: teamMemberIds },
+          status: auth.user.role === 'admin' ? { $ne: 'draft' } : { $nin: ['draft', 'rejected'] },
         })
           .populate('task', 'title description category')
           .populate('evaluator', 'firstName lastName email')
           .populate('evaluatee', 'firstName lastName email employeeId')
           .sort({ createdAt: -1 });
+
+        const teamEvaluations = rawTeamEvaluations.map((ev) =>
+          redactEvaluationForActor(ev, auth.user, { peerAnonymity: 'anonymous' })
+        );
 
         const teamTasks = await Task.find({
           ...query,
@@ -140,7 +192,7 @@ export async function POST(request) {
           .sort({ createdAt: -1 });
 
         reportData = {
-          team: await Team.findById(team).populate('leader', 'firstName lastName email'),
+          team: teamDoc,
           members: teamMembers,
           evaluations: teamEvaluations,
           tasks: teamTasks,
@@ -160,28 +212,49 @@ export async function POST(request) {
       }
 
       case 'department_performance': {
-        if (auth.user.role !== 'admin') {
-          return apiError(403, 'Only administrators may generate department reports');
-        }
-
         if (!department || !isValidObjectId(String(department))) {
           return apiError(400, 'Valid department ID is required for department performance report');
+        }
+
+        const deptDoc = await Department.findById(department).populate(
+          'manager',
+          'firstName lastName email'
+        );
+        if (!deptDoc) {
+          return apiError(404, 'Department not found');
+        }
+
+        if (auth.user.role !== 'admin') {
+          if (auth.user.role === 'team-leader' || auth.user.role === 'employee') {
+            const deptScope = await assertHierarchyDepartmentScope(
+              auth.user,
+              deptDoc._id,
+              deptDoc.ancestors || []
+            );
+            if (!deptScope.ok) {
+              return apiError(403, 'Only administrators or delegated department managers may generate department reports');
+            }
+          } else {
+            return apiError(403, 'Forbidden');
+          }
         }
 
         const deptUsers = await User.find({ ...userQuery, department }).select('-password');
         const deptUserIds = deptUsers.map((u) => u._id);
 
-        const deptEvaluations = await Evaluation.find({
+        const rawDeptEvaluations = await Evaluation.find({
           ...query,
-          $or: [
-            { evaluator: { $in: deptUserIds } },
-            { evaluatee: { $in: deptUserIds } },
-          ],
+          evaluatee: { $in: deptUserIds },
+          status: auth.user.role === 'admin' ? { $ne: 'draft' } : { $nin: ['draft', 'rejected'] },
         })
           .populate('task', 'title description category')
           .populate('evaluator', 'firstName lastName email')
           .populate('evaluatee', 'firstName lastName email employeeId')
           .sort({ createdAt: -1 });
+
+        const deptEvaluations = rawDeptEvaluations.map((ev) =>
+          redactEvaluationForActor(ev, auth.user, { peerAnonymity: 'anonymous' })
+        );
 
         const deptTasks = await Task.find({
           ...query,
@@ -192,7 +265,7 @@ export async function POST(request) {
           .sort({ createdAt: -1 });
 
         reportData = {
-          department: await Department.findById(department).populate('manager', 'firstName lastName email'),
+          department: deptDoc,
           users: deptUsers,
           evaluations: deptEvaluations,
           tasks: deptTasks,
@@ -214,6 +287,26 @@ export async function POST(request) {
       default:
         return apiError(400, 'Invalid report type');
     }
+
+    await recordAudit({
+      actor: auth.user,
+      action: 'EVALUATION_REPORT_EXPORTED',
+      targetEntity:
+        reportType === 'user_performance'
+          ? 'User'
+          : reportType === 'team_performance'
+          ? 'Team'
+          : 'Department',
+      targetId:
+        reportType === 'user_performance'
+          ? userId
+          : reportType === 'team_performance'
+          ? team
+          : department,
+      summary: `Generated ${reportType} report payload`,
+      changes: { after: { reportType } },
+      correlationId: getCorrelationId(request),
+    });
 
     return NextResponse.json({
       message: 'Report data generated successfully',

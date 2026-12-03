@@ -43,21 +43,18 @@ export async function GET(request) {
         { evaluatee: actor._id, status: 'approved' },
       ];
     } else if (!orgScope.isAdmin) {
-      const unitUsers = await User.find({
-        $or: [
-          ...(orgScope.effectiveTeamIds.length > 0 ? [{ team: { $in: orgScope.effectiveTeamIds } }] : []),
-          ...(orgScope.managedTreeDeptIds.length > 0
-            ? [{ department: { $in: orgScope.managedTreeDeptIds } }]
-            : []),
-        ],
-      })
-        .select('_id')
-        .lean();
+      const orClauses = [
+        ...(orgScope.effectiveTeamIds.length > 0 ? [{ team: { $in: orgScope.effectiveTeamIds } }] : []),
+        ...(orgScope.managedTreeDeptIds.length > 0
+          ? [{ department: { $in: orgScope.managedTreeDeptIds } }]
+          : []),
+      ];
 
-      if (unitUsers.length === 0 && orgScope.effectiveTeamIds.length === 0) {
+      if (orClauses.length === 0) {
         return apiError(403, 'No organizational scope assigned');
       }
 
+      const unitUsers = await User.find({ $or: orClauses }).select('_id').lean();
       const memberIds = unitUsers.map((u) => u._id);
       query.evaluatee = { $in: memberIds };
     }
