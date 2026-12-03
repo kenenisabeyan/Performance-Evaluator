@@ -1,55 +1,41 @@
 # Phase 04A — Final Readiness Report for Phase 04B (ASTU-EPMS)
 
-**Assessment Date:** 2026-12-03  
-**Reviewed Baseline:** Phase 04A Audit & Architecture Package (5 Deliverables) cross-checked against Phase 01–03 Codebase & Owner Baselines (`DEC-01`–`DEC-09`)  
-**Readiness Status:** **NOT APPROVED — ARCHITECTURE CORRECTIONS REQUIRED**
+**Assessment Date:** 2026-12-03 (Correction Round 2)  
+**Reviewed Package:** All 5 Updated Phase 04A Core Documents (`v2.0`) + 4 Review/Correction/Decision Documents  
+**Readiness Status:** **`CONDITIONALLY APPROVED — OWNER ACTION REQUIRED`**
 
 ---
 
-## 1. Executive Verdict & Rationale
+## 1. Executive Verdict & Supporting Evidence
 
-Phase 04A produced an accurate, evidence-backed audit of existing system failures (`AUD-01`–`AUD-17`) and a clean overall domain decomposition (`EvaluationTemplate`, `EvaluationCycle`, `EvaluationAssignment`, `EvaluationEvidence`, and `Evaluation` v2).
+All **15 architecture defects, contradictions, and policy/security gaps (`COR-01`–`COR-15`)** identified in Round 1 have been resolved in the corrected `v2.0` architecture, API, gap-analysis, and roadmap specifications (14 **RESOLVED**, 1 **PARTIALLY RESOLVED** strictly due to external MongoDB Atlas network whitelisting blocking read-only live DB inspection).
 
-However, **Phase 04B MUST NOT begin directly from the current Phase 04A specifications** because cross-document review revealed **5 P0 Critical Blockers and 6 P1 High-Severity Issues** (`COR-01` through `COR-11`) where the design documents either:
-1. Directly violate the Owner's explicit architectural baselines (`DEC-01` 3-role org mapping, `DEC-02` pre-migration DB evidence gate, `DEC-07` unconfigured grading bands, `DEC-09` unconfigured appeal windows), or
-2. Contain runtime-breaking specification bugs against existing Phase 02/03 models ([models/AuditLog.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/AuditLog.js) `targetEntity` enum missing new entities; [models/Evaluation.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/Evaluation.js) legacy `pre('save')` + `criteria.score required` colliding with `scoringEngine`), or
-3. Omit required API/schema contracts (`customGoals`, multi-step `approve-step`, `/api/evaluations/legacy`) and mis-sequence privacy remediation (`/api/reports/generate-pdf` left unpatched until Phase 04E).
-
-Once the **targeted documentation corrections** (`COR-01`–`COR-15` in [phase04a_architecture_corrections.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04a_architecture_corrections.md)) and the **read-only pre-migration DB inspection (`DEC-02`)** are completed and confirmed, the project can safely transition to **`APPROVED FOR PHASE 04B`**.
+**Why `CONDITIONALLY APPROVED — OWNER ACTION REQUIRED`:**
+1. **Architecture & Specifications Are Phase 04B Ready:** All critical blockers (`AuditLog.targetEntity` expansion, `Evaluation` v2 save-hook & validation isolation, removal of all invented policy defaults, strict 3-role `admin`/`team-leader`/`employee` delegated org-unit authorization preserving `middleware.js` boundaries, immediate Phase 04B `/api/reports/generate-pdf` hardening, `customGoals[]` + `approve-step` contracts, `lockVersion` + existing `withTransaction` reuse, Amharic-capable server PDF evaluation, and 12-part stage gates) are cleanly resolved and internally consistent across all 9 documents.
+2. **External Condition 1 (`DEC-02` Pre-Migration Inspection Blocked):** Read-only inspection of the configured MongoDB Atlas `evaluations` and `tasks` collections returned `BLOCKED — READ-ONLY DATABASE INSPECTION NOT PERFORMED` (`MongooseServerSelectionError` — host IP not whitelisted on Atlas). Under Phase 04B, developers MAY build the new policy-agnostic models, `scoringEngine`, and security fixes safely (`{ schemaVersion: 2 }` isolated from `{ schemaVersion: { $ne: 2 } }`), **but MUST NOT alter existing database records or run any `schemaVersion` backfill script** until the Owner provides Atlas whitelist/snapshot access and completes the 8-step `DEC-02` gate.
+3. **External Condition 2 (Deployment & Policy Approvals Before Later Stages):** Owner/ICT confirmation is needed before Phase 04D on the production `EvidenceStorageProvider` target (`DEC-04`), and ASTU HR confirmation (`REQ-01`–`REQ-17`) is required before seeding official institutional templates or launching production cycles relying on grading bands, approval chains, student evaluations, or appeals.
 
 ---
 
-## 2. Documents Reviewed
+## 2. Final Cross-Check Matrix (All 10 Validation Criteria)
 
-1. [phase04a_existing_system_audit.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04a_existing_system_audit.md) (214 lines)
-2. [phase04a_requirements_gap_analysis.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04a_requirements_gap_analysis.md) (230 lines)
-3. [phase04a_target_architecture.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04a_target_architecture.md) (328 lines)
-4. [phase04a_api_design.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04a_api_design.md) (105 lines)
-5. [phase04a_implementation_roadmap.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04a_implementation_roadmap.md) (125 lines)
-
-Cross-verified directly against codebase files: [models/Evaluation.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/Evaluation.js), [models/AuditLog.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/AuditLog.js), [models/Team.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/Team.js), [models/Department.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/Department.js), [models/User.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/User.js), [models/EmploymentAssignment.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/models/EmploymentAssignment.js), [lib/authz.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/authz.js), [lib/upload.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/upload.js), [middleware.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/middleware.js), [app/api/evaluations/route.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/api/evaluations/route.js), and [app/api/evaluations/[id]/approve/route.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/api/evaluations/%5Bid%5D/approve/route.js).
-
----
-
-## 3. Summary Validation Checklist
-
-| Validation Area | Current Rating | Blocking Findings |
+| Check | Validation Outcome | Evidence / Reference |
 |---|---|---|
-| **A. Data Model Consistency** | **Needs Revision** | Missing `AuditLog.targetEntity` updates (`COR-01`); `Evaluation.pre('save')` & `criteria.score required` conflict (`COR-02`); missing `customGoals` (`COR-08`); `lockVersion` vs `version` & missing transaction boundary (`COR-09`); `rejected` vs unique index conflict (`COR-10`). |
-| **B. Scoring Engine** | **Conditionally Sound** | Requires explicit `Evaluation.pre('save')` bypass for v2 (`COR-02`), empty `performanceBands` support (`COR-03`), deterministic rounding/mixed-scale spec (`COR-12`), and custom-goal weight math fix (`COR-12`). |
-| **C. Evaluation Workflow** | **Needs Revision** | Missing `approve-step` endpoint (`COR-08`), cycle close vs active appeal-window check, and hardcoded appeal defaults violating `DEC-09` (`COR-03`). |
-| **D. Security & Privacy** | **Needs Revision** | `DEC-01` 3-role vs `Department.manager` / `middleware.js` resolution gap (`COR-04`); deferred `/api/reports/generate-pdf` privacy fix (`COR-06`); incomplete anonymity vs confidentiality spec & evidence redaction (`COR-07`). |
-| **E. API Design** | **Needs Revision** | Missing `customGoals`, `approve-step`, and `legacy` endpoints (`COR-08`); inconsistent pagination envelope (`COR-15`); unsafe `410` deprecation timing (`COR-11`). |
-| **F. Migration & Compatibility** | **Blocked (`DEC-02`)** | Must execute read-only DB baseline audit + backup/dry-run/rollback design and mandate `{ schemaVersion: { $ne: 2 } }` query partitioning before any backfill (`COR-05`). |
-| **G. Reporting & Exports** | **Needs Revision** | Needs PDF engine evaluation including Ethiopic/Amharic Unicode support (`COR-14`) and Phase 04B security fix for `generate-pdf` (`COR-06`). |
-| **H. Implementation Roadmap** | **Needs Revision** | Missing per-stage Migration, Security, Rollback, and inter-stage Owner Approval Gates (`COR-15`). |
+| 1. All 9 Phase 04A docs cross-checked | **PASS** | `phase04a_*` `v2.0` synchronized with zero contradictions. |
+| 2. `COR-01` through `COR-15` verified individually | **14 RESOLVED / 1 PARTIALLY RESOLVED** | Detailed section citations in [phase04a_architecture_corrections.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04a_architecture_corrections.md). |
+| 3. Owner Decisions `DEC-01`–`DEC-09` enforced | **PASS** | Verified in [phase04a_owner_decision_register.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04a_owner_decision_register.md) §1. |
+| 4. Zero unapproved HR policies made defaults | **PASS** | `performanceBands: []`, `appealConfig.enabled: false`, `windowDays: null`, `approvalChainTemplate: []`, `minPeersForAggregate: null`, `minGroupSizeForStats: null`, `enableStudentEvaluation: false`. |
+| 5. API & Model consistency verified | **PASS** | `lockVersion`, `{ items, pagination }`, `superseded`, `customGoals[]`, `approve-step`, `/legacy`, and `withTransaction` ([lib/mongodb.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/mongodb.js)) match 1:1. |
+| 6. Legacy data protection verified | **PASS** | Query isolation (`{ schemaVersion: 2 }` vs `{ schemaVersion: { $ne: 2 } }`) prevents treating uninspected legacy records as Phase 04 finalized results. |
+| 7. Migration gated by inspection & approval | **PASS (`DEC-02` Disclosed)** | Live inspection explicitly disclosed as **`BLOCKED`**; 8-step gate prevents premature backfill. |
+| 8. Security & Privacy corrections verified | **PASS** | Phase 04B `/api/reports/generate-pdf` hardening (`COR-06`), peer anonymity vs confidentiality + peer evidence download block (`COR-07`), and API-side `blindSupervisorUntilSelfSubmitted` (`COR-08`). |
+| 9. Roadmap stage gates verified | **PASS** | Every stage (`04B`–`04E`) includes all 12 mandatory sections and inter-stage Owner gates in [phase04a_implementation_roadmap.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04a_implementation_roadmap.md). |
+| 10. Zero source code / DB modifications | **PASS** | `git diff --name-only` returned empty; read-only DB probe performed zero writes. |
 
 ---
 
-## 4. Gate Criteria to Flip Status to `APPROVED FOR PHASE 04B`
+## 3. Conditions for Proceeding to Phase 04B
 
-Before unlocking Phase 04B coding, complete these exact steps:
-1. **Revise the Phase 04A Specification Docs** to resolve all **P0 (`COR-01`–`COR-05`) and P1 (`COR-06`–`COR-11`)** items cleanly (plus P2 `COR-12`–`COR-15` recommended).
-2. **Execute Read-Only Pre-Migration Database Inspection (`DEC-02`)** on existing MongoDB `evaluations` and `tasks` collections (counts, status distribution, representative anonymized sample inspection) without altering any records.
-3. **Record Owner Technical Confirmation** on the updated `EvidenceStorageProvider` target (production object storage vs local dev `COR-13`) and Phase 04E `PdfRenderer` strategy (`pdfkit + Noto Sans Ethiopic` vs alternatives `COR-14`).
-4. **Confirm Scope of Phase 04B Implementation** remains isolated to core models, `scoringEngine`, template/cycle/assignment APIs, and legacy privacy/security hardening — with **zero ASTU HR policy values hardcoded** (`REQ-01`–`REQ-17` remain strictly policy-configurable).
+1. **Owner Sign-Off on Conditional Phase 04B Scope:** Authorize Phase 04B engineers to implement new Phase 04 schemas, `scoringEngine`, template/cycle/assignment APIs, delegated `assertEvaluationScope()`, and immediate legacy security fixes (`/api/evaluations`, `/approve`, `/api/reports/generate-pdf`) **with zero modifications to existing DB records**.
+2. **Pre-Backfill `DEC-02` Action:** Whitelist inspection IP / provide MongoDB snapshot so the 8-step read-only legacy data audit completes before any `scripts/migrate-phase04.mjs` write runs.
+3. **Upcoming Stage Gates:** Supply `EvidenceStorageProvider` deployment config before Phase 04D (Gate 2) and official ASTU HR templates/bands/letterhead prior to Phase 04E/production rollout (Gate 3 / Cycle Launch).
