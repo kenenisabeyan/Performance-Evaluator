@@ -47,7 +47,9 @@ const { GET: listCyclesGet, POST: createCyclePost } = await import(
 );
 const { PATCH: patchCyclePatch } = await import('@/app/api/evaluation-cycles/[id]/route');
 const { POST: launchCyclePost } = await import('@/app/api/evaluation-cycles/[id]/launch/route');
-const { GET: listAssignmentsGet } = await import('@/app/api/evaluation-assignments/route');
+const { GET: listAssignmentsGet, POST: createAssignmentPost } = await import(
+  '@/app/api/evaluation-assignments/route'
+);
 const { GET: getAssignmentGet } = await import('@/app/api/evaluation-assignments/[id]/route');
 const { PUT: putGoals } = await import('@/app/api/evaluation-assignments/[id]/goals/route');
 const { POST: saveDraftPost } = await import('@/app/api/evaluations/save-draft/route');
@@ -55,6 +57,9 @@ const { GET: listEvalsGet } = await import('@/app/api/evaluations/route');
 const { GET: legacyEvalsGet } = await import('@/app/api/evaluations/legacy/route');
 const { POST: approveEvalPost } = await import('@/app/api/evaluations/[id]/approve/route');
 const { POST: generatePdfPost } = await import('@/app/api/reports/generate-pdf/route');
+const { POST: selfSubmitPost } = await import('@/app/api/self-evaluation/submit/route');
+const { POST: peerSubmitPost } = await import('@/app/api/peer-evaluation/submit/route');
+const { GET: empResultsGet } = await import('@/app/api/employee/evaluation-results/route');
 
 function waitForPort(proc, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
@@ -991,5 +996,371 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
     );
     const blindView = await blindViewRes.json();
     assert.equal(blindView.blindSelfEvaluationMasked, true);
+  });
+
+  it('7. Verifies schema/MongoDB index normalization (schemaVersion: 1), parallel concurrency & DB duplicate protection, and admin self-goal SoD', async () => {
+    // 1) Verify schema & actual MongoDB collection index direction (schemaVersion: 1) + v2 partial unique index preserved
+    const schemaIdxEntries = Evaluation.schema.indexes();
+    const hasNormalizedV2Lookup = schemaIdxEntries.some(
+      ([keys]) =>
+        keys.evaluationAssignment === 1 && keys.componentKey === 1 && keys.schemaVersion === 1
+    );
+    assert.equal(hasNormalizedV2Lookup, true);
+
+    const dbIndexes = await Evaluation.collection.indexes();
+    const dbV2Lookup = dbIndexes.find(
+      (idx) =>
+        idx.key?.evaluationAssignment === 1 &&
+        idx.key?.componentKey === 1 &&
+        idx.key?.schemaVersion === 1
+    );
+    assert.ok(dbV2Lookup);
+
+    const dbV2Unique = dbIndexes.find(
+      (idx) =>
+        idx.unique === true &&
+        idx.partialFilterExpression?.schemaVersion === 2 &&
+        idx.partialFilterExpression?.isActive === true &&
+        idx.partialFilterExpression?.superseded === false
+    );
+    assert.ok(dbV2Unique);
+
+    // Prepare published template & active cycle
+    setSessionFor(adminUser);
+    const tpl = await (
+      await createTemplatePost(
+        makeJsonReq('http://localhost/api/evaluation-templates', 'POST', makeValidTemplateBody())
+      )
+    ).json();
+    await publishTemplatePost(
+      makeJsonReq(`http://localhost/api/evaluation-templates/${tpl._id}/publish`, 'POST', {
+        lockVersion: tpl.lockVersion,
+      }),
+      { params: Promise.resolve({ id: tpl._id.toString() }) }
+    );
+
+    const cycle = await (
+      await createCyclePost(
+        makeJsonReq('http://localhost/api/evaluation-cycles', 'POST', {
+          code: '2026-CONCUR',
+          name: 'Concurrency Cycle',
+          cycleType: 'semester',
+          periodStart: '2026-01-01',
+          periodEnd: '2026-06-30',
+          eligibilityRules: { unitIds: [deptOther._id] },
+        })
+      )
+    ).json();
+    await launchCyclePost(
+      makeJsonReq(`http://localhost/api/evaluation-cycles/${cycle._id}/launch`, 'POST', {
+        lockVersion: cycle.lockVersion,
+      }),
+      { params: Promise.resolve({ id: cycle._id.toString() }) }
+    );
+
+    // 2) Parallel Promise.all assignment enrollment for same cycle + evaluatee -> exactly 1 active record!
+    const parallelAssignReqs = [1, 2, 3].map(() =>
+      createAssignmentPost(
+        makeJsonReq('http://localhost/api/evaluation-assignments', 'POST', {
+          cycleId: cycle._id.toString(),
+          evaluateeId: empA1._id.toString(),
+          templateId: tpl._id.toString(),
+        })
+      )
+    );
+    const assignResponses = await Promise.all(parallelAssignReqs);
+    const assignStatuses = assignResponses.map((r) => r.status).sort();
+    assert.deepEqual(assignStatuses, [201, 409, 409]);
+    const activeAssignCount = await EvaluationAssignment.countDocuments({
+      cycle: cycle._id,
+      evaluatee: empA1._id,
+      isActive: true,
+    });
+    assert.equal(activeAssignCount, 1);
+
+    // Direct parallel Model.create proves MongoDB partial unique index itself enforces uniqueness (E11000)
+    const directAssignResults = await Promise.allSettled([
+      EvaluationAssignment.create({
+        cycle: cycle._id,
+        evaluatee: empA2._id,
+        template: tpl._id,
+        templateVersion: tpl.version,
+        orgSnapshot: { department: deptCSE._id },
+        templateSnapshot: { ratingScale: tpl.ratingScale, components: tpl.components },
+      }),
+      EvaluationAssignment.create({
+        cycle: cycle._id,
+        evaluatee: empA2._id,
+        template: tpl._id,
+        templateVersion: tpl.version,
+        orgSnapshot: { department: deptCSE._id },
+        templateSnapshot: { ratingScale: tpl.ratingScale, components: tpl.components },
+      }),
+    ]);
+    assert.equal(directAssignResults.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.equal(directAssignResults.filter((r) => r.status === 'rejected').length, 1);
+
+    // 3) Admin cannot self-approve their own custom goals (strict SoD)
+    const adminAssign = await (
+      await createAssignmentPost(
+        makeJsonReq('http://localhost/api/evaluation-assignments', 'POST', {
+          cycleId: cycle._id.toString(),
+          evaluateeId: adminUser._id.toString(),
+          templateId: tpl._id.toString(),
+        })
+      )
+    ).json();
+    const adminSelfGoalRes = await putGoals(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${adminAssign._id}/goals`, 'PUT', {
+        lockVersion: adminAssign.lockVersion,
+        componentKey: 'supervisor',
+        action: 'approve',
+        goals: [{ goalId: 'g_adm', title: 'Own Goal', weight: 30 }],
+      }),
+      { params: Promise.resolve({ id: adminAssign._id.toString() }) }
+    );
+    assert.equal(adminSelfGoalRes.status, 403);
+
+    // Concurrent lockVersion PATCH conflict on goals (with empA1 assignment)
+    const empAssign = await EvaluationAssignment.findOne({ cycle: cycle._id, evaluatee: empA1._id });
+    setSessionFor(deanUser);
+    const [gRes1, gRes2] = await Promise.all([
+      putGoals(
+        makeJsonReq(`http://localhost/api/evaluation-assignments/${empAssign._id}/goals`, 'PUT', {
+          lockVersion: empAssign.lockVersion,
+          componentKey: 'supervisor',
+          action: 'approve',
+          goals: [{ goalId: 'g1', title: 'Concurrent Goal 1', weight: 30 }],
+        }),
+        { params: Promise.resolve({ id: empAssign._id.toString() }) }
+      ),
+      putGoals(
+        makeJsonReq(`http://localhost/api/evaluation-assignments/${empAssign._id}/goals`, 'PUT', {
+          lockVersion: empAssign.lockVersion,
+          componentKey: 'supervisor',
+          action: 'approve',
+          goals: [{ goalId: 'g2', title: 'Concurrent Goal 2', weight: 30 }],
+        }),
+        { params: Promise.resolve({ id: empAssign._id.toString() }) }
+      ),
+    ]);
+    assert.deepEqual([gRes1.status, gRes2.status].sort(), [200, 409]);
+
+    // 4) Simultaneous save-draft requests for same unique (assignment, componentKey, evaluator) -> single DB doc!
+    setSessionFor(empA1);
+    const draftResponses = await Promise.all([
+      saveDraftPost(
+        makeJsonReq('http://localhost/api/evaluations/save-draft', 'POST', {
+          assignmentId: empAssign._id.toString(),
+          componentKey: 'self',
+          criteriaResponses: [{ criterionKey: 'c_self', rawRating: 3 }],
+        })
+      ),
+      saveDraftPost(
+        makeJsonReq('http://localhost/api/evaluations/save-draft', 'POST', {
+          assignmentId: empAssign._id.toString(),
+          componentKey: 'self',
+          criteriaResponses: [{ criterionKey: 'c_self', rawRating: 4 }],
+        })
+      ),
+    ]);
+    assert.ok(draftResponses.every((r) => [200, 409].includes(r.status)));
+    const draftDbCount = await Evaluation.countDocuments({
+      schemaVersion: 2,
+      evaluationAssignment: empAssign._id,
+      evaluator: empA1._id,
+      componentKey: 'self',
+      isActive: true,
+      superseded: false,
+    });
+    assert.equal(draftDbCount, 1);
+
+    // Direct parallel Evaluation.create proves the MongoDB v2 partial unique index itself enforces uniqueness (E11000)
+    const directEvalResults = await Promise.allSettled([
+      Evaluation.create({
+        schemaVersion: 2,
+        cycle: cycle._id,
+        evaluationAssignment: empAssign._id,
+        template: tpl._id,
+        templateVersion: tpl.version,
+        componentKey: 'supervisor',
+        evaluator: teamLeaderA._id,
+        evaluatee: empA1._id,
+        evaluationType: 'supervisor',
+        evaluationPeriod: { startDate: cycle.periodStart, endDate: cycle.periodEnd },
+        criteria: [{ criterionKey: 'c_sup', criterion: 'Core', weight: 70, rawRating: 4, normalizedScore: 100, score: 100 }],
+        overallScore: 100,
+        status: 'submitted',
+      }),
+      Evaluation.create({
+        schemaVersion: 2,
+        cycle: cycle._id,
+        evaluationAssignment: empAssign._id,
+        template: tpl._id,
+        templateVersion: tpl.version,
+        componentKey: 'supervisor',
+        evaluator: teamLeaderA._id,
+        evaluatee: empA1._id,
+        evaluationType: 'supervisor',
+        evaluationPeriod: { startDate: cycle.periodStart, endDate: cycle.periodEnd },
+        criteria: [{ criterionKey: 'c_sup', criterion: 'Core', weight: 70, rawRating: 3, normalizedScore: 75, score: 75 }],
+        overallScore: 75,
+        status: 'submitted',
+      }),
+    ]);
+    assert.equal(directEvalResults.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.equal(directEvalResults.filter((r) => r.status === 'rejected').length, 1);
+    assert.match(
+      String(directEvalResults.find((r) => r.status === 'rejected')?.reason?.message || ''),
+      /E11000|duplicate/i
+    );
+
+    // 5) GET /api/evaluations hides empA1's private draft from non-authors (teamLeaderA and admin)
+    setSessionFor(adminUser);
+    const adminDraftList = await (
+      await listEvalsGet(new Request(`http://localhost/api/evaluations?assignmentId=${empAssign._id}`))
+    ).json();
+    assert.equal(adminDraftList.length, 0);
+  });
+
+  it('8. Hardens legacy /self-evaluation/submit & /peer-evaluation/submit (AUD-03) and restricts /api/employee/evaluation-results to approved legacy records', async () => {
+    // Authoritative Task in DB for self evaluation
+    const selfTask = await Task.create({
+      title: 'Deliver Research Report',
+      description: 'Submit quarterly report',
+      assignedTo: empA1._id,
+      assignedBy: teamLeaderA._id,
+      team: teamA._id,
+      department: deptCSE._id,
+      category: 'self_evaluation',
+      maxScore: 100,
+    });
+
+    setSessionFor(empA1);
+
+    // 1) Self evaluation with 1-4 Likert rank=4 MUST normalize to 100%, NOT 4%
+    const rankSelfRes = await selfSubmitPost(
+      makeJsonReq('http://localhost/api/self-evaluation/submit', 'POST', {
+        userId: empA1._id.toString(),
+        year: 2026,
+        tasks: [{ id: selfTask._id.toString(), name: selfTask.title, weight: 100, rank: 4 }],
+      })
+    );
+    assert.equal(rankSelfRes.status, 201);
+    const rankSelfBody = await rankSelfRes.json();
+    assert.equal(rankSelfBody.overallScore, 100);
+    const savedSelf = await Evaluation.findById(rankSelfBody.evaluationId);
+    assert.equal(savedSelf.schemaVersion, 1);
+    assert.equal(savedSelf.criteria[0].rawRating, 4);
+    assert.equal(savedSelf.criteria[0].score, 100);
+
+    // 2) Ad-hoc table form { no, task, score }: `no` serial numbers (1, 99) MUST NOT become weights!
+    const tableSelfRes = await selfSubmitPost(
+      makeJsonReq('http://localhost/api/self-evaluation/submit', 'POST', {
+        year: 2026,
+        tasks: [
+          { no: 1, task: 'Item 1', score: 80 },
+          { no: 99, task: 'Item 2', score: 100 },
+        ],
+      })
+    );
+    assert.equal(tableSelfRes.status, 201);
+    const tableSelfBody = await tableSelfRes.json();
+    assert.equal(tableSelfBody.overallScore, 90);
+    const savedTableSelf = await Evaluation.findById(tableSelfBody.evaluationId);
+    assert.equal(savedTableSelf.criteria[0].weight, 50);
+    assert.equal(savedTableSelf.criteria[1].weight, 50);
+
+    // 3) Malformed inputs, tampered weights, client overallScore overrides MUST reject (422)
+    const badRankRes = await selfSubmitPost(
+      makeJsonReq('http://localhost/api/self-evaluation/submit', 'POST', {
+        year: 2026,
+        tasks: [{ id: selfTask._id.toString(), name: selfTask.title, weight: 100, rank: 5 }],
+      })
+    );
+    assert.equal(badRankRes.status, 422);
+
+    const tamperedWeightRes = await selfSubmitPost(
+      makeJsonReq('http://localhost/api/self-evaluation/submit', 'POST', {
+        year: 2026,
+        tasks: [{ id: selfTask._id.toString(), name: selfTask.title, weight: 5, rank: 4 }],
+      })
+    );
+    assert.equal(tamperedWeightRes.status, 422);
+
+    const clientScoreTamper = await selfSubmitPost(
+      makeJsonReq('http://localhost/api/self-evaluation/submit', 'POST', {
+        year: 2026,
+        overallScore: 99,
+        tasks: [{ no: 1, task: 'X', score: 50 }],
+      })
+    );
+    assert.equal(clientScoreTamper.status, 422);
+
+    // 4) Peer submit with authoritative peer_evaluation Task criterion + 1-4 normalization
+    const peerTask = await Task.create({
+      title: 'Peer Review Criteria',
+      description: 'Teamwork',
+      assignedTo: empA2._id,
+      assignedBy: teamLeaderA._id,
+      team: teamA._id,
+      department: deptCSE._id,
+      category: 'peer_evaluation',
+      evaluationCriteria: [
+        { criterion: 'Communication', weight: 60 },
+        { criterion: 'Reliability', weight: 40 },
+      ],
+    });
+
+    const peerRankRes = await peerSubmitPost(
+      makeJsonReq('http://localhost/api/peer-evaluation/submit', 'POST', {
+        evaluateeId: empA2._id.toString(),
+        year: 2026,
+        tasks: [
+          { id: `${peerTask._id}-0`, name: 'Communication', weight: 60, rank: 4 },
+          { id: `${peerTask._id}-1`, name: 'Reliability', weight: 40, rank: 2 },
+        ],
+      })
+    );
+    assert.equal(peerRankRes.status, 201);
+    const peerBody = await peerRankRes.json();
+    assert.equal(peerBody.overallScore, 80); // 100*0.6 + 50*0.4 = 80
+
+    // Tampered criterion weight against peerTask rejects (422) & malformed score rejects (422)
+    const peerTamperedWeight = await peerSubmitPost(
+      makeJsonReq('http://localhost/api/peer-evaluation/submit', 'POST', {
+        evaluateeId: empA2._id.toString(),
+        year: 2026,
+        tasks: [{ id: `${peerTask._id}-0`, name: 'Communication', weight: 99, rank: 4 }],
+      })
+    );
+    assert.equal(peerTamperedWeight.status, 422);
+
+    const peerOutOfRangeScore = await peerSubmitPost(
+      makeJsonReq('http://localhost/api/peer-evaluation/submit', 'POST', {
+        evaluateeId: empA2._id.toString(),
+        year: 2026,
+        tasks: [{ no: 1, task: 'Bad Score', score: 140 }],
+      })
+    );
+    assert.equal(peerOutOfRangeScore.status, 422);
+
+    // Verify AuditLog written for legacy submit
+    const submitAuditCount = await AuditLog.countDocuments({
+      action: 'EVALUATION_SUBMITTED',
+      targetEntity: 'Evaluation',
+    });
+    assert.ok(submitAuditCount >= 3);
+
+    // 5) /api/employee/evaluation-results does NOT leak unreleased 'submitted' peer score to empA2!
+    setSessionFor(empA2);
+    const unreleasedRes = await (await empResultsGet()).json();
+    assert.equal(unreleasedRes.evaluation, null);
+
+    // Once approved, approved legacy result becomes visible cleanly
+    await Evaluation.findByIdAndUpdate(peerBody.evaluationId, { status: 'approved' });
+    const approvedRes = await (await empResultsGet()).json();
+    assert.ok(approvedRes.evaluation);
+    assert.equal(approvedRes.evaluation.peerMark, 80);
   });
 });

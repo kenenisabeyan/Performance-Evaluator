@@ -13,12 +13,13 @@ import {
   toIdString,
 } from '@/lib/authz';
 import { recordAudit, getCorrelationId } from '@/lib/audit';
-import { isValidObjectId } from '@/lib/validation';
+import { isValidObjectId, sanitizeString } from '@/lib/validation';
 import {
   canEvaluateeViewEvaluationStatus,
   redactEvaluationForActor,
   sanitizeAuditContext,
 } from '@/lib/evaluation/privacy';
+import { normalizeLegacyCriteria } from '@/lib/evaluation/legacySubmission';
 
 const VALID_EVAL_STATUSES = [
   'draft',
@@ -166,6 +167,11 @@ export async function GET(request) {
       const isEvaluatee = toIdString(ev.evaluatee?._id || ev.evaluatee) === orgScope.actorId;
       const isEvaluator = toIdString(ev.evaluator?._id || ev.evaluator) === orgScope.actorId;
 
+      // Drafts are private to their author (evaluator) regardless of manager/admin role
+      if (ev.status === 'draft' && !isEvaluator) {
+        continue;
+      }
+
       if (!orgScope.isAdmin && isEvaluatee && !isEvaluator) {
         const isV2 = ev.schemaVersion === 2;
         if (isV2 && !canEvaluateeViewEvaluationStatus(ev)) {
@@ -209,6 +215,14 @@ export async function POST(request) {
       recommendations,
     } = body || {};
 
+    if (body?.overallScore !== undefined && body?.overallScore !== null) {
+      return apiError(422, 'Client-supplied overallScore is prohibited; scores are calculated server-side');
+    }
+
+    if (body?.evaluator && String(body.evaluator) !== toIdString(auth.user._id)) {
+      return apiError(403, 'Forbidden: cannot spoof evaluator identity');
+    }
+
     if (!evaluatee || !isValidObjectId(String(evaluatee))) {
       return apiError(400, 'Valid evaluatee ID is required');
     }
@@ -220,6 +234,15 @@ export async function POST(request) {
     if (!Array.isArray(criteria) || criteria.length === 0) {
       return apiError(422, 'Evaluation criteria array is required');
     }
+
+    const { criteria: validatedCriteria } = normalizeLegacyCriteria(
+      criteria.map((c) => ({
+        criterion: c?.criterion,
+        weight: c?.weight,
+        score: c?.score,
+        rank: c?.rank,
+      }))
+    );
 
     if (!evaluationPeriod?.startDate || !evaluationPeriod?.endDate) {
       return apiError(422, 'evaluationPeriod startDate and endDate are required');
@@ -299,7 +322,10 @@ export async function POST(request) {
         startDate: new Date(evaluationPeriod.startDate),
         endDate: new Date(evaluationPeriod.endDate),
       },
-      criteria,
+      criteria: validatedCriteria.map((c, idx) => ({
+        ...c,
+        comment: criteria[idx]?.comment ? sanitizeString(String(criteria[idx].comment), 500) : undefined,
+      })),
       strengths: Array.isArray(strengths) ? strengths : [],
       areasForImprovement: Array.isArray(areasForImprovement) ? areasForImprovement : [],
       recommendations: Array.isArray(recommendations) ? recommendations : [],

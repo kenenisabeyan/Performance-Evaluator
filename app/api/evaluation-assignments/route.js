@@ -22,6 +22,17 @@ import {
   redactAssignmentForActor,
 } from '@/lib/evaluation/privacy';
 
+const VALID_OVERALL_STATUSES = [
+  'pending',
+  'in_progress',
+  'submitted',
+  'under_review',
+  'approved',
+  'finalized',
+  'appealed',
+  'appeal_resolved',
+];
+
 export async function GET(request) {
   try {
     const auth = await requireAuth();
@@ -44,6 +55,9 @@ export async function GET(request) {
       query.cycle = cycleId;
     }
     if (status) {
+      if (!VALID_OVERALL_STATUSES.includes(status)) {
+        return apiError(400, 'Invalid assignment overallStatus filter');
+      }
       query.overallStatus = status;
     }
     if (departmentId) {

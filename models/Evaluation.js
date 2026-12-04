@@ -264,7 +264,7 @@ evaluationSchema.index(
     partialFilterExpression: { schemaVersion: 2, isActive: true, superseded: false },
   }
 );
-evaluationSchema.index({ evaluationAssignment: 1, componentKey: 1, schemaVersion: 2 });
+evaluationSchema.index({ evaluationAssignment: 1, componentKey: 1, schemaVersion: 1 });
 
 const Evaluation = mongoose.models.Evaluation || mongoose.model('Evaluation', evaluationSchema);
 

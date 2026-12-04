@@ -274,4 +274,145 @@ describe('Phase 04B Scoring Engine Unit Tests', () => {
     assert.equal(resolvePerformanceBand(59.99, configured), 'Tier 1');
     assert.equal(resolvePerformanceBand(60, configured), 'Tier 2');
   });
+
+  it('7. computeCompositeScore enforces minRaters thresholds and handles renormalize component weights cleanly', () => {
+    const tpl = makeBaseTemplate();
+    tpl.components[1].minRaters = 2; // Peer requires >= 2 approved raters
+
+    const onePeerEvals = [
+      { _id: 'e1', componentKey: 'supervisor', status: 'approved', isActive: true, overallScore: 90 },
+      { _id: 'e2', componentKey: 'peer', status: 'approved', isActive: true, overallScore: 80 },
+      { _id: 'e4', componentKey: 'self', status: 'approved', isActive: true, overallScore: 88 },
+    ];
+
+    assert.throws(
+      () => computeCompositeScore({ templateSnapshot: tpl, evaluations: onePeerEvals }),
+      /requires at least 2 approved evaluation/
+    );
+
+    // Non-strict missingComponentPolicy (renormalize) with insufficient peer raters still computes weighted average deterministically
+    const renormTpl = makeBaseTemplate({ missingComponentPolicy: 'renormalize' });
+    renormTpl.components[1].minRaters = 2;
+    const renormOut = computeCompositeScore({
+      templateSnapshot: renormTpl,
+      evaluations: onePeerEvals.slice(0, 2), // supervisor(60) + peer(25)
+    });
+    assert.equal(renormOut.compositeScore, 87.06); // (90*0.6 + 80*0.25)/0.85 = 87.058824 -> 87.06
+    assert.equal(renormOut.componentScores[0].weightedContribution, 63.53); // 90 * (60/85) = 63.5294
+    assert.equal(renormOut.componentScores[1].weightedContribution, 23.53); // 80 * (25/85) = 23.5294
+  });
+
+  it('8. scoreComponentSubmission incorporates approved/locked customGoals and excludes draft/rejected/other-component goals', () => {
+    const tpl = makeBaseTemplate();
+    tpl.components[0].allowCustomGoals = true;
+    tpl.components[0].maxCustomGoalWeight = 40;
+    tpl.components[0].sections[0].criteria = [
+      { criterionKey: 'c1', title: 'Delivery', weight: 60, requiresEvidence: false },
+    ];
+
+    const customGoals = [
+      { goalId: 'g_app', componentKey: 'supervisor', title: 'Approved Goal', weight: 25, status: 'approved' },
+      { goalId: 'g_lock', componentKey: 'supervisor', title: 'Locked Goal', weight: 15, status: 'locked' },
+      { goalId: 'g_draft', componentKey: 'supervisor', title: 'Draft Goal', weight: 10, status: 'draft' },
+      { goalId: 'g_rej', componentKey: 'supervisor', title: 'Rejected Goal', weight: 20, status: 'rejected' },
+      { goalId: 'g_other', componentKey: 'self', title: 'Wrong Component Goal', weight: 20, status: 'approved' },
+    ];
+
+    // c1 (max=4 -> 100%, w=60), g_app (3 -> 75%, w=25), g_lock (2 -> 50%, w=15) => 60 + 18.75 + 7.5 = 86.25
+    const scored = scoreComponentSubmission({
+      templateSnapshot: tpl,
+      componentKey: 'supervisor',
+      customGoals,
+      responses: [
+        { criterionKey: 'c1', rawRating: 4 },
+        { criterionKey: 'g_app', rawRating: 3 },
+        { criterionKey: 'g_lock', rawRating: 2 },
+      ],
+      allowPartialDraft: false,
+    });
+    assert.equal(scored.overallScore, 86.25);
+    assert.equal(scored.criteria.length, 3);
+
+    // Attempting to submit response for unapproved/rejected/other-component goal rejects
+    assert.throws(
+      () =>
+        scoreComponentSubmission({
+          templateSnapshot: tpl,
+          componentKey: 'supervisor',
+          customGoals,
+          responses: [
+            { criterionKey: 'c1', rawRating: 4 },
+            { criterionKey: 'g_app', rawRating: 3 },
+            { criterionKey: 'g_lock', rawRating: 2 },
+            { criterionKey: 'g_draft', rawRating: 4 },
+          ],
+          allowPartialDraft: false,
+        }),
+      /Unknown criterionKey/
+    );
+
+    // Approved goals failing to reach maxCustomGoalWeight rejected on submit
+    assert.throws(
+      () =>
+        scoreComponentSubmission({
+          templateSnapshot: tpl,
+          componentKey: 'supervisor',
+          customGoals: [customGoals[0]], // only 25% vs 40% required
+          responses: [
+            { criterionKey: 'c1', rawRating: 4 },
+            { criterionKey: 'g_app', rawRating: 4 },
+          ],
+          allowPartialDraft: false,
+        }),
+      /must match component custom goal allowance/
+    );
+  });
+
+  it('9. Production MongoDB connect options disable autoIndex and legacy submission normalization prevents AUD-03 weight/score bugs', async () => {
+    const prevEnv = process.env.NODE_ENV;
+    try {
+      process.env.MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27031/test';
+      const { getMongoConnectOptions } = await import('@/lib/mongodb');
+      const { normalizeLegacyCriteria } = await import('@/lib/evaluation/legacySubmission');
+
+      process.env.NODE_ENV = 'production';
+      assert.equal(getMongoConnectOptions().autoIndex, false);
+
+      process.env.NODE_ENV = 'test';
+      assert.equal(getMongoConnectOptions().autoIndex, true);
+
+      // Table form { no, task, score }: row serial `no` NEVER becomes weight!
+      const tableResult = normalizeLegacyCriteria([
+        { no: 1, task: 'Item 1', score: 80 },
+        { no: 99, task: 'Item 2', score: 100 },
+      ]);
+      assert.equal(tableResult.criteria[0].weight, 50);
+      assert.equal(tableResult.criteria[1].weight, 50);
+      assert.equal(tableResult.overallScore, 90);
+
+      // Rank form (1-4 Likert): normalized onto 0-100 scale, never stored as 4%
+      const rankResult = normalizeLegacyCriteria([
+        { id: 't1', name: 'Criteria A', weight: 60, rank: 4 },
+        { id: 't2', name: 'Criteria B', weight: 40, rank: 2 },
+      ]);
+      assert.equal(rankResult.criteria[0].score, 100);
+      assert.equal(rankResult.criteria[1].score, 50);
+      assert.equal(rankResult.overallScore, 80);
+
+      // Rejects invalid rank (0 or 5), out-of-range score, and tampered Task weight
+      assert.throws(() => normalizeLegacyCriteria([{ name: 'X', weight: 100, rank: 0 }]), ScoringValidationError);
+      assert.throws(() => normalizeLegacyCriteria([{ name: 'X', weight: 100, rank: 5 }]), ScoringValidationError);
+      assert.throws(() => normalizeLegacyCriteria([{ task: 'X', score: 150 }]), ScoringValidationError);
+      assert.throws(() => normalizeLegacyCriteria([{ task: 'X', score: -1 }]), ScoringValidationError);
+      assert.throws(
+        () =>
+          normalizeLegacyCriteria([{ id: 't1', name: 'Criteria A', weight: 99, rank: 4 }], {
+            tasksById: new Map([['t1', { maxScore: 50 }]]),
+          }),
+        /does not match authoritative task weight/
+      );
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+    }
+  });
 });

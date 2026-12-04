@@ -10,9 +10,12 @@ export async function GET() {
 
     await connectDB();
 
+    // Legacy self-service summary: restrict strictly to approved schemaVersion != 2 records
+    // so evaluatees never view unreleased (draft/submitted/reviewed) evaluations or Phase 04 v2 records
     const evaluations = await Evaluation.find({
       evaluatee: auth.user._id,
-      status: { $in: ['submitted', 'reviewed', 'approved'] },
+      schemaVersion: { $ne: 2 },
+      status: 'approved',
       isActive: true,
     })
       .populate('evaluator', 'firstName lastName')

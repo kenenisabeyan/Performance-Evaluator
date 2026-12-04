@@ -60,9 +60,9 @@ export async function PUT(request, { params }) {
     const evaluateeId = toIdString(assignment.evaluatee);
     const isEvaluatee = actorId === evaluateeId;
 
-    // Evaluatees cannot self-approve their own custom goals (COR-08)
-    if (action === 'approve' && isEvaluatee && auth.user.role !== 'admin') {
-      return apiError(403, 'Evaluatees cannot approve their own custom goals');
+    // Strict separation of duties: no user (including admin) can self-approve their own custom goals (COR-08)
+    if (action === 'approve' && isEvaluatee) {
+      return apiError(403, 'Employees cannot approve their own custom goals');
     }
 
     if (assignment.lockVersion !== lockVersion) {
