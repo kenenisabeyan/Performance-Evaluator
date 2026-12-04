@@ -93,6 +93,10 @@ describe('Phase 04B Scoring Engine Unit Tests', () => {
     assert.equal(roundHalfUp(83.335, 2), 83.34);
     assert.equal(roundHalfUp(75.555, 1), 75.6);
     assert.equal(roundHalfUp(75.5, 0), 76);
+    assert.equal(roundHalfUp(0, 2), 0);
+    assert.equal(roundHalfUp(12.3455, 3), 12.346);
+    assert.equal(roundHalfUp(12.3454, 3), 12.345);
+    assert.equal(roundHalfUp(-1.005, 2), -1.01);
   });
 
   it('2. validateTemplateStructure allows unconfigured performanceBands ([]) and enforces weight invariants', () => {
@@ -141,13 +145,17 @@ describe('Phase 04B Scoring Engine Unit Tests', () => {
     assert.equal(normalizeRawRating(5, anchoredScale), 100);
 
     const pctScale = { scaleType: 'percentage', min: 0, max: 100, step: 0.5, normalizationMode: 'percentage' };
+    assert.equal(normalizeRawRating(0, pctScale), 0);
     assert.equal(normalizeRawRating(88.5, pctScale), 88.5);
+    assert.equal(normalizeRawRating(100, pctScale), 100);
 
     // Invalid bounds and non-aligned step
     assert.throws(() => normalizeRawRating(5, propScale), ScoringValidationError);
     assert.throws(() => normalizeRawRating(0, propScale), ScoringValidationError);
     assert.throws(() => normalizeRawRating(2.5, propScale), ScoringValidationError);
     assert.throws(() => normalizeRawRating(Number.NaN, propScale), ScoringValidationError);
+    assert.throws(() => normalizeRawRating(100.5, pctScale), ScoringValidationError);
+    assert.throws(() => normalizeRawRating(-0.5, pctScale), ScoringValidationError);
   });
 
   it('4. scoreComponentSubmission validates completeness, rejects client weights, handles partial drafts, and enforces required evidence', () => {
@@ -208,17 +216,47 @@ describe('Phase 04B Scoring Engine Unit Tests', () => {
       /does not match template authority/
     );
 
-    // Valid full calculation: c1(100 * 0.60) + c2(75 * 0.40) = 90
+    // Valid full calculation ignoring client-supplied normalizedScore/score: c1(100 * 0.60) + c2(75 * 0.40) = 90
     const full = scoreComponentSubmission({
       templateSnapshot: tpl,
       componentKey: 'supervisor',
       responses: [
-        { criterionKey: 'c1', rawRating: 4 },
-        { criterionKey: 'c2', rawRating: 3, evidenceIds: ['ev1'] },
+        { criterionKey: 'c1', rawRating: 4, score: 1, normalizedScore: 1 },
+        { criterionKey: 'c2', rawRating: 3, evidenceIds: ['ev1'], score: 0 },
       ],
       allowPartialDraft: false,
     });
     assert.equal(full.overallScore, 90);
+    assert.equal(full.criteria[0].score, 100);
+    assert.equal(full.criteria[1].normalizedScore, 75);
+
+    // Rejects invalid step and out-of-range rawRating inside scoreComponentSubmission
+    assert.throws(
+      () =>
+        scoreComponentSubmission({
+          templateSnapshot: tpl,
+          componentKey: 'supervisor',
+          responses: [
+            { criterionKey: 'c1', rawRating: 2.5 },
+            { criterionKey: 'c2', rawRating: 3, evidenceIds: ['ev1'] },
+          ],
+          allowPartialDraft: false,
+        }),
+      /does not align with step/
+    );
+    assert.throws(
+      () =>
+        scoreComponentSubmission({
+          templateSnapshot: tpl,
+          componentKey: 'supervisor',
+          responses: [
+            { criterionKey: 'c1', rawRating: 5 },
+            { criterionKey: 'c2', rawRating: 3, evidenceIds: ['ev1'] },
+          ],
+          allowPartialDraft: false,
+        }),
+      /must be within/
+    );
   });
 
   it('5. computeCompositeScore handles missingComponentPolicy variants, multiple raters, and unconfigured bands (null)', () => {
@@ -263,6 +301,15 @@ describe('Phase 04B Scoring Engine Unit Tests', () => {
     });
     // 54 + 20.5 + 0 = 74.5
     assert.equal(zeroRes.compositeScore, 74.5);
+
+    // Exempt required component succeeds even under fail_completeness
+    const exemptRes = computeCompositeScore({
+      templateSnapshot: tpl,
+      evaluations: evals.slice(0, 3),
+      exemptComponentKeys: ['self'],
+    });
+    assert.equal(exemptRes.componentScores[2].status, 'exempt');
+    assert.equal(exemptRes.compositeScore, 74.5);
   });
 
   it('6. resolvePerformanceBand returns null when unconfigured and maps accurately only when explicitly configured', () => {

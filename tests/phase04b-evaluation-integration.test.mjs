@@ -47,6 +47,7 @@ const { GET: listCyclesGet, POST: createCyclePost } = await import(
 );
 const { PATCH: patchCyclePatch } = await import('@/app/api/evaluation-cycles/[id]/route');
 const { POST: launchCyclePost } = await import('@/app/api/evaluation-cycles/[id]/launch/route');
+const { handleApiError } = await import('@/lib/authz');
 const { GET: listAssignmentsGet, POST: createAssignmentPost } = await import(
   '@/app/api/evaluation-assignments/route'
 );
@@ -1145,6 +1146,11 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
       ),
     ]);
     assert.deepEqual([gRes1.status, gRes2.status].sort(), [200, 409]);
+    const winnerGoalTitle = gRes1.status === 200 ? 'Concurrent Goal 1' : 'Concurrent Goal 2';
+    const persistedAssignAfterGoalRace = await EvaluationAssignment.findById(empAssign._id).lean();
+    assert.equal(persistedAssignAfterGoalRace.lockVersion, empAssign.lockVersion + 1);
+    assert.equal(persistedAssignAfterGoalRace.customGoals.length, 1);
+    assert.equal(persistedAssignAfterGoalRace.customGoals[0].title, winnerGoalTitle);
 
     // Concurrent lockVersion PATCH conflict on template edits (both scalar and structural fields)
     setSessionFor(adminUser);
@@ -1172,6 +1178,44 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
       ),
     ]);
     assert.deepEqual([tPatch1.status, tPatch2.status].sort(), [200, 409]);
+    const winnerTplName = tPatch1.status === 200 ? 'Concurrent Rename 1' : 'Concurrent Rename 2';
+    const persistedTpl = await EvaluationTemplate.findById(tplDraft._id).lean();
+    assert.equal(persistedTpl.name, winnerTplName);
+    assert.equal(persistedTpl.lockVersion, tplDraft.lockVersion + 1);
+
+    // Concurrent EvaluationCycle PATCH conflict with stale lockVersion
+    const draftCycle = await (
+      await createCyclePost(
+        makeJsonReq('http://localhost/api/evaluation-cycles', 'POST', {
+          code: '2026-CYC-CONCUR',
+          name: 'Cycle Initial Name',
+          cycleType: 'semester',
+          periodStart: '2026-07-01',
+          periodEnd: '2026-12-31',
+        })
+      )
+    ).json();
+    const [cPatch1, cPatch2] = await Promise.all([
+      patchCyclePatch(
+        makeJsonReq(`http://localhost/api/evaluation-cycles/${draftCycle._id}`, 'PATCH', {
+          lockVersion: draftCycle.lockVersion,
+          name: 'Cycle Winner 1',
+        }),
+        { params: Promise.resolve({ id: draftCycle._id.toString() }) }
+      ),
+      patchCyclePatch(
+        makeJsonReq(`http://localhost/api/evaluation-cycles/${draftCycle._id}`, 'PATCH', {
+          lockVersion: draftCycle.lockVersion,
+          name: 'Cycle Winner 2',
+        }),
+        { params: Promise.resolve({ id: draftCycle._id.toString() }) }
+      ),
+    ]);
+    assert.deepEqual([cPatch1.status, cPatch2.status].sort(), [200, 409]);
+    const winnerCycleName = cPatch1.status === 200 ? 'Cycle Winner 1' : 'Cycle Winner 2';
+    const persistedCycle = await EvaluationCycle.findById(draftCycle._id).lean();
+    assert.equal(persistedCycle.name, winnerCycleName);
+    assert.equal(persistedCycle.lockVersion, draftCycle.lockVersion + 1);
 
     // 4) Simultaneous save-draft requests for same unique (assignment, componentKey, evaluator) -> single DB doc!
     setSessionFor(empA1);
@@ -1201,6 +1245,66 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
       superseded: false,
     });
     assert.equal(draftDbCount, 1);
+
+    // Concurrent & stale updates on an existing v2 draft (Evaluation optimistic concurrency / lockVersion)
+    const existingDraft = await Evaluation.findOne({
+      schemaVersion: 2,
+      evaluationAssignment: empAssign._id,
+      evaluator: empA1._id,
+      componentKey: 'self',
+      isActive: true,
+      superseded: false,
+    });
+    const staleLockVersion = existingDraft.lockVersion;
+    const [dUpd1, dUpd2] = await Promise.all([
+      saveDraftPost(
+        makeJsonReq('http://localhost/api/evaluations/save-draft', 'POST', {
+          assignmentId: empAssign._id.toString(),
+          componentKey: 'self',
+          lockVersion: staleLockVersion,
+          criteriaResponses: [{ criterionKey: 'c_self', rawRating: 2 }],
+        })
+      ),
+      saveDraftPost(
+        makeJsonReq('http://localhost/api/evaluations/save-draft', 'POST', {
+          assignmentId: empAssign._id.toString(),
+          componentKey: 'self',
+          lockVersion: staleLockVersion,
+          criteriaResponses: [{ criterionKey: 'c_self', rawRating: 4 }],
+        })
+      ),
+    ]);
+    assert.deepEqual([dUpd1.status, dUpd2.status].sort(), [200, 409]);
+    const winnerDraftScore = dUpd1.status === 200 ? 50 : 100;
+    const staleDraftRetry = await saveDraftPost(
+      makeJsonReq('http://localhost/api/evaluations/save-draft', 'POST', {
+        assignmentId: empAssign._id.toString(),
+        componentKey: 'self',
+        lockVersion: staleLockVersion,
+        criteriaResponses: [{ criterionKey: 'c_self', rawRating: 1 }],
+      })
+    );
+    assert.equal(staleDraftRetry.status, 409);
+    const persistedDraftAfterRace = await Evaluation.findById(existingDraft._id).lean();
+    assert.equal(persistedDraftAfterRace.overallScore, winnerDraftScore);
+    assert.equal(persistedDraftAfterRace.lockVersion, staleLockVersion + 1);
+
+    // Direct two-reader Mongoose VersionError proof (optimisticConcurrency: true + handleApiError -> 409)
+    const evalReaderA = await Evaluation.findById(existingDraft._id);
+    const evalReaderB = await Evaluation.findById(existingDraft._id);
+    evalReaderA.strengths = ['Winner Strength'];
+    await evalReaderA.save();
+    evalReaderB.strengths = ['Stale Strength'];
+    let capturedVersionErr = null;
+    try {
+      await evalReaderB.save();
+    } catch (err) {
+      capturedVersionErr = err;
+    }
+    assert.equal(capturedVersionErr?.name, 'VersionError');
+    assert.equal(handleApiError(capturedVersionErr).status, 409);
+    const afterVersionRace = await Evaluation.findById(existingDraft._id).lean();
+    assert.deepEqual(afterVersionRace.strengths, ['Winner Strength']);
 
     // Direct parallel Evaluation.create proves the MongoDB v2 partial unique index itself enforces uniqueness (E11000)
     const directEvalResults = await Promise.allSettled([
@@ -1360,6 +1464,44 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
     assert.equal(peerRankRes.status, 201);
     const peerBody = await peerRankRes.json();
     assert.equal(peerBody.overallScore, 80); // 100*0.6 + 50*0.4 = 80
+    const persistedPeer = await Evaluation.findById(peerBody.evaluationId).lean();
+    assert.equal(persistedPeer.schemaVersion, 1);
+    assert.equal(String(persistedPeer.evaluator), empA1._id.toString());
+    assert.equal(String(persistedPeer.evaluatee), empA2._id.toString());
+    assert.equal(persistedPeer.status, 'submitted');
+    assert.equal(persistedPeer.criteria[0].weight, 60);
+    assert.equal(persistedPeer.criteria[0].rawRating, 4);
+    assert.equal(persistedPeer.criteria[0].score, 100);
+    assert.equal(persistedPeer.criteria[1].weight, 40);
+    assert.equal(persistedPeer.criteria[1].rawRating, 2);
+    assert.equal(persistedPeer.criteria[1].score, 50);
+
+    // Tampered criterion weight, empty criterion name, non-step rank, evaluator spoof, mixed score+rank reject cleanly
+    const malformedCriterion = await selfSubmitPost(
+      makeJsonReq('http://localhost/api/self-evaluation/submit', 'POST', {
+        year: 2026,
+        tasks: [{ task: '   ', score: 80 }],
+      })
+    );
+    assert.equal(malformedCriterion.status, 422);
+
+    const fractionalRank = await selfSubmitPost(
+      makeJsonReq('http://localhost/api/self-evaluation/submit', 'POST', {
+        year: 2026,
+        tasks: [{ name: 'Bad Step', weight: 100, rank: 2.5 }],
+      })
+    );
+    assert.equal(fractionalRank.status, 422);
+
+    const spoofedPeerEvaluator = await peerSubmitPost(
+      makeJsonReq('http://localhost/api/peer-evaluation/submit', 'POST', {
+        evaluator: teamLeaderA._id.toString(),
+        evaluateeId: empA2._id.toString(),
+        year: 2026,
+        tasks: [{ no: 1, task: 'Spoof', score: 90 }],
+      })
+    );
+    assert.equal(spoofedPeerEvaluator.status, 403);
 
     // Tampered criterion weight against peerTask rejects (422) & malformed score rejects (422)
     const peerTamperedWeight = await peerSubmitPost(
