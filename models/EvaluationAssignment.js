@@ -206,6 +206,7 @@ const evaluationAssignmentSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    optimisticConcurrency: true,
   }
 );
 

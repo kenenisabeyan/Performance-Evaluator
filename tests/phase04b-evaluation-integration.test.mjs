@@ -1146,6 +1146,33 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
     ]);
     assert.deepEqual([gRes1.status, gRes2.status].sort(), [200, 409]);
 
+    // Concurrent lockVersion PATCH conflict on template edits (both scalar and structural fields)
+    setSessionFor(adminUser);
+    const tplDraft = await (
+      await createTemplatePost(
+        makeJsonReq('http://localhost/api/evaluation-templates', 'POST', {
+          ...makeValidTemplateBody({ templateKey: 'CONCUR-TPL', name: 'Initial Name' }),
+        })
+      )
+    ).json();
+    const [tPatch1, tPatch2] = await Promise.all([
+      patchTemplatePatch(
+        makeJsonReq(`http://localhost/api/evaluation-templates/${tplDraft._id}`, 'PATCH', {
+          lockVersion: tplDraft.lockVersion,
+          name: 'Concurrent Rename 1',
+        }),
+        { params: Promise.resolve({ id: tplDraft._id.toString() }) }
+      ),
+      patchTemplatePatch(
+        makeJsonReq(`http://localhost/api/evaluation-templates/${tplDraft._id}`, 'PATCH', {
+          lockVersion: tplDraft.lockVersion,
+          name: 'Concurrent Rename 2',
+        }),
+        { params: Promise.resolve({ id: tplDraft._id.toString() }) }
+      ),
+    ]);
+    assert.deepEqual([tPatch1.status, tPatch2.status].sort(), [200, 409]);
+
     // 4) Simultaneous save-draft requests for same unique (assignment, componentKey, evaluator) -> single DB doc!
     setSessionFor(empA1);
     const draftResponses = await Promise.all([
@@ -1230,7 +1257,7 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
       description: 'Submit quarterly report',
       assignedTo: empA1._id,
       assignedBy: teamLeaderA._id,
-      team: teamA._id,
+      team: teamAlpha._id,
       department: deptCSE._id,
       category: 'self_evaluation',
       maxScore: 100,
@@ -1303,7 +1330,7 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
       description: 'Teamwork',
       assignedTo: empA2._id,
       assignedBy: teamLeaderA._id,
-      team: teamA._id,
+      team: teamAlpha._id,
       department: deptCSE._id,
       category: 'peer_evaluation',
       evaluationCriteria: [

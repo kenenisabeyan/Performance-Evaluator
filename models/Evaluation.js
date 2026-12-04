@@ -172,7 +172,8 @@ const evaluationSchema = new mongoose.Schema({
     default: Date.now
   }
 }, {
-  timestamps: true
+  timestamps: true,
+  optimisticConcurrency: true,
 });
 
 evaluationSchema.post('init', function (doc) {

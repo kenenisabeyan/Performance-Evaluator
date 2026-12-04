@@ -136,6 +136,7 @@ const evaluationCycleSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    optimisticConcurrency: true,
   }
 );
 
