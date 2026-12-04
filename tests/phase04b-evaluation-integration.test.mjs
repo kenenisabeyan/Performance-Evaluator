@@ -1244,10 +1244,18 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
 
     // 5) GET /api/evaluations hides empA1's private draft from non-authors (teamLeaderA and admin)
     setSessionFor(adminUser);
-    const adminDraftList = await (
+    const adminEvalList = await (
       await listEvalsGet(new Request(`http://localhost/api/evaluations?assignmentId=${empAssign._id}`))
     ).json();
-    assert.equal(adminDraftList.length, 0);
+    assert.equal(adminEvalList.some((e) => e.status === 'draft'), false);
+    assert.equal(adminEvalList.length, 1);
+    assert.equal(adminEvalList[0].status, 'submitted');
+
+    setSessionFor(teamLeaderA);
+    const leaderEvalList = await (
+      await listEvalsGet(new Request(`http://localhost/api/evaluations?assignmentId=${empAssign._id}`))
+    ).json();
+    assert.equal(leaderEvalList.some((e) => e.status === 'draft'), false);
   });
 
   it('8. Hardens legacy /self-evaluation/submit & /peer-evaluation/submit (AUD-03) and restricts /api/employee/evaluation-results to approved legacy records', async () => {
