@@ -112,9 +112,12 @@ export async function POST(request) {
         ? arr.map((s) => sanitizeString(String(s), 500)).filter(Boolean)
         : [];
 
+    const wasNew = !existing;
+    const nextEvalLockVersion = wasNew ? 0 : existing.lockVersion + 1;
+    const nextAssignLockVersion = assignment.lockVersion + 1;
+
     const saved = await withTransaction(async (session) => {
-      const isNew = !existing;
-      if (isNew) {
+      if (wasNew) {
         existing = new Evaluation({
           schemaVersion: 2,
           cycle: assignment.cycle,
@@ -136,7 +139,7 @@ export async function POST(request) {
           lockVersion: 0,
         });
       } else {
-        existing.lockVersion += 1;
+        existing.lockVersion = nextEvalLockVersion;
       }
 
       existing.criteria = scored.criteria;
@@ -164,10 +167,10 @@ export async function POST(request) {
       if (assignment.overallStatus === 'pending') {
         assignment.overallStatus = 'in_progress';
       }
-      assignment.lockVersion += 1;
+      assignment.lockVersion = nextAssignLockVersion;
       await assignment.save(session ? { session } : undefined);
 
-      if (isNew) {
+      if (wasNew) {
         await recordAudit({
           actor: auth.user,
           action: 'EVALUATION_DRAFT_CREATED',

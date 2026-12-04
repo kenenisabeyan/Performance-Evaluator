@@ -150,9 +150,11 @@ export async function PUT(request, { params }) {
       (g) => g.componentKey === componentKey
     ).length;
 
+    const nextLockVersion = assignment.lockVersion + 1;
+
     await withTransaction(async (session) => {
       assignment.customGoals = [...otherComponentGoals, ...sanitizedGoals];
-      assignment.lockVersion += 1;
+      assignment.lockVersion = nextLockVersion;
       await assignment.save(session ? { session } : undefined);
 
       await recordAudit({

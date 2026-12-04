@@ -77,6 +77,7 @@ export async function POST(request, { params }) {
     }
 
     const previousStatus = cycle.status;
+    const nextLockVersion = cycle.lockVersion + 1;
 
     await withTransaction(async (session) => {
       cycle.status = rule.to;
@@ -84,7 +85,7 @@ export async function POST(request, { params }) {
         cycle.closedBy = auth.user._id;
         cycle.closedAt = new Date();
       }
-      cycle.lockVersion += 1;
+      cycle.lockVersion = nextLockVersion;
       await cycle.save(session ? { session } : undefined);
 
       await recordAudit({

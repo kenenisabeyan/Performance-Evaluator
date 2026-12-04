@@ -344,6 +344,8 @@ export async function POST(request, { params }) {
       });
     }
 
+    const nextLockVersion = cycle.lockVersion + 1;
+
     const createdCount = await withTransaction(async (session) => {
       const opts = session ? { session, ordered: false } : { ordered: false };
       const inserted = await EvaluationAssignment.insertMany(assignmentsToCreate, opts);
@@ -351,7 +353,7 @@ export async function POST(request, { params }) {
       cycle.status = 'active';
       cycle.launchedBy = auth.user._id;
       cycle.launchedAt = new Date();
-      cycle.lockVersion += 1;
+      cycle.lockVersion = nextLockVersion;
       await cycle.save(session ? { session } : undefined);
 
       await recordAudit({
