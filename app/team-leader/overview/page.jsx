@@ -65,7 +65,7 @@ export default function OverviewPage() {
 
       <div className="grid md:grid-cols-3 gap-6">
         <Link
-          href="/employee/evaluations"
+          href="/evaluations/manage"
           className="bg-white rounded-xl p-8 shadow-sm hover:shadow-md transition-shadow border border-gray-100 text-center"
         >
           <Award className="mx-auto text-green-500 mb-4" size={48} />

@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { signOut } from 'next-auth/react'
-import { Home, User, Menu, Users, ClipboardList, FileText, LogOut } from 'lucide-react'
+import { Home, User, Menu, Users, ClipboardList, FileText, ClipboardCheck, LogOut } from 'lucide-react'
 
 // Layout component combining Navbar and Sidebar
 export default function TeamLeaderLayout({ children }) {
@@ -100,6 +100,9 @@ export default function TeamLeaderLayout({ children }) {
                 </Link>
                 <Link href="/team-leader/self-evaluationform" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#8D92EB] transition-colors font-medium text-sm">
                   <FileText className="w-5 h-5" /> Create Self Evaluation
+                </Link>
+                <Link href="/evaluations/manage" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#8D92EB] transition-colors font-medium text-sm">
+                  <ClipboardCheck className="w-5 h-5" /> Unit Evaluation Hub
                 </Link>
               </nav>
 

@@ -3,7 +3,7 @@
 import React, { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Users, UserPlus, Settings, BarChart3, Search, Building2, Layers, FileClock } from 'lucide-react'
+import { Users, UserPlus, Settings, BarChart3, Search, Building2, Layers, FileClock, ClipboardCheck } from 'lucide-react'
 
 export default function AdminDashboard() {
   const [searchTerm, setSearchTerm] = useState('')
@@ -131,6 +131,19 @@ export default function AdminDashboard() {
           <h2 className="text-lg font-bold text-gray-900 mt-5 group-hover:text-amber-600 transition-colors">Analytics</h2>
           <p className="text-gray-500 mt-2 text-sm font-medium">
             Track evaluation metrics across units.
+          </p>
+        </Link>
+
+        <Link
+          href="/evaluations/admin"
+          className="group flex flex-col bg-white border border-gray-100 rounded-2xl p-6 shadow-sm hover:shadow-xl hover:border-indigo-100 hover:-translate-y-1 transition-all duration-300"
+        >
+          <div className="w-12 h-12 flex items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white transition-colors">
+            <ClipboardCheck size={24} />
+          </div>
+          <h2 className="text-lg font-bold text-gray-900 mt-5 group-hover:text-indigo-600 transition-colors">Evaluation Hub</h2>
+          <p className="text-gray-500 mt-2 text-sm font-medium">
+            Manage evaluation templates, cycles, and assignments.
           </p>
         </Link>
 

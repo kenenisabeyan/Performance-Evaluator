@@ -66,6 +66,22 @@ export default function EmployeeDashboard() {
             </Link>
           </CardContent>
         </Card>
+
+        <Card className="group bg-white text-gray-800 rounded-2xl shadow-sm border border-gray-100 hover:shadow-lg hover:border-indigo-100 transform transition-all duration-300 p-2">
+          <CardHeader>
+            <CardTitle className="text-lg md:text-xl font-semibold text-gray-800 text-center">
+              Evaluation Workspace
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Link 
+              href="/evaluations" 
+              className="mt-4 flex items-center justify-center gap-2 text-indigo-600 font-medium group-hover:text-indigo-800 transition"
+            >
+              <FaArrowRightToBracket className="text-xl" /> Open Evaluation Hub
+            </Link>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );
