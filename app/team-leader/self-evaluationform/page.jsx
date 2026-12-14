@@ -1,4 +1,4 @@
-import SelfEvaluationForm from '@/components/forms/ SelfEvaluationForm'
+import SelfEvaluationForm from '@/components/forms/SelfEvaluationForm'
 import React from 'react'
 
 export default function SelfEvaluationFormCreation() {

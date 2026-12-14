@@ -25,12 +25,14 @@ import {
 const VALID_OVERALL_STATUSES = [
   'pending',
   'in_progress',
-  'submitted',
+  'ready_for_review',
   'under_review',
+  'revision_requested',
   'approved',
   'finalized',
   'appealed',
   'appeal_resolved',
+  'exempt',
 ];
 
 export async function GET(request) {

@@ -53,7 +53,6 @@ export default function SelfEvaluationForm() {
 
   return (
     <div className="w-full space-y-8">
-      {/* Header Section */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-8 flex flex-col items-center text-center space-y-4">
         <Image
           src="/image/astuLogo.png"
@@ -67,7 +66,7 @@ export default function SelfEvaluationForm() {
             Adama Science And Technology University
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            Self Evaluation Form for Behavioral and Task (5%)
+            Self Evaluation Form for Behavioral and Task
           </p>
         </div>
       </div>
@@ -102,12 +101,14 @@ export default function SelfEvaluationForm() {
         </div>
 
         <div className="bg-indigo-50/50 p-4 rounded-xl border border-indigo-100">
-          <p className="text-gray-700 font-semibold text-sm">Year of Evaluation: <span className="text-[#8D92EB]">{year}</span></p>
+          <p className="text-gray-700 font-semibold text-sm">
+            Year of Evaluation: <span className="text-[#8D92EB]">{year}</span>
+          </p>
         </div>
 
         <div className="space-y-4">
           <h2 className="text-lg font-bold border-b border-gray-100 pb-2">
-            Task Evaluation <span className="text-[#8D92EB]">(5%)</span>
+            Task Evaluation
           </h2>
 
           <div className="overflow-x-auto rounded-xl border border-gray-200">
@@ -127,9 +128,7 @@ export default function SelfEvaluationForm() {
                       <input
                         type="number"
                         value={task.no}
-                        onChange={(e) =>
-                          handleTaskChange(index, 'no', e.target.value)
-                        }
+                        onChange={(e) => handleTaskChange(index, 'no', e.target.value)}
                         className="w-full p-2 bg-white border border-gray-200 rounded-lg focus:ring-2 focus:ring-[#8D92EB]/50 focus:border-[#8D92EB] outline-none"
                         required
                       />
@@ -138,9 +137,7 @@ export default function SelfEvaluationForm() {
                       <input
                         type="text"
                         value={task.task}
-                        onChange={(e) =>
-                          handleTaskChange(index, 'task', e.target.value)
-                        }
+                        onChange={(e) => handleTaskChange(index, 'task', e.target.value)}
                         className="w-full p-2 bg-white border border-gray-200 rounded-lg focus:ring-2 focus:ring-[#8D92EB]/50 focus:border-[#8D92EB] outline-none"
                         required
                       />
@@ -148,10 +145,10 @@ export default function SelfEvaluationForm() {
                     <td className="px-4 py-3">
                       <input
                         type="number"
+                        min="0"
+                        max="100"
                         value={task.score}
-                        onChange={(e) =>
-                          handleTaskChange(index, 'score', e.target.value)
-                        }
+                        onChange={(e) => handleTaskChange(index, 'score', e.target.value)}
                         className="w-full p-2 bg-white border border-gray-200 rounded-lg focus:ring-2 focus:ring-[#8D92EB]/50 focus:border-[#8D92EB] outline-none"
                         required
                       />
@@ -183,7 +180,13 @@ export default function SelfEvaluationForm() {
         </div>
 
         {message && (
-          <div className={`p-4 rounded-xl text-center font-medium text-sm ${message.includes('Error') || message.includes('Failed') ? 'bg-red-50 text-red-600' : 'bg-green-50 text-green-600'}`}>
+          <div
+            className={`p-4 rounded-xl text-center font-medium text-sm ${
+              message.includes('Error') || message.includes('Failed')
+                ? 'bg-red-50 text-red-600'
+                : 'bg-green-50 text-green-600'
+            }`}
+          >
             {message}
           </div>
         )}
