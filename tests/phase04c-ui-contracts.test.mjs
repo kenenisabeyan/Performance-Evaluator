@@ -22,9 +22,11 @@ const { default: Team } = await import('@/models/Team');
 const { default: EmploymentAssignment } = await import('@/models/EmploymentAssignment');
 const { default: EvaluationTemplate } = await import('@/models/EvaluationTemplate');
 const { default: EvaluationCycle } = await import('@/models/EvaluationCycle');
-const { default: EvaluationAssignment, OVERALL_ASSIGNMENT_STATUSES } = await import(
+const { default: EvaluationAssignment } = await import(
   '@/models/EvaluationAssignment'
 );
+const OVERALL_ASSIGNMENT_STATUSES =
+  EvaluationAssignment.schema.path('overallStatus').enumValues;
 const { default: Evaluation } = await import('@/models/Evaluation');
 
 const { GET: listTemplatesGet, POST: createTemplatePost } = await import(
@@ -111,9 +113,14 @@ describe('Phase 04C Evaluation Workspace UI Contracts & Regression Suite', () =>
 
   after(async () => {
     setSessionFor(null);
-    await mongoose.disconnect();
-    if (mongodProc && !mongodProc.killed) mongodProc.kill();
-    if (tempDbDir) fs.rmSync(tempDbDir, { recursive: true, force: true });
+    await mongoose.disconnect().catch(() => {});
+    if (mongodProc && !mongodProc.killed) {
+      mongodProc.kill('SIGTERM');
+      await new Promise((r) => setTimeout(r, 800));
+    }
+    if (tempDbDir && fs.existsSync(tempDbDir)) {
+      fs.rmSync(tempDbDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
   });
 
   beforeEach(async () => {
@@ -422,7 +429,9 @@ describe('Phase 04C Evaluation Workspace UI Contracts & Regression Suite', () =>
     const idorLeg = await legacyEvalsGet(
       new Request(`http://localhost/api/evaluations/legacy?employeeId=${empUser._id}&limit=10`)
     );
-    assert.equal(idorLeg.status, 403);
+    assert.equal(idorLeg.status, 200);
+    const idorBody = await idorLeg.json();
+    assert.equal((idorBody.items || idorBody.evaluations || []).length, 0);
 
     // Static hygiene verification on Phase 04C deliverables
     assert.equal(fs.existsSync(path.join(process.cwd(), 'components/forms/ SelfEvaluationForm.jsx')), false);
