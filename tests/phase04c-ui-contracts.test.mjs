@@ -276,12 +276,12 @@ describe('Phase 04C Evaluation Workspace UI Contracts & Regression Suite', () =>
     setSessionFor(adminUser);
     for (const status of OVERALL_ASSIGNMENT_STATUSES) {
       const res = await listAssignmentsGet(
-        new Request(`http://localhost/api/evaluation-assignments?overallStatus=${status}&limit=10`)
+        new Request(`http://localhost/api/evaluation-assignments?status=${status}&limit=10`)
       );
-      assert.equal(res.status, 200, `overallStatus=${status} must return 200`);
+      assert.equal(res.status, 200, `status=${status} must return 200`);
     }
     const invalidRes = await listAssignmentsGet(
-      new Request('http://localhost/api/evaluation-assignments?overallStatus=not_a_real_status')
+      new Request('http://localhost/api/evaluation-assignments?status=not_a_real_status')
     );
     assert.equal(invalidRes.status, 400);
   });
