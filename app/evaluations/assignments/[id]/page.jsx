@@ -295,7 +295,19 @@ export default function AssignmentDossierPage() {
                     <span className="font-bold text-gray-900 uppercase">{r.componentKey}</span>{' '}
                     <span className="text-gray-500">({r.evaluationType})</span>
                     <div className="text-gray-500 mt-0.5">
-                      Evaluator: {r.evaluator === null ? 'Anonymous Peer (Redacted)' : String(r.evaluator)}
+                      Evaluator:{' '}
+                      {r.evaluator === null
+                        ? 'Anonymous Peer (Redacted)'
+                        : !r.evaluator
+                        ? 'Unassigned'
+                        : myId && String(r.evaluator) === String(myId)
+                        ? 'You (Assigned Rater)'
+                        : assignment.evaluatee?._id &&
+                          String(r.evaluator) === String(assignment.evaluatee._id)
+                        ? `${assignment.evaluatee.firstName} ${assignment.evaluatee.lastName} (Self)`
+                        : r.evaluationType === 'supervisor'
+                        ? 'Assigned Supervisor'
+                        : 'Assigned Rater'}
                     </div>
                   </div>
                   <EvaluationStatusBadge status={r.status} />
