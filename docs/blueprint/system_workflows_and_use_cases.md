@@ -1,7 +1,9 @@
 # System Workflows, Use Cases & Sequence Models (ASTU-EPMS)
 
 **Document ID:** `ASTU-EPMS-BP-06`  
-**Covers:** Part 5 — End-to-End 12-Part Workflow Specifications & Mermaid Diagrams across all functional domains.
+**Version:** `v1.1` (Baseline `v1.0` preserved; revised 2026-12-15 under owner authorization `COR-BP-01`)  
+**Covers:** Part 5 — End-to-End Workflow Specifications (`UC-01`–`UC-10`) & Mermaid Diagrams across all functional domains.  
+> **Revision History:** `v1.0` (2026-12-15) initial workflows -> `v1.1` (2026-12-15) gave `UC-10` its own level-3 heading so programmatic `UC-01`–`UC-10` extraction matches the `10` documented use cases cleanly.
 
 ---
 
@@ -165,6 +167,8 @@ sequenceDiagram
 
 ---
 
-### UC-09 — Notifications & Reminders (`FR-NTF`) & UC-10 — Administration & Audit Review (`FR-ADM`)
-- **UC-09 (`NOT IMPLEMENTED`):** Event bus persists `Notification` records cleanly on enrollment, goal approval, submission, revision, finalization, and deadline countdowns; optional `nodemailer` SMTP retry runs async outside core DB transactions (`INFRASTRUCTURE DEPENDENCY`: `INT-02`).
-- **UC-10 (`VERIFIED FACT`):** Admin manages users, org units, teams, templates, cycles, and audit logs (`/admin/audit-logs`); remediation logged in `FR-ADM-03` (`app/api/admin/audit-logs/route.js` `L32` whitelist needs the 4 Phase 04 entities added cleanly so Phase 04 logs filter without `400`).
+### UC-09 — Notifications & Reminders (`FR-NTF`)
+- **Actors / Trigger / Status (`NOT IMPLEMENTED` / `NOT AUTHORIZED`):** Event bus persists `Notification` records cleanly on enrollment, goal approval, submission, revision, finalization, and deadline countdowns; optional `nodemailer` SMTP retry runs async outside core DB transactions (`INFRASTRUCTURE DEPENDENCY`: `INT-02`).
+
+### UC-10 — Administration & Audit Review (`FR-ADM`)
+- **Actors / Trigger / Status (`VERIFIED FACT`):** Admin manages users, org units, teams, templates, cycles, and audit logs (`/admin/audit-logs`); remediation logged in `FR-ADM-03` (`app/api/admin/audit-logs/route.js` `L32` whitelist needs the 4 Phase 04 entities added cleanly so Phase 04 logs filter without `400`).

@@ -4,7 +4,7 @@
 **Version:** `v1.1` (Baseline `v1.0` preserved; revised 2026-12-15 under owner authorization `COR-BP-01` through `COR-BP-07`)  
 **Date:** 2026-12-15  
 **Execution Mode:** Documentation Reconciliation Only (`VERIFIED FACTS` preserved; zero source edits, zero Atlas queries, zero Phase 04D implementation).  
-> **Revision History:** `v1.0` (2026-12-15) initial executive blueprint synthesis -> `v1.1` (2026-12-15) applied owner-authorized corrections `COR-BP-01`–`COR-BP-07` (taxonomy reconciliation across `220` active tracked IDs + `1` reserved `BR-09`, granular RTM elimination of dangling IDs `SEC-12`/`FR-REP-07..08`, explicit `DR-01..07` tags, 4-tier security schedule, 5-layer prerequisite separation, `NFR-PRF-04` hosting/timeout clarification, and explicit `REQ-18`/`DEC-02` linkage).  
+> **Revision History:** `v1.0` (2026-12-15) initial executive blueprint synthesis -> `v1.1` (2026-12-15) applied owner-authorized corrections `COR-BP-01`–`COR-BP-07` (taxonomy reconciliation across `220` active tracked IDs + `1` reserved `BR-09`, granular RTM elimination of undefined cross-references, explicit `DR-01..07` tags, 4-tier security schedule, 5-layer prerequisite separation, `NFR-PRF-04` hosting/timeout clarification, and explicit `REQ-18`/`DEC-02` linkage).  
 
 ---
 
@@ -21,7 +21,7 @@ This blueprint consolidates the complete institutional requirements, technical b
 
 | Quality Gate Check | Verification Outcome | Supporting Basis |
 |---|---|---|
-| Unique identifiers across all requirement domains (`FR-*` [57], `NFR-*` [36], `UX/A11Y/L10N` [12], `BR-*` [21 active + `BR-09` reserved], `UR-*` [6], `UC-*` [10], `DR-*` [12], `SEC-*` [10], `THREAT-*` [12], `API-*` [4], `INT-*` [6], `REP-*` [8], `QA-*` [10], `GOV-*` [8], `RSK-*` [8]) | **PASS (`v1.1` Reconciled)** | Reconciled in `v1.1` (`COR-BP-01`, `COR-BP-02`, `COR-BP-05`): zero duplicate IDs, zero dangling refs (`SEC-12`, `FR-REP-07/08` removed; `FR-ORG-05` & `DR-01..07` added). |
+| Unique identifiers across all requirement domains (`FR-*` [57], `NFR-*` [36], `UX/A11Y/L10N` [12], `BR-*` [21 active + `BR-09` reserved], `UR-*` [6], `UC-*` [10], `DR-*` [12], `SEC-*` [10], `THREAT-*` [12], `API-*` [4], `INT-*` [6], `REP-*` [8], `QA-*` [10], `GOV-*` [8], `RSK-*` [8]) | **PASS (`v1.1` Reconciled)** | Reconciled in `v1.1` (`COR-BP-01`, `COR-BP-02`, `COR-BP-05`): zero duplicate IDs, zero dangling refs (`FR-ORG-05` & `DR-01..07` added, RTM repaired). |
 | No duplicated or contradictory requirements; FR/NFR alignment verified | **PASS** | `FR-EVL`, `FR-REP`, `NFR-DAT`, and `NFR-SEC` share canonical Phase 04B/04C rules (`lockVersion`, `autoIndex: false`, `roundHalfUp`, 3 roles). |
 | Consistency with existing repository & approved Phase 04A `v2.0` / 04B / 04C architecture | **PASS** | Inspected all 11 Mongoose schemas, `lib/*`, non-04C APIs, legacy UIs, `next.config.mjs`, and `app/layout.js` directly in read-only mode. |
 | Security & STRIDE coverage across every sensitive workflow & attack surface | **PASS** | 12 STRIDE threats (`THREAT-01`–`12`) mapped across auth, API, UI, uploads, reports, DB, delegated org scope, and integrations in Doc 08. |
