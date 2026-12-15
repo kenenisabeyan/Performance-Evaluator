@@ -323,7 +323,14 @@ export default function AssignmentDossierPage() {
         assignment={assignment}
         currentUserId={myId}
         canManageUnit={canManageUnit}
-        onUpdated={() => loadDossier({ silent: true })}
+        onUpdated={async (data) => {
+          if (data?.customGoals) {
+            setAssignment((prev) =>
+              prev ? { ...prev, customGoals: data.customGoals, lockVersion: data.lockVersion } : prev
+            );
+          }
+          await loadDossier({ silent: true });
+        }}
         onReloadRequested={() => loadDossier()}
       />
 

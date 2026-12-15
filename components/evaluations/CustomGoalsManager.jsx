@@ -173,6 +173,7 @@ export default function CustomGoalsManager({
         throw new Error(data?.error || 'Failed to update custom goals');
       }
 
+      await onUpdated?.(data);
       setDraftEditsByComp((prev) => {
         const copy = { ...prev };
         delete copy[currentComponentKey];
@@ -185,7 +186,6 @@ export default function CustomGoalsManager({
           ? 'Custom goals submitted for manager review.'
           : 'Custom goal draft saved.'
       );
-      onUpdated?.(data);
     } catch (err) {
       setError(err.message);
     } finally {
