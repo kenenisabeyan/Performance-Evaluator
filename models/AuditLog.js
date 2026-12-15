@@ -94,6 +94,8 @@ const auditLogSchema = new mongoose.Schema(
         'EvaluationTemplate',
         'EvaluationAssignment',
         'EvaluationEvidence',
+        'EvaluationAppeal',
+        'Notification',
       ],
       required: true,
     },

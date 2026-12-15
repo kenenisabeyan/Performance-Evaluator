@@ -66,6 +66,30 @@ const evaluationEvidenceSchema = new mongoose.Schema(
       trim: true,
       maxlength: 128,
     },
+    scanStatus: {
+      type: String,
+      enum: ['pending', 'clean', 'quarantined', 'bypassed_dev'],
+      default: 'pending',
+    },
+    scanEngine: {
+      type: String,
+      trim: true,
+      maxlength: 100,
+      default: 'unconfigured_dev_stub',
+    },
+    scannedAt: {
+      type: Date,
+      default: null,
+    },
+    deletedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    deletedAt: {
+      type: Date,
+      default: null,
+    },
     retentionLockUntil: {
       type: Date,
       default: null,
