@@ -40,6 +40,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# isolated dev private evidence storage (DEC-04)
+/storage
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
