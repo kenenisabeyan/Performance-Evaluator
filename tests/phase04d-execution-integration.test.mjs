@@ -142,10 +142,17 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
   after(async () => {
     globalThis.__TEST_SESSION__ = null;
     delete process.env.EVIDENCE_LOCAL_DIR;
-    await mongoose.disconnect();
-    if (mongodProc && !mongodProc.killed) mongodProc.kill('SIGTERM');
-    if (tempDbDir && fs.existsSync(tempDbDir)) fs.rmSync(tempDbDir, { recursive: true, force: true });
-    if (tempEvidenceDir && fs.existsSync(tempEvidenceDir)) fs.rmSync(tempEvidenceDir, { recursive: true, force: true });
+    await mongoose.disconnect().catch(() => {});
+    if (mongodProc && !mongodProc.killed) {
+      mongodProc.kill('SIGTERM');
+      await new Promise((r) => setTimeout(r, 800));
+    }
+    if (tempDbDir && fs.existsSync(tempDbDir)) {
+      fs.rmSync(tempDbDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+    if (tempEvidenceDir && fs.existsSync(tempEvidenceDir)) {
+      fs.rmSync(tempEvidenceDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
   });
 
   beforeEach(async () => {
@@ -154,11 +161,14 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
       User.deleteMany({}),
       Department.deleteMany({}),
       Team.deleteMany({}),
-      EvaluationTemplate.deleteMany({}),
+      mongoose.connection.collection('evaluationtemplates').deleteMany({}),
       EvaluationCycle.deleteMany({}),
-      EvaluationAssignment.deleteMany({}),
-      Evaluation.deleteMany({}),
+      mongoose.connection.collection('evaluationassignments').deleteMany({}),
+      mongoose.connection.collection('evaluationevidences').deleteMany({}),
+      mongoose.connection.collection('evaluationappeals').deleteMany({}),
+      mongoose.connection.collection('evaluations').deleteMany({}),
       Notification.deleteMany({}),
+      mongoose.connection.collection('auditlogs').deleteMany({}),
     ]);
 
     deptCollege = await Department.create({
@@ -376,7 +386,7 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
           releaseDetailsToEvaluateeOn: 'finalized',
         },
         eligibilityRules: { unitIds: [deptChild._id.toString()] },
-        templateBindings: [{ employeeCategory: 'academic', templateId: tpl._id }],
+        templateBindings: [{ employeeCategory: 'academic', templateId: tpl._id, templateVersion: tpl.version }],
       })
     );
     assert.equal(cycRes.status, 201);
@@ -398,31 +408,39 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
     return { template: tpl, cycle: cyc, assignment };
   }
 
+  async function submitAndApproveGoal(assignment, goalId, title) {
+    const goalPayload = [{ goalId, componentKey: 'self', title, weight: 40 }];
+    setSessionFor(empUser);
+    const gSub = await putGoals(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${assignment._id}/goals`, 'PUT', {
+        lockVersion: assignment.lockVersion,
+        componentKey: 'self',
+        action: 'submit_for_approval',
+        goals: goalPayload,
+      }),
+      { params: Promise.resolve({ id: assignment._id.toString() }) }
+    );
+    assert.equal(gSub.status, 200);
+    const gSubJson = await gSub.json();
+
+    setSessionFor(supervisorUser);
+    const gApp = await putGoals(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${assignment._id}/goals`, 'PUT', {
+        lockVersion: gSubJson.lockVersion,
+        componentKey: 'self',
+        action: 'approve',
+        goals: goalPayload,
+      }),
+      { params: Promise.resolve({ id: assignment._id.toString() }) }
+    );
+    assert.equal(gApp.status, 200);
+    return gApp.json();
+  }
+
   it('1. Enforces component submission completeness, custom goal locking, duplicate prevention, notifications, and review/superseded replacement', async () => {
     const { assignment } = await seedLaunchedCycle();
 
-    // Employee adds & submits custom goal (40%), supervisor approves (SoD enforced)
-    setSessionFor(empUser);
-    const goalDraft = await putGoals(
-      makeJsonReq(`http://localhost/api/evaluation-assignments/${assignment._id}/goals`, 'PUT', {
-        lockVersion: assignment.lockVersion,
-        action: 'submit_for_approval',
-        goals: [{ goalId: 'g1', componentKey: 'self', title: 'Publish Paper', weight: 40 }],
-      }),
-      { params: Promise.resolve({ id: assignment._id.toString() }) }
-    );
-    assert.equal(goalDraft.status, 200);
-    const afterSub = await goalDraft.json();
-
-    setSessionFor(supervisorUser);
-    const goalApprove = await putGoals(
-      makeJsonReq(`http://localhost/api/evaluation-assignments/${assignment._id}/goals`, 'PUT', {
-        lockVersion: afterSub.lockVersion,
-        action: 'approve',
-      }),
-      { params: Promise.resolve({ id: assignment._id.toString() }) }
-    );
-    assert.equal(goalApprove.status, 200);
+    await submitAndApproveGoal(assignment, 'g1', 'Publish Paper');
 
     // Employee tries submitting incomplete ratings (missing custom goal g1) -> 422
     setSessionFor(empUser);
@@ -575,24 +593,7 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
     });
 
     // Submit custom goal & self (4=100%) and supervisor (3=75%) -> 100*0.3 + 75*0.7 = 82.5%
-    setSessionFor(empUser);
-    const g1 = await putGoals(
-      makeJsonReq(`http://localhost/api/evaluation-assignments/${assignment._id}/goals`, 'PUT', {
-        lockVersion: assignment.lockVersion,
-        action: 'submit_for_approval',
-        goals: [{ goalId: 'g1', componentKey: 'self', title: 'Goal One', weight: 40 }],
-      }),
-      { params: Promise.resolve({ id: assignment._id.toString() }) }
-    );
-    const g1Json = await g1.json();
-    setSessionFor(supervisorUser);
-    await putGoals(
-      makeJsonReq(`http://localhost/api/evaluation-assignments/${assignment._id}/goals`, 'PUT', {
-        lockVersion: g1Json.lockVersion,
-        action: 'approve',
-      }),
-      { params: Promise.resolve({ id: assignment._id.toString() }) }
-    );
+    await submitAndApproveGoal(assignment, 'g1', 'Goal One');
 
     setSessionFor(empUser);
     await submitEvalPost(
@@ -850,24 +851,7 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
     const { assignment: aEnabled } = await seedLaunchedCycle({
       appealConfig: { enabled: true, windowDays: 7, adjudicatorRule: 'hr_admin' },
     });
-    setSessionFor(empUser);
-    const gDraft = await putGoals(
-      makeJsonReq(`http://localhost/api/evaluation-assignments/${aEnabled._id}/goals`, 'PUT', {
-        lockVersion: aEnabled.lockVersion,
-        action: 'submit_for_approval',
-        goals: [{ goalId: 'g_app', componentKey: 'self', title: 'Teaching', weight: 40 }],
-      }),
-      { params: Promise.resolve({ id: aEnabled._id.toString() }) }
-    );
-    const gJson = await gDraft.json();
-    setSessionFor(supervisorUser);
-    await putGoals(
-      makeJsonReq(`http://localhost/api/evaluation-assignments/${aEnabled._id}/goals`, 'PUT', {
-        lockVersion: gJson.lockVersion,
-        action: 'approve',
-      }),
-      { params: Promise.resolve({ id: aEnabled._id.toString() }) }
-    );
+    await submitAndApproveGoal(aEnabled, 'g_app', 'Teaching');
 
     setSessionFor(empUser);
     await submitEvalPost(
@@ -971,25 +955,7 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
   it('4. Enforces private evidence upload validation, non-public storage paths, peer evidence IDOR 403 block, and notification IDOR isolation', async () => {
     const { assignment } = await seedLaunchedCycle({ requireEvidenceOnSelf: true });
 
-    // Submit custom goal approval first
-    setSessionFor(empUser);
-    const gSub = await putGoals(
-      makeJsonReq(`http://localhost/api/evaluation-assignments/${assignment._id}/goals`, 'PUT', {
-        lockVersion: assignment.lockVersion,
-        action: 'submit_for_approval',
-        goals: [{ goalId: 'g_ev', componentKey: 'self', title: 'Course Syllabus', weight: 40 }],
-      }),
-      { params: Promise.resolve({ id: assignment._id.toString() }) }
-    );
-    const gSubJson = await gSub.json();
-    setSessionFor(supervisorUser);
-    await putGoals(
-      makeJsonReq(`http://localhost/api/evaluation-assignments/${assignment._id}/goals`, 'PUT', {
-        lockVersion: gSubJson.lockVersion,
-        action: 'approve',
-      }),
-      { params: Promise.resolve({ id: assignment._id.toString() }) }
-    );
+    await submitAndApproveGoal(assignment, 'g_ev', 'Course Syllabus');
 
     // 1. Spoofed PDF magic bytes rejected -> 422
     setSessionFor(empUser);
