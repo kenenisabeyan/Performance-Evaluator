@@ -1,8 +1,10 @@
 # ASTU-EPMS Master Engineering Blueprint — Executive Review & Synthesis Report
 
 **Document ID:** `ASTU-EPMS-BP-15`  
+**Version:** `v1.1` (Baseline `v1.0` preserved; revised 2026-12-15 under owner authorization `COR-BP-01` through `COR-BP-07`)  
 **Date:** 2026-12-15  
-**Execution Mode:** Read-Only Requirements Engineering & Blueprint Synthesis (`VERIFIED FACTS` preserved; zero source edits, zero Atlas queries, zero Phase 04D implementation).  
+**Execution Mode:** Documentation Reconciliation Only (`VERIFIED FACTS` preserved; zero source edits, zero Atlas queries, zero Phase 04D implementation).  
+> **Revision History:** `v1.0` (2026-12-15) initial executive blueprint synthesis -> `v1.1` (2026-12-15) applied owner-authorized corrections `COR-BP-01`–`COR-BP-07` (taxonomy reconciliation across `220` active tracked IDs + `1` reserved `BR-09`, granular RTM elimination of dangling IDs `SEC-12`/`FR-REP-07..08`, explicit `DR-01..07` tags, 4-tier security schedule, 5-layer prerequisite separation, `NFR-PRF-04` hosting/timeout clarification, and explicit `REQ-18`/`DEC-02` linkage).  
 
 ---
 
@@ -19,7 +21,7 @@ This blueprint consolidates the complete institutional requirements, technical b
 
 | Quality Gate Check | Verification Outcome | Supporting Basis |
 |---|---|---|
-| Unique identifiers across all requirement domains (`FR-*`, `NFR-*`, `BR-*`, `UR-*`, `DR-*`, `SEC-*`, `THREAT-*`, `INT-*`, `REP-*`, `OPS-*`, `QA-*`, `GOV-*`, `UX-*`, `A11Y-*`, `L10N-*`) | **PASS** | Unique prefixes maintained across Docs 02–14 and cross-mapped in Doc 12. |
+| Unique identifiers across all requirement domains (`FR-*` [57], `NFR-*` [36], `UX/A11Y/L10N` [12], `BR-*` [21 active + `BR-09` reserved], `UR-*` [6], `UC-*` [10], `DR-*` [12], `SEC-*` [10], `THREAT-*` [12], `API-*` [4], `INT-*` [6], `REP-*` [8], `QA-*` [10], `GOV-*` [8], `RSK-*` [8]) | **PASS (`v1.1` Reconciled)** | Reconciled in `v1.1` (`COR-BP-01`, `COR-BP-02`, `COR-BP-05`): zero duplicate IDs, zero dangling refs (`SEC-12`, `FR-REP-07/08` removed; `FR-ORG-05` & `DR-01..07` added). |
 | No duplicated or contradictory requirements; FR/NFR alignment verified | **PASS** | `FR-EVL`, `FR-REP`, `NFR-DAT`, and `NFR-SEC` share canonical Phase 04B/04C rules (`lockVersion`, `autoIndex: false`, `roundHalfUp`, 3 roles). |
 | Consistency with existing repository & approved Phase 04A `v2.0` / 04B / 04C architecture | **PASS** | Inspected all 11 Mongoose schemas, `lib/*`, non-04C APIs, legacy UIs, `next.config.mjs`, and `app/layout.js` directly in read-only mode. |
 | Security & STRIDE coverage across every sensitive workflow & attack surface | **PASS** | 12 STRIDE threats (`THREAT-01`–`12`) mapped across auth, API, UI, uploads, reports, DB, delegated org scope, and integrations in Doc 08. |
@@ -73,10 +75,10 @@ Deliver an institutionally auditable, role- and hierarchy-scoped Employee Manage
 
 ---
 
-## 4. Formal Blueprint Verdict
+## 4. Formal Blueprint `v1.1` Verdict
 
-**Recommendation:** **`BLUEPRINT APPROVED`**
+**Recommendation:** **`BLUEPRINT v1.1 APPROVED (DOCUMENTATION BASELINE)`**
 
-This 15-document Master Engineering Blueprint accurately captures all implemented Phase 01–04C realities, missing Phase 04D/04E capabilities, `DEC-02` and infrastructure blockers, STRIDE security posture, and unconfirmed ASTU HR policies without inventing requirements or silently modifying governance records.
+This reconciled 15-document Master Engineering Blueprint (`v1.1`) resolves all seven independent audit findings (`COR-BP-01`–`COR-BP-07`) and accurately captures all implemented Phase 01–04C realities, missing Phase 04D/04E capabilities, `DEC-02` / `REQ-18` and infrastructure blockers, 4-tier STRIDE security priorities, 5-layer prerequisite separation, and unconfirmed ASTU HR policies without inventing requirements or modifying governance decisions.
 
-> **Governance Reminder:** Approval of this engineering blueprint establishes the authoritative specification baseline **ONLY** and **does NOT authorize** Phase 04D implementation, Phase 04E implementation, dependency installation, schema changes, or production MongoDB Atlas access.
+> **Governance Boundary Confirmation:** Approval of Blueprint `v1.1` closes the **documentation specification baseline ONLY** and **does NOT authorize** Phase 04D implementation, Phase 04E implementation, application source-code edits, schema changes, dependency installation, institutional policy configuration, or production MongoDB Atlas access (`DEC-02` / `REQ-18` remains `BLOCKED`; Phase 04D & 04E remain `NOT AUTHORIZED — ON HOLD`).
