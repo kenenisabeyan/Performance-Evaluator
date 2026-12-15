@@ -12,7 +12,7 @@ import {
   CheckCircle2,
   EyeOff,
   Save,
-  Lock,
+  Send,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import EvaluationStatusBadge from '@/components/evaluations/EvaluationStatusBadge';
 import CustomGoalsManager from '@/components/evaluations/CustomGoalsManager';
+import EvidenceAttachmentPanel from '@/components/evaluations/EvidenceAttachmentPanel';
+import AssignmentWorkflowActions from '@/components/evaluations/AssignmentWorkflowActions';
 
 export default function AssignmentDossierPage() {
   const params = useParams();
@@ -37,6 +39,7 @@ export default function AssignmentDossierPage() {
   const [ratingsByCrit, setRatingsByCrit] = useState({});
   const [strengthNote, setStrengthNote] = useState('');
   const [savingDraft, setSavingDraft] = useState(false);
+  const [submittingEval, setSubmittingEval] = useState(false);
   const [draftMsg, setDraftMsg] = useState('');
   const [draftErr, setDraftErr] = useState('');
 
@@ -120,6 +123,36 @@ export default function AssignmentDossierPage() {
     }
   }, [selectedComp, myDrafts]);
 
+  const buildCriteriaResponses = () => {
+    const criteriaResponses = [];
+    for (const sec of selectedComp?.sections || []) {
+      for (const cr of sec.criteria || []) {
+        const val = ratingsByCrit[cr.criterionKey];
+        if (val !== undefined && val !== '') {
+          criteriaResponses.push({
+            criterionKey: cr.criterionKey,
+            rawRating: Number(val),
+          });
+        }
+      }
+    }
+    if (selectedComp?.allowCustomGoals) {
+      const compGoals = (assignment?.customGoals || []).filter(
+        (g) => g.componentKey === selectedComp.componentKey && ['approved', 'locked'].includes(g.status)
+      );
+      for (const g of compGoals) {
+        const val = ratingsByCrit[g.goalId];
+        if (val !== undefined && val !== '') {
+          criteriaResponses.push({
+            criterionKey: g.goalId,
+            rawRating: Number(val),
+          });
+        }
+      }
+    }
+    return criteriaResponses;
+  };
+
   const handleSaveDraft = async (e) => {
     e.preventDefault();
     if (!selectedComp || !assignment) return;
@@ -128,19 +161,7 @@ export default function AssignmentDossierPage() {
     setDraftErr('');
 
     try {
-      const criteriaResponses = [];
-      for (const sec of selectedComp.sections || []) {
-        for (const cr of sec.criteria || []) {
-          const val = ratingsByCrit[cr.criterionKey];
-          if (val !== undefined && val !== '') {
-            criteriaResponses.push({
-              criterionKey: cr.criterionKey,
-              rawRating: Number(val),
-            });
-          }
-        }
-      }
-
+      const criteriaResponses = buildCriteriaResponses();
       const existing = myDrafts.find((d) => d.componentKey === selectedComp.componentKey);
       const res = await fetch('/api/evaluations/save-draft', {
         method: 'POST',
@@ -163,13 +184,48 @@ export default function AssignmentDossierPage() {
           data.overallScore !== undefined && data.overallScore !== null
             ? `${data.overallScore}%`
             : 'Incomplete'
-        }). Final submission activates in Phase 04D.`
+        }). Submit when all required ratings are complete.`
       );
       await loadDossier({ silent: true });
     } catch (err) {
       setDraftErr(err.message);
     } finally {
       setSavingDraft(false);
+    }
+  };
+
+  const handleSubmitComponent = async () => {
+    if (!selectedComp || !assignment) return;
+    setSubmittingEval(true);
+    setDraftMsg('');
+    setDraftErr('');
+    try {
+      const criteriaResponses = buildCriteriaResponses();
+      const existing = myDrafts.find((d) => d.componentKey === selectedComp.componentKey);
+      const res = await fetch('/api/evaluations/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          assignmentId: assignment._id,
+          componentKey: selectedComp.componentKey,
+          ...(existing ? { lockVersion: existing.lockVersion } : {}),
+          criteriaResponses,
+          strengths: strengthNote.trim() ? [strengthNote.trim()] : [],
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const detail = Array.isArray(data?.details) ? `: ${data.details.join('; ')}` : '';
+        throw new Error(`${data?.error || 'Failed to submit evaluation'}${detail}`);
+      }
+      setDraftMsg(
+        `Evaluation submitted cleanly (locked score: ${data.evaluation?.overallScore ?? '-'}%). Assignment status: ${data.overallStatus}.`
+      );
+      await loadDossier({ silent: true });
+    } catch (err) {
+      setDraftErr(err.message);
+    } finally {
+      setSubmittingEval(false);
     }
   };
 
@@ -334,14 +390,14 @@ export default function AssignmentDossierPage() {
         onReloadRequested={() => loadDossier()}
       />
 
-      {/* Phase 04C Draft Preparation Card (POST /api/evaluations/save-draft) */}
+      {/* Phase 04D Draft & Submission Card (/api/evaluations/save-draft + /submit) */}
       {myAssignedComponents.length > 0 && assignment.cycle?.status === 'active' && (
         <Card className="border-indigo-200 bg-white shadow-sm">
           <CardHeader className="border-b border-gray-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <FileSpreadsheet className="w-5 h-5 text-[#3b41c5]" />
               <CardTitle className="text-base font-bold text-gray-900">
-                Assigned Rater Draft Preparation (`POST /api/evaluations/save-draft`)
+                Assigned Rater Evaluation Workspace (`save-draft` & `submit`)
               </CardTitle>
             </div>
             {myAssignedComponents.length > 1 && (
@@ -374,10 +430,17 @@ export default function AssignmentDossierPage() {
 
             <form onSubmit={handleSaveDraft} className="space-y-4">
               <p className="text-xs text-gray-500">
-                Scale: [{scale?.min} .. {scale?.max}], step {scale?.step} ({scale?.normalizationMode}). Drafts are private to you and scored strictly by the backend engine.
+                Scale: [{scale?.min} .. {scale?.max}], step {scale?.step} ({scale?.normalizationMode}). Scores are computed strictly by the backend engine.
               </p>
 
-              {(selectedComp?.sections || []).flatMap((s) => s.criteria || []).map((cr) => (
+              {[
+                ...(selectedComp?.sections || []).flatMap((s) => s.criteria || []),
+                ...(selectedComp?.allowCustomGoals
+                  ? (assignment.customGoals || [])
+                      .filter((g) => g.componentKey === selectedComp.componentKey && ['approved', 'locked'].includes(g.status))
+                      .map((g) => ({ criterionKey: g.goalId, title: `${g.title} (Custom Goal)`, weight: g.weight }))
+                  : []),
+              ].map((cr) => (
                 <div key={cr.criterionKey} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-center rounded-lg border border-gray-200 p-3 bg-gray-50/50">
                   <div className="sm:col-span-3">
                     <p className="text-sm font-semibold text-gray-900">{cr.title}</p>
@@ -412,24 +475,59 @@ export default function AssignmentDossierPage() {
                   id="draft-strength"
                   value={strengthNote}
                   onChange={(e) => setStrengthNote(e.target.value)}
-                  placeholder="Optional draft note"
+                  placeholder="Optional observation note"
                   className="mt-1 bg-white"
                 />
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-gray-100">
-                <span className="text-xs text-gray-500 inline-flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5" /> Final submission, evidence uploads & multi-step sign-off unlock in Phase 04D.
+                <span className="text-xs text-gray-500">
+                  Save partial progress anytime or formally submit to lock your component rating.
                 </span>
-                <Button type="submit" size="sm" disabled={savingDraft} className="bg-[#3b41c5] text-white">
-                  <Save className="w-4 h-4" />
-                  {savingDraft ? 'Saving Draft...' : 'Save Evaluation Draft'}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="submit" size="sm" variant="outline" disabled={savingDraft || submittingEval}>
+                    <Save className="w-4 h-4" />
+                    {savingDraft ? 'Saving Draft...' : 'Save Evaluation Draft'}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={savingDraft || submittingEval}
+                    onClick={handleSubmitComponent}
+                    className="bg-[#3b41c5] text-white"
+                  >
+                    <Send className="w-4 h-4" />
+                    {submittingEval ? 'Submitting...' : 'Submit Component Evaluation'}
+                  </Button>
+                </div>
               </div>
             </form>
           </CardContent>
         </Card>
       )}
+
+      {/* Private Evidence Attachments */}
+      <EvidenceAttachmentPanel
+        assignmentId={assignment._id}
+        currentUserId={myId}
+        userRole={profile?.role}
+        criteriaOptions={(selectedComp?.sections || []).flatMap((s) => s.criteria || [])}
+        canAttach={
+          myAssignedComponents.length > 0 ||
+          String(assignment.evaluatee?._id || assignment.evaluatee) === myId ||
+          profile?.role === 'admin'
+        }
+        onEvidenceChanged={() => loadDossier({ silent: true })}
+      />
+
+      {/* Multi-Step Approval, Finalize, Override, Acknowledgment & Appeals */}
+      <AssignmentWorkflowActions
+        assignment={assignment}
+        currentUserId={myId}
+        userRole={profile?.role}
+        canManageUnit={canManageUnit}
+        onUpdated={() => loadDossier({ silent: true })}
+      />
     </div>
   );
 }
