@@ -16,6 +16,8 @@ import {
   Users,
   ShieldCheck,
   ArrowLeft,
+  Bell,
+  CheckSquare,
 } from 'lucide-react';
 
 export default function EvaluationsShell({ children }) {
@@ -23,15 +25,17 @@ export default function EvaluationsShell({ children }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [profile, setProfile] = useState(null);
   const [hasUnitManagement, setHasUnitManagement] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
     async function loadNavContext() {
       try {
-        const [profRes, tplRes] = await Promise.all([
+        const [profRes, tplRes, ntfRes] = await Promise.all([
           fetch('/api/profile'),
           fetch('/api/evaluation-templates?limit=1'),
+          fetch('/api/notifications?unreadOnly=true&limit=1'),
         ]);
         if (!active) return;
 
@@ -44,6 +48,10 @@ export default function EvaluationsShell({ children }) {
           setHasUnitManagement(true);
         } else {
           setHasUnitManagement(false);
+        }
+        if (ntfRes.ok) {
+          const ntfData = await ntfRes.json();
+          setUnreadCount(ntfData.unreadCount || 0);
         }
       } catch (_) {
         if (active) setHasUnitManagement(false);
@@ -70,8 +78,12 @@ export default function EvaluationsShell({ children }) {
 
   const navItems = [
     { href: '/evaluations', label: 'My Evaluations', icon: ClipboardCheck, exact: true },
+    { href: '/evaluations/inbox', label: 'Action Inbox', icon: Bell, exact: false, badge: unreadCount },
     ...(isUnitLeader
-      ? [{ href: '/evaluations/manage', label: 'Unit & Team Hub', icon: Users, exact: false }]
+      ? [
+          { href: '/evaluations/manage', label: 'Unit & Team Hub', icon: Users, exact: false },
+          { href: '/evaluations/review', label: 'Review Queue', icon: CheckSquare, exact: false },
+        ]
       : []),
     ...(isAdmin
       ? [
@@ -104,7 +116,7 @@ export default function EvaluationsShell({ children }) {
               ASTU Evaluation Workspace
             </span>
             <span className="text-[11px] text-indigo-100 hidden sm:block">
-              Phase 04C Configuration & Appraisal Management
+              Phase 04 Evaluation Execution & Appraisal Workspace
             </span>
           </div>
         </div>
@@ -188,7 +200,12 @@ export default function EvaluationsShell({ children }) {
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
+                  <span className="flex-1">{item.label}</span>
+                  {item.badge > 0 && (
+                    <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-[#3b41c5] text-white">
+                      {item.badge}
+                    </span>
+                  )}
                 </Link>
               );
             })}

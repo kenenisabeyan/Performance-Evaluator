@@ -99,10 +99,10 @@ export default function EmployeeEvaluationHubPage() {
 
       <PolicyUnconfiguredBanner
         variant="info"
-        title="Phase 04C Workspace Scope Notice"
+        title="Phase 04 Evaluation Execution Notice"
         items={[
-          'You can view cycle status, review custom goals (`PUT /goals`), and prepare component drafts (`save-draft`) while keeping existing legacy evaluation forms operational (`COR-11`).',
-          'Final component submission, multi-step sign-off, private evidence uploads, and appeals launch in Phase 04D.',
+          'You can manage custom goals (`PUT /goals`), prepare drafts, submit evaluations (`/submit`), attach private supporting evidence, acknowledge finalized results, and view action inbox alerts while keeping legacy evaluation records preserved.',
+          'Institutional HR weights, grading bands, approval hierarchies, and post-finalization appeal windows stay disabled until confirmed by ASTU HR (`REQ-01`–`REQ-17`).',
         ]}
       />
 
