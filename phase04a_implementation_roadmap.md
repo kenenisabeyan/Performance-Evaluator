@@ -9,6 +9,25 @@
 |---|---|---|
 | `v1.0` | 2026-12-03 | Initial Phase 04B–04E breakdown. |
 | `v2.0` | 2026-12-03 | Expanded every stage (`04B`–`04E`) to include all 12 mandatory dimensions (Scope, Dependencies, Deliverables, Database Changes, Migration Strategy, Security, Privacy, Automated Tests, Manual/Browser Verification, Rollback Plan, Verifiable Acceptance Criteria, Owner Approval Gate); moved `/api/reports/generate-pdf` security hardening into Phase 04B (`COR-06`); removed invented numeric defaults (`COR-03`); gated any `schemaVersion` backfill behind `DEC-02` inspection/backup/dry-run/rollback (`COR-05`); aligned legacy deprecation to Phase 04D (`COR-11`); added multilingual PDF Amharic test requirements (`COR-14`). |
+| `v2.1` | 2026-12-15 | Added live Project Phase & Governance Status table recording formal Owner Acceptance (`Phase 04C: APPROVED — CLOSED`), `Phase 04D: NOT AUTHORIZED — ON HOLD`, `DEC-02: BLOCKED`, and `Official ASTU HR Policy Confirmation: PENDING` without modifying historical stage plans. |
+
+---
+
+## 0. Current Phase Gate & Release Status (2026-12-15)
+
+| Area / Gate | Status | Governance Notes & Active Restrictions |
+|---|---|---|
+| **Phase 01 — Security & Authentication** | `APPROVED — CLOSED` | 3-role RBAC (`admin`, `team-leader`, `employee`) and session invalidation active. |
+| **Phase 02 — Enterprise Data Architecture** | `APPROVED — CLOSED` | Immutable historical `EmploymentAssignment` & append-only `AuditLog` active. |
+| **Phase 03 — Employee & Org Management** | `APPROVED — CLOSED` | Conditional owner acceptance preserved (persistent upload storage & HR policy gates tracked). |
+| **Phase 04A (`v2.0`) — Evaluation Architecture** | `CONDITIONALLY APPROVED` | Architecture baseline active; `DEC-02` & ASTU HR policy confirmations remain open. |
+| **Phase 04B — Core Engine & Security APIs** | `CONDITIONALLY APPROVED` | Verified backend models, `scoringEngine`, delegated org authz & `autoIndex: false` active. |
+| **Phase 04C — Evaluation Management UI & Workspace** | **`APPROVED — CLOSED`** | Formally accepted by Owner on 2026-12-15 (`npm run lint` PASS, `npm test` `75/75` PASS, `npm run build` PASS `75/75` pages, isolated Chrome E2E `14/14` PASS). Preserved cleanly without unrelated changes. |
+| **Phase 04D — Execution, Evidence, Approvals & Appeals** | **`NOT AUTHORIZED — ON HOLD`** | Requires separate explicit Owner approval + `ACT-02` `EvidenceStorageProvider` configuration before any execution, submission, review, finalization, appeal, or evidence upload/download work starts. |
+| **Phase 04E — Analytics, Multilingual PDF/CSV & Migration** | **`NOT AUTHORIZED — ON HOLD`** | Gated behind Phase 04D, `ACT-03`, `REQ-14`, and `DEC-02`. |
+| **`DEC-02` — Legacy Production MongoDB Atlas Inspection** | **`BLOCKED`** | Read-only Atlas inspection & backup restoration verification unperformed. Zero Atlas connections permitted. |
+| **Official ASTU HR Policy Confirmation (`REQ-01`–`REQ-17`)** | **`PENDING`** | Weights, grading bands, periods, approval hierarchies, staff classifications, appeal deadlines & student eval rules remain explicitly unconfigured. |
+| **Production Database Changes (Migrations / Backfills / Index Sync)** | **`NOT AUTHORIZED`** | No production Atlas writes, backfills, or `syncIndexes()` permitted. |
 
 ---
 

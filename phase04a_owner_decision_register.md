@@ -56,3 +56,16 @@
 | **REQ-17** | Executive analytics KPIs & small-unit statistical anonymity threshold | **Requires further stakeholder clarification** | `minGroupSizeForStats: null` until HR/QA supplies numeric cutoff; unit completion funnels separated from score distributions. | ASTU HR & QA KPI + statistical disclosure cutoff sign-off. |
 | **REQ-18** | Legacy `Evaluation` & `Task` data disposition in MongoDB | **Owner-approved technical decision** (`DEC-02`) | **`BLOCKED — READ-ONLY DATABASE INSPECTION NOT PERFORMED`** (DNS SRV/A ok; TCP/TLS `27017` `ETIMEDOUT` across all 3 shard hosts — egress firewall or Atlas network/cluster access block; auth & backup restoration **UNVERIFIED**). Zero `schemaVersion` backfill allowed until 8-step inspection/backup/dry-run/rollback gate completes. | Network/Atlas access verification + read-only inspection + tested backup restoration + Owner sign-off. |
 
+---
+
+## 4. Formal Phase Governance & Closure Log
+
+| Date | Milestone / Control | Recorded Status | Formal Decision Notes |
+|---|---|---|---|
+| `2026-12-15` | **Phase 04C — Evaluation Management UI & Workspace** | **`APPROVED — CLOSED`** | Owner formally accepted Phase 04C based on `npm run lint` (PASS), `npm test` (`75/75` across 6 suites), `npm run build` (PASS, `75/75` static pages), isolated Chrome E2E (`14/14` hydrated scenarios + Desktop/Tablet/Mobile responsive & accessibility checks), silent-refresh regression fix, and all 5 updated Phase 04C reports. |
+| `2026-12-15` | **Phase 04D — Execution, Evidence, Approvals & Appeals** | **`NOT AUTHORIZED — ON HOLD`** | Evaluation submission, review, multi-step approvals, finalization, appeals, and private binary evidence workflows remain strictly deferred pending separate Owner approval. |
+| `2026-12-15` | **`DEC-02` (Production MongoDB Atlas)** | **`BLOCKED`** | Production MongoDB Atlas remains inaccessible & uninspected; zero connections allowed. |
+| `2026-12-15` | **Production Database Changes** | **`NOT AUTHORIZED`** | No production migrations, backfills, record edits, or index synchronization authorized. |
+| `2026-12-15` | **Official ASTU HR Policy Confirmation** | **`PENDING`** | Unconfirmed weights, grading bands, cycles, approval chains, staff classifications, appeal deadlines, and student evaluation rules remain unconfigured. |
+
+
