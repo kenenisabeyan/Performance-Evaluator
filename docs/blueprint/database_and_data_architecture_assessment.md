@@ -1,8 +1,10 @@
 # Database and Data Architecture Assessment (ASTU-EPMS)
 
 **Document ID:** `ASTU-EPMS-BP-07`  
-**Covers:** Part 6 — Existing 11 Mongoose Models (`DR-01`–`DR-12`), Indexes, Hooks, Legacy Compatibility & Proposed Schema Extensions.  
-> **Non-Negotiable Constraint (`DEC-02`):** Zero MongoDB Atlas access, zero schema edits, zero migrations, zero backfills, and zero production index synchronization occurred during this specification. `autoIndex: false` remains forced whenever `NODE_ENV === 'production'` ([lib/mongodb.js](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/mongodb.js)).
+**Version:** `v1.1` (Baseline `v1.0` preserved; revised 2026-12-15 under owner authorization `COR-BP-05` / `COR-BP-07`)  
+**Covers:** Part 6 — Existing 11 Mongoose Models (`DR-01`–`DR-07` verified baseline + `DR-08`–`DR-12` proposed additive changes), Indexes, Hooks, Legacy Compatibility & Migration Gates.  
+> **Revision History:** `v1.0` (2026-12-15) initial assessment -> `v1.1` (2026-12-15) assigns explicit `DR-01`–`DR-07` identifiers matching `FR-EMP-07` (`DR-01`) and §§1–2 verified behaviors, preserves `DR-08`–`DR-12`, and clarifies `DEC-02`/`REQ-18` production gating.  
+> **Non-Negotiable Constraint (`DEC-02` / `REQ-18`):** Zero MongoDB Atlas access, zero schema edits, zero migrations, zero backfills, and zero production index synchronization occurred during this specification. `autoIndex: false` remains forced whenever `NODE_ENV === 'production'` ([lib/mongodb.js](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/mongodb.js)).
 
 ---
 
@@ -35,7 +37,19 @@
    - `evaluations` v2 lookup: `{ evaluationAssignment: 1, componentKey: 1, schemaVersion: 1 }` (ascending normalized per `F-03`)
 2. **Production Safety (`F-02`):** `getMongoConnectOptions()` sets `autoIndex: false` under `NODE_ENV === 'production'`, and zero startup `syncIndexes()` calls exist. Index deployment requires a deliberate maintenance-window script **after `DEC-02`**.
 3. **Transaction & Concurrency Safety (`F-04`):** `withTransaction()` executes multi-document MongoDB sessions on replica sets and falls back safely on standalone local dev DBs without double-invoking `lockVersion` increments; `optimisticConcurrency: true` + Mongoose `VersionError` mapping (`409`) prevents lost updates.
-4. **Legacy Isolation (`DEC-02`):** Phase 04 APIs strictly query `{ schemaVersion: 2 }` whereas legacy archive/results strictly query `{ schemaVersion: { $ne: 2 } }`, leaving existing `evaluations`/`tasks` records completely untouched until `DEC-02` 8-step inspection, verified backup restore, dry-run, rollback test, and owner sign-off.
+4. **Legacy Isolation (`DEC-02` / `REQ-18`):** Phase 04 APIs strictly query `{ schemaVersion: 2 }` whereas legacy archive/results strictly query `{ schemaVersion: { $ne: 2 } }`, leaving existing `evaluations`/`tasks` records completely untouched until `DEC-02` 8-step inspection, verified backup restore, dry-run, rollback test, and owner sign-off.
+
+### 2.1 Verified Existing Data Requirements Inventory (`DR-01`–`DR-07`)
+
+| ID | Data Requirement Specification | Status Label | Verified Anchor / Model | Acceptance Criteria |
+|---|---|---|---|---|
+| `DR-01` | **Non-Destructive Employee & History Preservation (`FR-EMP-07`):** Employee deactivation preserves `User`, historical `EmploymentAssignment` (`endDate`, `isCurrent: false`), legacy `Evaluation`, and `AuditLog`; destructive deletion with history is blocked. | `VERIFIED FACT` | `User.js`, `EmploymentAssignment.js`, `lib/assignments.js` | Archiving/deactivating employee preserves ordered assignment & audit history cleanly. |
+| `DR-02` | **Identity & Credential Integrity (`User`):** Enforces 3-role `enum`, `approvalStatus`, `employmentStatus`, `tokenVersion` revocation, single-hash bcrypt `pre('save')`, and blocked direct password `findOneAndUpdate`/`updateOne`. | `VERIFIED FACT` | `User.js`, `lib/authOptions.js` | Invalid roles rejected; direct password update throws hook error; tokenVersion mismatch invalidates JWT. |
+| `DR-03` | **Hierarchy & Team Referential Consistency (`Department`, `Team`):** Materializes `ancestors[]`, blocks self-parent/circular units & invalid effective dates, deduplicates `Team.members[]`, and requires team members belong to team's `Department`. | `VERIFIED FACT` | `Department.js`, `Team.js` | Ancestor cycles & cross-department team assignments fail cleanly at schema & API layers (`422`). |
+| `DR-04` | **Append-Only `AuditLog` & PII Stripping:** Blocks updates/deletes via pre-hooks and strips `password`, `token`, `secret`, `hash`, `dob`, `emergencyContact` in `pre('save')` across `43` actions & `10` entities. | `VERIFIED FACT` | `models/AuditLog.js` | `update*`/`delete*` throw immutability errors; sensitive fields stripped before write. |
+| `DR-05` | **Cycle Snapshot Isolation & Duplicate Prevention Indexes:** `EvaluationTemplate` locks post-publish; `EvaluationCycle` / `EvaluationAssignment` freeze `orgSnapshot` & `templateSnapshot`; unique partial indexes & normalized ascending `{ evaluationAssignment: 1, componentKey: 1, schemaVersion: 1 }` prevent duplicates. | `VERIFIED FACT` | `EvaluationTemplate.js`, `EvaluationCycle.js`, `EvaluationAssignment.js`, `EvaluationEvidence.js` | Parallel duplicate assignment/eval creation returns `409` (`E11000`); HR transfers do not alter frozen snapshots. |
+| `DR-06` | **Dual-Version Evaluation Partitioning (`schemaVersion: 1` vs `2` & `DEC-02` / `REQ-18` Gate):** Phase 04 APIs query `{ schemaVersion: 2 }` and legacy archive queries `{ schemaVersion: { $ne: 2 } }`; legacy `pre('save')` hook bypassed for v2; production Atlas backfill/inspection remains `BLOCKED` pending `DEC-02` & restore test. | `VERIFIED FACT` (Code) / `BLOCKED` (`DEC-02` / `REQ-18` Prod Atlas) | `models/Evaluation.js`, `app/api/evaluations/legacy/route.js` | Zero writes from Phase 04 flows mutate legacy `v1` records; Atlas migration stays gated until owner approval. |
+| `DR-07` | **Production Index Safety & Optimistic Concurrency:** Forces `autoIndex: false` under `NODE_ENV === 'production'`, performs zero startup `syncIndexes()`, wraps multi-doc writes in `withTransaction()`, and enforces `optimisticConcurrency: true` + `lockVersion` (`VersionError` -> `409`). | `VERIFIED FACT` | `lib/mongodb.js`, `lib/authz.js` | Stale concurrent updates return HTTP `409`; production startup performs zero automatic index changes. |
 
 ---
 

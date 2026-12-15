@@ -1,7 +1,9 @@
 # Business Rules Catalog (ASTU-EPMS)
 
 **Document ID:** `ASTU-EPMS-BP-04`  
-**Covers:** Enforced Domain Rules & Unconfigured ASTU Policy Gates (`BR-01`–`BR-22`).  
+**Version:** `v1.1` (Baseline `v1.0` preserved; revised 2026-12-15 under owner authorization `COR-BP-01`)  
+**Covers:** Enforced Domain Rules & Unconfigured ASTU Policy Gates (`BR-01`–`BR-08`, `BR-10`–`BR-22`; `BR-09` explicitly reserved).  
+> **Revision History:** `v1.0` (2026-12-15) initial rule catalog -> `v1.1` (2026-12-15) explicitly marks `BR-09` as `[RESERVED]` without inventing unapproved policy rules so `BR-10`–`BR-22` cross-references remain stable (`21` active rules, `1` reserved).  
 > **Strict Rule:** Zero official ASTU HR policies are fabricated. Every institutional weighting, band, deadline, classification, or hierarchy rule awaiting HR sign-off is explicitly tagged `ASTU HR CONFIRMATION REQUIRED`.
 
 ---
@@ -18,6 +20,7 @@
 | `BR-06` | All team members must belong to the team's `Department`, and team member arrays are deduplicated before saving. | `P0` | `VERIFIED FACT` | `models/Team.js`, `app/api/admin/teams/**` | `phase02` #9, `phase03` #19 | Cross-department members rejected; `Team.pre('save')` removes duplicates cleanly. |
 | `BR-07` | Every employment organizational/role/supervisor change preserves prior `EmploymentAssignment` records (`endDate` populated, `isCurrent: false`) without overwriting historical records. | `P0` | `VERIFIED FACT` | `lib/assignments.js` + `EmploymentAssignment` | `phase02` #8, `phase03` #16 | Post-transfer assignment history retains ordered immutable entries. |
 | `BR-08` | **Official ASTU employee classifications (`academic`, `administrative`, `technical`, `management`, ranks, probation/contract tenure rules)** are provisional technical categories pending ASTU HR charter. | `P0` | `ASTU HR CONFIRMATION REQUIRED` | `REQ-01`, `REQ-12`, `REQ-13` | Policy document review | Official HR mapping directive supplied prior to binding institutional production cycles. |
+| `BR-09` | `[RESERVED]` Numbering slot explicitly preserved from `v1.0` without inventing a rule so `BR-10`–`BR-22` traceability identifiers remain immutable (`COR-BP-01`). | — | `VERIFIED FACT` (Reserved Slot) | `COR-BP-01` | ID & RTM validation | Zero unnumbered numbering gaps and zero invented policy filler. |
 
 ---
 

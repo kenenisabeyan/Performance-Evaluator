@@ -1,7 +1,9 @@
 # Non-Functional, Usability, Accessibility & Localization Specification (ASTU-EPMS)
 
 **Document ID:** `ASTU-EPMS-BP-03`  
-**Covers:** Part 4 (`4.1`–`4.10`) — Security, Performance, Scalability, Availability, Data Integrity, Maintainability, Usability, WCAG 2.2 AA Accessibility, Localization & Privacy Governance.
+**Version:** `v1.1` (Baseline `v1.0` preserved; revised 2026-12-15 under owner authorization `COR-BP-01` / `COR-BP-06`)  
+**Covers:** Part 4 (`4.1`–`4.10`) — Security, Performance, Scalability, Availability & Operational Readiness, Data Integrity, Maintainability, Usability, WCAG 2.2 AA Accessibility, Localization & Privacy Governance (`36` `NFR-*` + `12` `UX`/`A11Y`/`L10N`).  
+> **Revision History:** `v1.0` (2026-12-15) initial specification -> `v1.1` (2026-12-15) reconciled §4.4 heading cleanly (`NFR-AVL`), added realistic serverless vs dedicated Node host timeout & batch-worker clarification on `NFR-PRF-04` (`COR-BP-06`), and explicitly linked `NFR-AVL-01` to `/api/health`.
 
 ---
 
@@ -23,14 +25,14 @@
 
 ## 4.2 Performance Targets (`NFR-PRF`)
 
-> **Notice:** All numeric latency and throughput figures below are `TECHNICAL RECOMMENDATION` engineering targets, **not** formally approved ASTU service-level commitments (`ASTU HR CONFIRMATION REQUIRED` / `OWNER APPROVAL REQUIRED` for peak university cohort sizing).
+> **Notice (`COR-BP-06`):** All numeric latency, throughput, and batch thresholds below are **`TECHNICAL RECOMMENDATION` engineering design targets**, **not** formally approved ASTU service-level commitments (`ASTU HR CONFIRMATION REQUIRED` / `OWNER APPROVAL REQUIRED` for peak university cohort sizing). Deployment hosting constraints (such as serverless `10s–15s` HTTP request limits vs dedicated Node.js LTS processes) govern batch execution design cleanly without changing SLA authority.
 
 | ID | Target Metric | Proposed Target | Status Label | Dependencies | Verification Method | Acceptance Criteria |
 |---|---|---|---|---|---|---|
 | `NFR-PRF-01` | Initial hydration & interactive render (authenticated evaluation pages on LAN/campus broadband) | `P95 <= 2.5s` LCP, JS bundle `<= 250 kB` initial first-load per route | `VERIFIED FACT` (100–122 kB shared/route first-load JS in `npm run build`) / `TECHNICAL RECOMMENDATION` (`<= 2.5s` SLO) | Next.js build traces | Chrome Lighthouse / E2E timing | `npm run build` keeps `/evaluations/**` route first-load <= `130 kB`; P95 navigation < `2.5s`. |
 | `NFR-PRF-02` | Standard JSON API CRUD (`GET /api/evaluation-assignments`, `/api/admin/employees`) | `P95 <= 300ms` (with indexed filters & pagination `<= 100`) | `TECHNICAL RECOMMENDATION` | MongoDB indexes active | API benchmark (k6/Artillery on staging) | Indexed paginated queries return in `<= 300ms` at 5,000 employee scale. |
 | `NFR-PRF-03` | Database search & hierarchy lookup (`$text`/escaped regex directory search, `ancestors` index) | `P95 <= 200ms` DB execution | `TECHNICAL RECOMMENDATION` | Compound & `ancestors` indexes | MongoDB `.explain('executionStats')` | Query plans use index scans (`IXSCAN`) rather than full `COLLSCAN` on multi-thousand-doc collections. |
-| `NFR-PRF-04` | Cycle Launch bulk enrollment & Cycle Analytics Summary (`500`–`5,000` staff) | `<= 10s` per batch launch (`<= 5,000` staff) or async background job above threshold | `TECHNICAL RECOMMENDATION` | Single bulk `insertMany` + pre-loaded maps | Integration load benchmark | Batch launch completes cleanly within serverless/node request timeout (`< 15s`). |
+| `NFR-PRF-04` | Cycle Launch bulk enrollment & Cycle Analytics Summary (`500`–`5,000` staff) | Dedicated Node.js LTS host: `<= 10s` transactional bulk `insertMany` up to `5,000` staff; serverless hosts with `10s–15s` timeouts: synchronous `<= 1,000` staff or idempotent async chunked batch worker (`250–500` records/chunk) above threshold | `TECHNICAL RECOMMENDATION` | Single bulk `insertMany` + pre-loaded maps (or background job queue on serverless tier) | Integration & staging load benchmark | Launch succeeds cleanly without HTTP gateway timeout (`504`) and preserves atomic or idempotent enrollment parity across hosting tiers. |
 | `NFR-PRF-05` | Server-side PDF transcript & CSV export generation (Phase 04E) | `P95 <= 2.0s` individual PDF; `<= 5.0s` unit CSV (streamed) | `TECHNICAL RECOMMENDATION` | `pdfkit` + cached TTF fonts | Benchmark test (Phase 04E) | Exports stream without OOM spike (`< 256 MB` RSS delta per concurrent batch). |
 | `NFR-PRF-06` | Evidence file upload & authorized download streaming (Phase 04D) | Streaming transfer without buffering full large files excessively in memory | `TECHNICAL RECOMMENDATION` | `EvidenceStorageProvider` | Staging upload/download test | Uploads respect size ceiling cleanly and downloads stream with backpressure. |
 
@@ -47,11 +49,13 @@
 
 ---
 
-## 4.4 Availability, Reliability & Operations (`NFR-AVL` / `OPS`)
+## 4.4 Availability, Reliability & Operational Readiness (`NFR-AVL`)
+
+> *(Operational controls previously cross-referenced as `OPS` are consolidated without duplication across `NFR-AVL-01..05`, `NFR-SEC-04/06/07`, `FR-ADM-04`, and `QA-10` per `COR-BP-01`.)*
 
 | ID | Requirement Description | Priority | Status Label | Dependencies | Verification Method | Acceptance Criteria |
 |---|---|---|---|---|---|---|
-| `NFR-AVL-01` | Production uptime & maintenance window target (e.g., `99.5%` target outside scheduled maintenance windows). | `P1` | `TECHNICAL RECOMMENDATION` / `OWNER APPROVAL REQUIRED` | Hosting infrastructure | SLA monitoring logs | Agreed operational uptime target & maintenance calendar signed by ASTU ICT & Owner. |
+| `NFR-AVL-01` | Production uptime & maintenance window target (e.g., `99.5%` recommended target monitored via `/api/health` readiness probes outside scheduled maintenance windows). | `P1` | `TECHNICAL RECOMMENDATION` / `OWNER APPROVAL REQUIRED` | Hosting infrastructure + `FR-ADM-04` (`/api/health`) | `/api/health` uptime probe & SLA logs | Agreed operational uptime target & maintenance calendar signed by ASTU ICT & Owner. |
 | `NFR-AVL-02` | Failure isolation: SMTP failures, preview errors, or storage deletions must not leave partially committed DB states (`withTransaction` / compensating storage cleanup). | `P0` | `VERIFIED FACT` (`withTransaction` for transfers/launch/drafts) / `TECHNICAL RECOMMENDATION` (Compensating blob cleanup Phase 04D) | MongoDB Replica Set | Integration fault-injection test | Simulated step failures roll back partial DB updates cleanly. |
 | `NFR-AVL-03` | Production deployment readiness: `autoIndex: false` under `NODE_ENV=production`, controlled maintenance index script, and `/api/health` readiness endpoint. | `P0` | `VERIFIED FACT` (`autoIndex: false`) / `NOT IMPLEMENTED` (`/api/health` & deploy index CLI) | `lib/mongodb.js` | Unit test (`Test 9`) + `/api/health` smoke | `NODE_ENV=production` disables `autoIndex`; explicit index sync executes only via ops CLI. |
 | `NFR-AVL-04` | Backup & tested Disaster Recovery (`RPO <= 24h`, `RTO <= 4h` recommendation): MongoDB Atlas snapshots + **documented periodic restore drill evidence**. | `P0` | `BLOCKED` (`DEC-02` / backup restoration unverified) / `INFRASTRUCTURE DEPENDENCY` | MongoDB Atlas backups | Quarterly restore drill into isolated DB | Restored staging instance passes record count checksums & application smoke checks. |

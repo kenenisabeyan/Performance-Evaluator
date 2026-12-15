@@ -1,9 +1,16 @@
 # ASTU-EPMS — Master System Requirements Index & Engineering Baseline
 
 **Document ID:** `ASTU-EPMS-BP-01`  
+**Version:** `v1.1` (Baseline `v1.0` preserved; revised 2026-12-15 under owner authorization `COR-BP-01` / `COR-BP-07`)  
 **Institution:** Adama Science and Technology University (ASTU), Ethiopia  
 **Date:** 2026-12-15  
-**Execution Mode:** Read-Only Architecture & Requirements Engineering (No Phase 04D implementation, no code/DB edits)  
+**Execution Mode:** Read-Only Architecture & Requirements Engineering (No Phase 04D implementation, no code/DB edits)
+
+### Revision History
+| Version | Date | Scope & Authorization |
+|---|---|---|
+| `v1.0` | 2026-12-15 | Initial Master Enterprise Blueprint baseline across all 15 specifications in `docs/blueprint/`. |
+| `v1.1` | 2026-12-15 | Owner-authorized reconciliation (`COR-BP-01`, `COR-BP-07`): reconciled §3 domain counts & missing prefixes (`NFR-PRV`, `API`, `UC`, `GOV`, `RSK`), removed inflated `OPS` count without inventing requirements, documented `BR-09` reserve, and explicitly linked `REQ-18` with `DEC-02`. Historical `v1.0` governance decisions & holds preserved unmodified. |  
 
 ---
 
@@ -16,7 +23,7 @@
 | **Phase 04C (Evaluation Management UI)** | `VERIFIED FACT` (`APPROVED — CLOSED`) | [phase04c_final_readiness_report.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04c_final_readiness_report.md) |
 | **Phase 04D (Execution, Evidence, Appeals)** | `NOT AUTHORIZED` (`ON HOLD`) | [phase04a_implementation_roadmap.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04a_implementation_roadmap.md) |
 | **Phase 04E (Analytics, Multilingual Exports, Migration)** | `NOT AUTHORIZED` (`ON HOLD`) | [phase04a_implementation_roadmap.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04a_implementation_roadmap.md) |
-| **`DEC-02` Production Atlas Inspection & Backfill** | `BLOCKED` | Network/IP allowlist timeout (`ETIMEDOUT` port `27017`); backup restoration unverified |
+| **`DEC-02` / `REQ-18` Production Atlas Inspection, Legacy Disposition & Backfill** | `BLOCKED` | Network/IP allowlist timeout (`ETIMEDOUT` port `27017`); backup restoration unverified; production Atlas inspection & migration remain explicitly gated |
 | **ASTU HR Policies (`REQ-01`–`REQ-17`)** | `ASTU HR CONFIRMATION REQUIRED` | Unconfigured defaults (`performanceBands: []`, `approvalChainTemplate: []`, `appealConfig.enabled: false`, `enableStudentEvaluation: false`) |
 | **Production DB Modifications / Index Sync** | `NOT AUTHORIZED` | `autoIndex: false` in [lib/mongodb.js](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/mongodb.js) under `NODE_ENV === 'production'` |
 
@@ -49,17 +56,18 @@
 
 | Prefix | Domain | Count | Authoritative Companion Document |
 |---|---|---|---|
-| `FR-IAM`, `FR-EMP`, `FR-ORG`, `FR-ESS`, `FR-EVL`, `FR-REP`, `FR-NTF`, `FR-EVD`, `FR-ADM` | Functional Requirements (9 domains) | 60+ | [functional_requirements_specification.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/functional_requirements_specification.md) |
-| `NFR-SEC`, `NFR-PRF`, `NFR-SCL`, `NFR-AVL`, `NFR-DAT`, `NFR-MNT` | Non-Functional Requirements | 39 | [non_functional_requirements_specification.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/non_functional_requirements_specification.md) |
-| `UX`, `A11Y`, `L10N` | Usability, WCAG 2.2 AA & Localization | 21 | [non_functional_requirements_specification.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/non_functional_requirements_specification.md) |
-| `BR` | Institutional & Technical Business Rules | 22 | [business_rules_catalog.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/business_rules_catalog.md) |
-| `UR` | User Actors, Auth Roles & Scoped Permissions | 6 | [user_roles_and_permissions_matrix.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/user_roles_and_permissions_matrix.md) |
-| `DR` | Data Ownership, Models & Migration Gates | 12 | [database_and_data_architecture_assessment.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/database_and_data_architecture_assessment.md) |
-| `SEC`, `THREAT` | Security Architecture & STRIDE Threat Model | 12 | [security_threat_model.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/security_threat_model.md) |
-| `INT` | API Contracts & External Integrations | 6 | [api_and_integration_requirements.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/api_and_integration_requirements.md) |
-| `REP` | Reporting, Analytics & Export Controls | 8 | [reporting_and_analytics_specification.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/reporting_and_analytics_specification.md) |
-| `OPS`, `QA` | Operational Readiness & Quality Assurance | 18 | [testing_and_quality_strategy.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/testing_and_quality_strategy.md) |
-| `GOV` | Institutional Governance, Decisions & Gates | 8 | [risks_assumptions_and_open_decisions.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/risks_assumptions_and_open_decisions.md) |
+| `FR-IAM`, `FR-EMP`, `FR-ORG`, `FR-ESS`, `FR-EVL`, `FR-REP`, `FR-NTF`, `FR-EVD`, `FR-ADM` | Functional Requirements (9 domains: `8+7+5+5+12+6+4+5+5`) | 57 | [functional_requirements_specification.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/functional_requirements_specification.md) |
+| `NFR-SEC`, `NFR-PRF`, `NFR-SCL`, `NFR-AVL`, `NFR-DAT`, `NFR-MNT`, `NFR-PRV` | Non-Functional & Privacy Requirements (7 categories: `9+6+4+5+5+4+3`) | 36 | [non_functional_requirements_specification.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/non_functional_requirements_specification.md) |
+| `UX`, `A11Y`, `L10N` | Usability, WCAG 2.2 AA & Localization (`4+4+4`) | 12 | [non_functional_requirements_specification.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/non_functional_requirements_specification.md) |
+| `BR` | Institutional & Technical Business Rules (`BR-01..08`, `BR-10..22`; `BR-09` reserved) | 21 active (`1` reserved) | [business_rules_catalog.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/business_rules_catalog.md) |
+| `UR` | User Actors, Auth Roles & Scoped Permissions (`UR-01..06`) | 6 | [user_roles_and_permissions_matrix.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/user_roles_and_permissions_matrix.md) |
+| `UC` | End-to-End Operational Use Cases (`UC-01..10`) | 10 | [system_workflows_and_use_cases.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/system_workflows_and_use_cases.md) |
+| `DR` | Data Ownership, Models & Migration Gates (`DR-01..12`) | 12 | [database_and_data_architecture_assessment.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/database_and_data_architecture_assessment.md) |
+| `SEC`, `THREAT` | Security Architecture (`10` `SEC`) & STRIDE Threat Model (`12` `THREAT`) | 22 (`10 SEC`, `12 THREAT`) | [security_threat_model.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/security_threat_model.md) |
+| `API`, `INT` | API Contract Standards (`4` `API`) & Proposed External Integrations (`6` `INT`) | 10 (`4 API`, `6 INT`) | [api_and_integration_requirements.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/api_and_integration_requirements.md) |
+| `REP` | Reporting, Analytics & Export Controls (`REP-01..08`) | 8 | [reporting_and_analytics_specification.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/reporting_and_analytics_specification.md) |
+| `QA` | Multi-Tier Quality Assurance & DR Verification (`QA-01..10`; ops readiness mapped in `NFR-AVL-01..05`, `NFR-SEC-04/06/07`, `FR-ADM-04`, `QA-10`) | 10 | [testing_and_quality_strategy.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/testing_and_quality_strategy.md) |
+| `GOV`, `RSK` | Governance Controls (`8` `GOV`) & System Risk Register (`8` `RSK`) | 16 (`8 GOV`, `8 RSK`) | [risks_assumptions_and_open_decisions.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/risks_assumptions_and_open_decisions.md) |
 
 ---
 
@@ -67,7 +75,7 @@
 
 1. [master_system_requirements.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/master_system_requirements.md) — Baseline index, taxonomy, and suite map.
 2. [functional_requirements_specification.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/functional_requirements_specification.md) — `FR-*` specifications across all 10 functional areas.
-3. [non_functional_requirements_specification.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/non_functional_requirements_specification.md) — `NFR-*`, `UX-*`, `A11Y-*`, `L10N-*`, `OPS-*` specifications.
+3. [non_functional_requirements_specification.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/non_functional_requirements_specification.md) — `NFR-*`, `UX-*`, `A11Y-*`, `L10N-*` specifications (including Availability & Operational Readiness `NFR-AVL-01..05`).
 4. [business_rules_catalog.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/business_rules_catalog.md) — `BR-*` catalog distinguishing verified engine rules vs HR policy gates.
 5. [user_roles_and_permissions_matrix.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/user_roles_and_permissions_matrix.md) — `UR-*` 3-role RBAC + delegated organizational scope matrix.
 6. [system_workflows_and_use_cases.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/system_workflows_and_use_cases.md) — 12-attribute operational use cases & Mermaid sequence/state diagrams.
