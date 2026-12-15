@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
@@ -105,9 +105,14 @@ export default function AssignmentDossierPage() {
     [myAssignedComponents, activeCompKey]
   );
 
+  const lastLoadedDraftKeyRef = useRef('');
   useEffect(() => {
     if (!selectedComp) return;
     const existing = myDrafts.find((d) => d.componentKey === selectedComp.componentKey);
+    const syncKey = `${selectedComp.componentKey}:${existing ? existing.lockVersion : 'none'}`;
+    if (lastLoadedDraftKeyRef.current === syncKey) return;
+    lastLoadedDraftKeyRef.current = syncKey;
+
     if (existing) {
       const map = {};
       for (const cr of existing.criteria || []) {
