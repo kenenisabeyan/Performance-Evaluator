@@ -40,3 +40,13 @@
    - UI sends `lockVersion` on template edits/publish, cycle edits/launch/transition, custom goal updates, and evaluation draft saves; stale `lockVersion` requests return HTTP `409` cleanly without silent overwrites (`run-live-http-e2e.mjs` verified stale `lockVersion` `409` on `PUT /goals`).
 5. **Phase 04D / Legacy Cutover Boundaries Preserved:**
    - No evidence binary upload/download endpoints were exposed; no `/submit`, `/approve-step`, `/finalize`, or `/appeal` Phase 04D transitions were implemented; production MongoDB Atlas remained completely untouched (`DEC-02` `BLOCKED`).
+
+---
+
+## 4. Hydrated Chrome E2E Security Verification (Isolated Local Build)
+
+Confirmed in live headless Chrome (`C:\Program Files\Google\Chrome\Application\chrome.exe`, isolated profile, `next start -p 3005`, ephemeral `mongod.exe` on `127.0.0.1:27031`) across all four portals:
+
+1. **Employee Permission Boundaries:** Direct browser navigation to `/evaluations/admin` renders `Administrator Access Required` (`403` enforced by backend) and `/evaluations/manage` renders `Unit Supervision Access Required`; zero raw 24-hex MongoDB ObjectIds appear in Assignment Dossier visible text; `Approve Goals` button is absent on self-assignments (SoD).
+2. **Team Leader Cross-Department Boundary:** `leader@astu-e2e.local` navigating from hydrated `/team-leader/overview` -> `/evaluations/manage` sees scoped COEEC employees (`Dawit Lecturer`) and **0** records from unrelated `School of Humanities` (`Hanna Outsider`).
+3. **Delegated `employee`-role Department Manager IDOR & Blind Review:** `dean@astu-e2e.local` (`Department.manager` of COEEC, `role: 'employee'`) sees COEEC assignments (`0` from SOH), cannot inspect `Dawit Lecturer`'s unsubmitted self-evaluation draft text (`0` matches in DOM), can approve submitted unit custom goals, and receives `Access Denied or Unavailable` (`403`) when directly navigating to `Hanna Outsider`'s SOH assignment URL.
