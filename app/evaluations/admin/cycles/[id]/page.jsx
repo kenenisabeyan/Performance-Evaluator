@@ -35,9 +35,9 @@ export default function AdminCycleDetailPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const loadCycle = useCallback(async () => {
+  const loadCycle = useCallback(async ({ silent = false } = {}) => {
     if (!cycleId) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError('');
     try {
       const profRes = await fetch('/api/profile');
@@ -133,7 +133,7 @@ export default function AdminCycleDetailPage() {
       } else {
         setDryRunResult(null);
         setSuccess(`Cycle launched! Created ${data.createdCount} frozen EvaluationAssignments.`);
-        await loadCycle();
+        await loadCycle({ silent: true });
       }
     } catch (err) {
       setError(err.message);
@@ -166,7 +166,7 @@ export default function AdminCycleDetailPage() {
       setCycle(data);
       setTransitionReason('');
       setSuccess(`Cycle transitioned to "${data.status}".`);
-      await loadCycle();
+      await loadCycle({ silent: true });
     } catch (err) {
       setError(err.message);
     } finally {

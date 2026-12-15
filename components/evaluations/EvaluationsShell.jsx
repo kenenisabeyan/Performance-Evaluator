@@ -125,6 +125,7 @@ export default function EvaluationsShell({ children }) {
           </Link>
           <button
             type="button"
+            aria-label="Sign Out"
             onClick={() => signOut({ callbackUrl: '/auth/login' })}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold transition-colors"
           >

@@ -40,9 +40,9 @@ export default function AssignmentDossierPage() {
   const [draftMsg, setDraftMsg] = useState('');
   const [draftErr, setDraftErr] = useState('');
 
-  const loadDossier = useCallback(async () => {
+  const loadDossier = useCallback(async ({ silent = false } = {}) => {
     if (!assignmentId) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError('');
     try {
       const [profRes, tplRes, assignRes, draftRes] = await Promise.all([
@@ -165,7 +165,7 @@ export default function AssignmentDossierPage() {
             : 'Incomplete'
         }). Final submission activates in Phase 04D.`
       );
-      await loadDossier();
+      await loadDossier({ silent: true });
     } catch (err) {
       setDraftErr(err.message);
     } finally {
@@ -323,7 +323,7 @@ export default function AssignmentDossierPage() {
         assignment={assignment}
         currentUserId={myId}
         canManageUnit={canManageUnit}
-        onUpdated={() => loadDossier()}
+        onUpdated={() => loadDossier({ silent: true })}
         onReloadRequested={() => loadDossier()}
       />
 
