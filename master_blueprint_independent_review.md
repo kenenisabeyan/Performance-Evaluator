@@ -1,19 +1,20 @@
 # ASTU-EPMS — Master Enterprise Blueprint Independent Engineering Review
 
 **Document ID:** `ASTU-EPMS-IR-01`  
-**Audit Date:** 2026-12-15  
-**Scope:** Strictly read-only independent audit of all 15 specifications in [docs/blueprint/](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/) against the verified Phase 01–04C codebase, tests (`75/75`), build (`75/75` static pages), Chrome E2E (`14/14`), and approved Phase 04A `v2.0`–04C governance records.  
-**Non-Modification Confirmation:** Zero application files, zero dependencies, zero MongoDB Atlas queries, and **zero** files inside `docs/blueprint/` were altered during this review.
+**Audit Date:** 2026-12-15 (`v1.0` Audit -> `v1.1` Re-Validation Complete)  
+**Scope:** Independent audit of all 15 specifications in [docs/blueprint/](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/) against the verified Phase 01–04C codebase, tests (`75/75`), build (`75/75` static pages), Chrome E2E (`14/14`), and approved Phase 04A `v2.0`–04C governance records, followed by `v1.1` post-correction validation (`COR-BP-01`–`COR-BP-07`).  
+**Non-Modification Confirmation:** Zero application source files, zero Mongoose models, zero dependencies (`package.json`), and zero MongoDB Atlas queries occurred. Edits were restricted solely to `docs/blueprint/` (`v1.1` revision) and review deliverables under formal owner authorization.
 
 ---
 
 ## 1. Executive Assessment & Final Verdict
 
-### Recommendation: **`CONDITIONALLY APPROVED`**
+### `v1.0` Initial Recommendation (`2026-12-15`): `CONDITIONALLY APPROVED` *(Historical Baseline Preserved)*
+### `v1.1` Post-Correction Verdict (`2026-12-15`): **`APPROVED — BLUEPRINT v1.1 CLOSED.`**
 
-The Master Enterprise System Engineering Blueprint establishes an institutionally defensible, security-first technical specification grounded faithfully in verified Phase 01–04C behavior (`VERIFIED FACT`), with zero invented ASTU HR policies (`REQ-01`–`REQ-17`), intact `DEC-01`–`DEC-09` governance protections, and explicit hold boundaries on Phase 04D/04E and `DEC-02`.
+In `v1.0`, the Master Enterprise System Engineering Blueprint established an institutionally defensible, security-first technical specification grounded in verified Phase 01–04C behavior (`VERIFIED FACT`) with zero invented ASTU HR policies (`REQ-01`–`REQ-17`), intact `DEC-01`–`DEC-09` governance protections, and seven documentation/traceability findings (`COR-BP-01`–`COR-BP-07`).
 
-However, programmatic cross-document verification revealed **seven concrete specification & traceability discrepancies** (`COR-BP-01`–`COR-BP-07`, detailed in [master_blueprint_corrections_register.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/master_blueprint_corrections_register.md)), including three broken requirement cross-references (`SEC-12`, `FR-REP-08`, `DR-01`), summary-count inaccuracies in `master_system_requirements.md` (`BR-09` gap, `DR-01..07` & `OPS-01..08` missing explicit IDs), overly coarse RTM grouping, and incomplete 4-tier security scheduling granularity. Because original blueprint documents cannot be overwritten without explicit owner authorization, the blueprint is **`CONDITIONALLY APPROVED`** pending those targeted documentation reconciliations.
+Following formal owner authorization to revise the documentation to **`v1.1`**, all seven findings (`COR-BP-01`–`COR-BP-07`) have been applied across the affected `docs/blueprint/` files and programmatically verified (`0` duplicate IDs across `221` identifier slots / `220` active tracked IDs + `1` reserved `BR-09`; `DanglingCount=0`; `MissingInRTMCount=0`). Blueprint `v1.1` is therefore closed (`APPROVED — BLUEPRINT v1.1 CLOSED.`). **This approval covers the documentation specification baseline ONLY and does NOT authorize Phase 04D, Phase 04E, or production Atlas changes.**
 
 ---
 
@@ -21,15 +22,15 @@ However, programmatic cross-document verification revealed **seven concrete spec
 
 | Objective | Rating | Concrete Evidence & Observations |
 |---|---|---|
-| **1. Cross-Document Consistency** | **Partial (Needs Doc Reconciliation)** | Policy/governance rules (`3` roles, `lockVersion`, `autoIndex: false`, `performanceBands: []`) align cleanly across all 15 files. Discrepancies exist in summary table counts & omitted identifiers (`COR-BP-01`, `COR-BP-02`, `COR-BP-05`). |
-| **2. ID Uniqueness & Traceability** | **Partial (0 Duplicates / 3 Dangling Refs)** | Programmatic regex scan confirmed **0 duplicate ID definitions** within each specification (`57` `FR`, `36` `NFR`, `12` `UX/A11Y/L10N`, `21` `BR`, `6` `UR`, `10` `SEC`, `12` `THREAT`, `10` `API/INT`, `8` `REP`, `10` `QA`, `16` `GOV/RSK`, `5` explicit `DR`). However, **3 dangling refs** (`SEC-12`, `FR-REP-08`, `DR-01`) and missing `BR-09` / `DR-02..07` / `OPS-01..08` exist (`COR-BP-02`, `COR-BP-05`). |
-| **3. Conflicting / Vague / Untestable Reqs** | **Strong (Minor Sharpening Needed)** | Criteria are concrete across `FR-*`, `BR-*`, and `SEC-*`. Minor ambiguity found in `NFR-PRF-04` (batch launch timeout vs Vercel/Node deployment tier) and `NFR-AVL-01` (`99.5%` target vs campus SLA verification) (`COR-BP-06`). |
+| **1. Cross-Document Consistency** | **Passed (`v1.1` Reconciled)** | Policy/governance rules (`3` roles, `lockVersion`, `autoIndex: false`, `performanceBands: []`) and `master_system_requirements.md` §3 taxonomy counts now align `100%` across all 15 files (`COR-BP-01`, `COR-BP-05`, `COR-BP-07`). |
+| **2. ID Uniqueness & Traceability** | **Passed (`0` Dups / `0` Dangling Refs / `100%` RTM)** | Programmatic PowerShell validation on `v1.1` confirmed **0 duplicate IDs**, **`DanglingCount=0`**, and **`MissingInRTMCount=0`** across `220` active IDs (`57` `FR`, `36` `NFR`, `12` `UX/A11Y/L10N`, `21` active `BR` + `BR-09` reserved, `6` `UR`, `10` `UC`, `12` `DR`, `10` `SEC`, `12` `THREAT`, `4` `API`, `6` `INT`, `8` `REP`, `10` `QA`, `8` `GOV`, `8` `RSK`) (`COR-BP-02`, `COR-BP-05`). |
+| **3. Conflicting / Vague / Untestable Reqs** | **Passed (`v1.1` Clarified)** | Criteria are concrete across `FR-*`, `BR-*`, and `SEC-*`. `NFR-PRF-04` batch timeout vs serverless/dedicated host limits and `NFR-AVL-01` `/api/health` linkage resolved (`COR-BP-06`) while preserving SLA recommendations cleanly. |
 | **4. Measurable Acceptance Criteria** | **Passed** | Every functional, non-functional, reporting, integration, and QA table row specifies observable HTTP codes, bounds, thresholds, or explicit unconfigured states. |
 | **5. Alignment With Phase 01–04C & Governance** | **Passed (100% Aligned)** | Verified against `lib/mongodb.js`, `lib/authz.js`, `lib/evaluation/*`, `models/*.js`, `app/api/admin/audit-logs/route.js` (`L32`), `app/auth/forgot-password/page.jsx`, `next.config.mjs`, and `phase04c_final_readiness_report.md`. |
-| **6. Roadmap vs `DEC-01..09`, `ACT-01..04`, `REQ-01..18`** | **Passed With Refinement Note** | Roadmap preserves `Phase 04D` / `04E` ordering and hold gates accurately; needs clearer distinction between isolated technical dev vs institutional pilot launch (`COR-BP-04`). |
+| **6. Roadmap vs `DEC-01..09`, `ACT-01..04`, `REQ-01..18`** | **Passed (`v1.1` 5-Layer Model)** | Roadmap preserves `Phase 04D` / `04E` holds and cleanly separates Layers 1–5 (`COR-BP-04`) plus `DEC-02`/`REQ-18` gating (`COR-BP-07`). |
 | **7. Recommendations Separated From ASTU Policy** | **Passed** | Zero invented weights, bands, calendars, or legal claims; Part 12 labels cleanly separate `TECHNICAL RECOMMENDATION` from `ASTU HR CONFIRMATION REQUIRED`. |
 | **8. Risk Classification & Release Gates** | **Passed** | `RSK-01`–`RSK-08` match actual verified code hazards (`DEC-02`, local ephemeral disk avatars, unimplemented Phase 04D evidence AV/IDOR, standalone-only txns). |
-| **9. Security Control Priorities** | **Needs 4-Tier Classification (`COR-BP-03`)** | Controls exist in `SEC-*` and `implementation_dependency_roadmap.md`, but Phase 04D vs Pre-Prod vs Long-Term sequencing needs crisp 4-tier classification (see Section 3.B). |
+| **9. Security Control Priorities** | **Passed (`v1.1` 4-Tier Schedule)** | Explicit 4-tier priority matrix added in `security_threat_model.md` §3 and `implementation_dependency_roadmap.md` §4 (`COR-BP-03`). |
 | **10. Evidence Verification of Implemented Claims** | **Passed (100% Grounded)** | Every `VERIFIED FACT` traces accurately to inspected routes/models, `75/75` automated tests, `0`-error lint/build, or `14/14` Chrome E2E passes; all broken stubs (`admin/reports`, `peer-and-self-report`, `forgot-password`, `audit-logs L32`) are honestly flagged. |
 
 ---
@@ -83,6 +84,6 @@ Confirmed across Docs 01, 07, 11, 13, 14, and 15:
 | **5. Evaluations (`FR-EVL-01` / `06`)** | `FR-EVL-01` -> `BR-10..12` -> `admin/templates` + `POST /publish` -> `EvaluationTemplate` -> `SEC-06`/`08` -> `phase04b` #2, `scoringEngine` #2, Chrome E2E -> `PASS` | **Complete (`VERIFIED FACT`)**. |
 | **6. Phase 04D Eval (`FR-EVL-09`)** | `FR-EVL-09` -> `BR-15`/`17`/`20` -> Planned `approve-step` -> `EvaluationAssignment` + `Evaluation` -> `SEC-03` -> Planned Phase 04D SoD suite | **Complete Target Trace (`NOT IMPLEMENTED` / `NOT AUTHORIZED`)**. |
 | **7. Evidence (`FR-EVD-04`)** | `FR-EVD-04` -> `BR-21` -> Planned `/api/evaluation-evidence/[id]` -> `EvaluationEvidence` (`DR-11`) -> `SEC-07` / `THREAT-08` -> Planned IDOR test | **Complete Target Trace (`NOT IMPLEMENTED` / `ACT-02`)**. |
-| **8. Reporting (`FR-REP-05` / `REP-06`)** | `FR-REP-05`/`REP-06` -> `BR-21`/`22` -> Legacy `generate-pdf` (`501`) / Planned `/export` -> `EvaluationAssignment` -> `SEC-04`/`THREAT-09` -> Planned Ge'ez PDF test | **Broken Link in Doc 12:** Doc 12 cited `FR-REP-01..08` (`FR-REP-07`/`08` do not exist; `REP-07`/`08` do) (`COR-BP-02`). |
-| **9. Integrations (`INT-06`)** | `INT-06` -> `BR-13` (`DEC-08`) -> `EvaluationCycle` (`enableStudentEvaluation: false`) -> `phase04b` #3 (`422` block) | **Dangling Ref in Doc 12:** Doc 12 cited `SEC-12` (Doc 8 defines only `SEC-01..10`) (`COR-BP-02`). |
-| **10. Database (`NFR-DAT-05` / `DR-01..12`)** | `FR-EMP-07` cites `DR-01`, Doc 7 defines `DR-08..12` | **Missing Link (`COR-BP-05`):** Doc 7 §1 omits explicit `DR-01`–`DR-07` ID tags despite `master_system_requirements.md` counting `DR: 12`. Also `OPS-01`–`08` lack explicit IDs in Doc 3/11 (`COR-BP-01`). |
+| **8. Reporting (`FR-REP-05` / `REP-06`)** | `FR-REP-05`/`REP-06` -> `BR-21`/`22` -> Legacy `generate-pdf` (`501`) / Planned `/export` -> `EvaluationAssignment` (`DR-05`) -> `SEC-04`/`THREAT-09` -> Planned Ge'ez PDF test | **Complete Target Trace (`v1.1` Resolved):** Dangling reference removed cleanly (`FR-REP-01..06` + `REP-01..08` verified; `501` safety block active). |
+| **9. Integrations (`INT-06`)** | `INT-06` -> `BR-13` (`DEC-08`) -> `EvaluationCycle` (`enableStudentEvaluation: false`) (`DR-05`) -> `SEC-02`/`THREAT-12` -> `phase04b` #3 (`422` block) | **Complete Trace (`v1.1` Resolved):** Undefined reference removed cleanly (`SEC-01`, `SEC-02`, `SEC-07`, `THREAT-12` mapped cleanly). |
+| **10. Database (`NFR-DAT-05` / `DR-01..12`)** | `FR-EMP-07` -> `DR-01`..`DR-07` (verified models/constraints) + `DR-08..12` (planned) -> `FR-ADM-03` (`DR-10`) | **Complete Trace (`v1.1` Resolved):** `DR-01`–`DR-07` explicitly assigned (`12` unique `DR` definitions); operational readiness linked cleanly across `NFR-AVL-01..05`, `NFR-SEC-04/06/07`, `FR-ADM-04`, and `QA-10`. |
