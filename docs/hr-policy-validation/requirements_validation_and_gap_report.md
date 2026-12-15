@@ -14,7 +14,7 @@
 |---|---|---|
 | **`CONFIRMED BY ASTU`** | **0** (`REQ-01`–`REQ-17`) | No signed ASTU HR policy evidence has been submitted yet; zero rules assumed. |
 | **`PARTIALLY CONFIRMED`** | **8** (`REQ-04`, `06`, `07`, `08`, `09`, `10`, `11`, `14`) | Owner architectural guardrails (`DEC-01`, `DEC-03`–`DEC-09`) are implemented/enforced (`VERIFIED FACT`), while institutional policy parameters remain `PENDING ASTU CONFIRMATION`. |
-| **`PENDING ASTU CONFIRMATION`** | **9** (`REQ-01`, `02`, `03`, `05`, `12`, `13`, `15`, `16`, `17`) | Fully awaiting ASTU HR, Academic Affairs, Legal, QA, and ICT directives + documentary evidence (`EVIDENCE REQUESTED`). |
+| **`PENDING ASTU CONFIRMATION`** | **9** (`REQ-01`, `REQ-02`, `REQ-03`, `REQ-05`, `REQ-12`, `REQ-13`, `REQ-15`, `REQ-16`, `REQ-17`) | Fully awaiting ASTU HR, Academic Affairs, Legal, QA, and ICT directives + documentary evidence (`EVIDENCE REQUESTED`). |
 | **`CONFLICTING EVIDENCE`** | **0** *(Framework Ready)* | Used during reconciliation if legacy appraisal practice, unit rules, and HR directives contradict each other. |
 | **`BLOCKED` (`DEC-02` / `ACT-01`)** | **1** (`REQ-18`) | Production Atlas inspection and backup restoration verification remain blocked (`ETIMEDOUT` `27017` / unverified restore). |
 
