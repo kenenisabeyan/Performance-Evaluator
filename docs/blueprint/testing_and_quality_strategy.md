@@ -1,7 +1,9 @@
 # Testing and Quality Assurance Strategy (ASTU-EPMS)
 
 **Document ID:** `ASTU-EPMS-BP-11`  
-**Covers:** Part 8 (`QA-01`–`QA-10`) — Isolated Multi-Tier Verification Strategy (Unit through Backup Restoration & Disaster Recovery).  
+**Version:** `v1.1` (Baseline `v1.0` preserved; revised 2026-12-15 under owner authorization `COR-BP-01`)  
+**Covers:** Part 8 (`QA-01`–`QA-10`; `10` total QA disciplines) — Isolated Multi-Tier Verification Strategy (Unit through Backup Restoration & Disaster Recovery; operational deployment/DR controls cross-referenced cleanly to `NFR-AVL-01..05`, `NFR-SEC-04/06/07`, and `FR-ADM-04`).  
+> **Revision History:** `v1.0` (2026-12-15) initial strategy -> `v1.1` (2026-12-15) aligned §3 taxonomy reconciliation (`QA-01`–`QA-10` = `10` active QA requirements; zero phantom `OPS-*` duplicates added).  
 > **Strict Testing Rule:** All automated & browser testing MUST run exclusively against ephemeral local MongoDB `8.0` instances (ports `27029`–`27032`) using synthetic accounts only—never production MongoDB Atlas or real employee PII.
 
 ---

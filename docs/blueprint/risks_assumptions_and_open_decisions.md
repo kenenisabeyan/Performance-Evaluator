@@ -1,7 +1,9 @@
 # Risks, Assumptions & Open Decisions Register (ASTU-EPMS)
 
 **Document ID:** `ASTU-EPMS-BP-14`  
-**Covers:** `GOV-01`–`GOV-08`, Technical/Security/Operational Risks, Architectural Assumptions & Preserved Open Decisions (`DEC-02`, `ACT-01`–`04`, `REQ-01`–`18`).
+**Version:** `v1.1` (Baseline `v1.0` preserved; revised 2026-12-15 under owner authorization `COR-BP-04` / `COR-BP-07`)  
+**Covers:** `GOV-01`–`GOV-08`, Technical/Security/Operational Risks (`RSK-01`–`RSK-08`), Architectural Assumptions & Preserved Open Decisions (`DEC-02`, `ACT-01`–`04`, `REQ-01`–`18`).  
+> **Revision History:** `v1.0` (2026-12-15) initial register -> `v1.1` (2026-12-15) explicitly maps `REQ-18` with `DEC-02` / `ACT-01` (`BLOCKED`) in §4 and aligns open decisions cleanly with the 5-layer prerequisite model ([implementation_dependency_roadmap.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/blueprint/implementation_dependency_roadmap.md) §1.1, `COR-BP-04`).
 
 ---
 
@@ -44,8 +46,9 @@
 
 ---
 
-## 4. Consolidated Open Decisions Summary
+## 4. Consolidated Open Decisions Summary (Aligned With 5-Layer Model)
 
-- **Blocked (`1`):** `DEC-02` / `ACT-01` (Production Atlas read-only inspection + backup restoration verification).
-- **Owner Approval Gates (`2`):** Gate 2 (`Phase 04D` + `ACT-02` storage choice) and Gate 3 (`Phase 04E` + `ACT-03` `pdfkit`/Noto dependencies).
-- **ASTU HR / ICT Sign-Offs Pending (`17`):** `REQ-01` through `REQ-17` (taxonomy, calendar, weights, rubric/bands, criteria, student eval `DEC-08`, approval chain, peer min threshold, release timing, evidence MIME/quotas, appeals `DEC-09`, transfer/leave cutoff, probation rules, official PDF specimen, SMTP/reminders `INT-02`, data retention, group stats cutoff `REQ-17`).
+- **Layer 4 Blocked Production DB Gate (`1`):** `DEC-02` / `REQ-18` / `ACT-01` — Production MongoDB Atlas read-only inspection (`evaluations`, `tasks`), legacy record disposition, verified backup restoration drill into an isolated cluster, and production database/index authorization remain strictly **`BLOCKED` & `NOT AUTHORIZED`**.
+- **Layer 1 & 5 Owner Approval Gates (`2`):** **Gate 2** (Isolated `Phase 04D` dev authorization + `ACT-02` storage contract choice) and **Gate 3 / Layer 5** (`Phase 04E` + `ACT-03` `pdfkit`/Noto dependencies + Production Go-Live sign-off). *Note: Clarifying isolated dev readiness never authorizes Phase 04D or weakens `NOT AUTHORIZED — ON HOLD` status.*
+- **Layer 2 ASTU HR / ICT Policy Sign-Offs Pending (`17`):** `REQ-01` through `REQ-17` (taxonomy, calendar, weights, rubric/bands, criteria, student eval `DEC-08`, approval chain, peer min threshold, release timing, evidence MIME/quotas, appeals `DEC-09`, transfer/leave cutoff, probation rules, official PDF specimen, SMTP/reminders `INT-02`, data retention, group stats cutoff `REQ-17`).
+- **Layer 3 Infrastructure Prerequisites (`ACT-02`, `NFR-SEC-06`, `INT-02`):** Private object storage + AV scanner, Redis distributed rate-limiting store, and ASTU ICT SMTP credentials prior to multi-instance/production deployment.
