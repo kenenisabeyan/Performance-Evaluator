@@ -29,7 +29,22 @@ export async function GET(request) {
       query.action = action;
     }
     if (targetEntity) {
-      if (!['User', 'Department', 'Team', 'EmploymentAssignment', 'Evaluation', 'Task'].includes(targetEntity)) {
+      if (
+        ![
+          'User',
+          'Department',
+          'Team',
+          'EmploymentAssignment',
+          'Evaluation',
+          'Task',
+          'EvaluationCycle',
+          'EvaluationTemplate',
+          'EvaluationAssignment',
+          'EvaluationEvidence',
+          'EvaluationAppeal',
+          'Notification',
+        ].includes(targetEntity)
+      ) {
         return apiError(400, 'Invalid targetEntity filter');
       }
       query.targetEntity = targetEntity;

@@ -93,6 +93,12 @@ export default function AdminAuditLogsPage() {
           <option value="EmploymentAssignment">EmploymentAssignment</option>
           <option value="Evaluation">Evaluation</option>
           <option value="Task">Task</option>
+          <option value="EvaluationCycle">EvaluationCycle</option>
+          <option value="EvaluationTemplate">EvaluationTemplate</option>
+          <option value="EvaluationAssignment">EvaluationAssignment</option>
+          <option value="EvaluationEvidence">EvaluationEvidence</option>
+          <option value="EvaluationAppeal">EvaluationAppeal</option>
+          <option value="Notification">Notification</option>
         </select>
         <input
           type="date"
