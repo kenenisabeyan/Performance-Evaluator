@@ -44,24 +44,23 @@ All new Phase 04C pages reside under `/evaluations/**` so `middleware.js` (`L39-
 ## 3. Data Flows, Concurrency & Security Guarantees
 
 1. **Zero Client Scoring Authority:** Template builder displays helper weight totals for usability only; all structural invariants, component/criteria weight checks (`422`), draft scoring previews (`save-draft`), and goal weights (`PUT /goals`) are enforced authoritatively by Phase 04B backend routes.
-2. **Optimistic Concurrency (`lockVersion`):** Template `PATCH`/`publish`, cycle `PATCH`/`launch`/`transition`, goal `PUT /goals`, and draft saves send `lockVersion` from the last fetched document and surface explicit HTTP `409` conflict banners with one-click data reload.
-3. **Delegated Organizational Scope & Privacy:**
+2. **Optimistic Concurrency (`lockVersion`) & Flicker-Free Silent Refreshes:** Template `PATCH`/`publish`, cycle `PATCH`/`launch`/`transition`, goal `PUT /goals`, and draft saves send `lockVersion` from the last fetched document and surface explicit HTTP `409` conflict banners with one-click data reload. After successful mutations on Assignment Dossier and Cycle Detail, `loadDossier({ silent: true })` and `loadCycle({ silent: true })` (plus optimistic `customGoals`/`lockVersion` merge in `CustomGoalsManager`) refresh backend state without unmounting active form cards or clearing confirmation banners.
+3. **Accessibility & Responsive Layout:** Single responsive navbar (`EvaluationsShell`) exposes explicit accessible button names across viewports (including `aria-label="Sign Out"` on narrow viewports `<640px`), explicit `<label htmlFor="...">` bindings on evaluation controls, keyboard focusability, and horizontal scroll wrappers inside tables to avoid viewport overflow (`0px` horizontal overflow across `1366x900`, `768x1024`, and `390x844`).
+4. **Delegated Organizational Scope & Privacy:**
    - Non-admin unit managers (`team-leader` or `employee` `Department.manager`) access `/evaluations/manage` via `GET /api/evaluation-assignments` and `GET /api/evaluation-assignments/[id]` filtered server-side by historical `orgSnapshot` (`departmentAncestors`, `team`, `supervisor`).
-   - Evaluatees never see unreleased component scores, peer evaluator identities, or `blindSupervisorUntilSelfSubmitted` hidden items; UI explicitly renders server-redacted states (`Anonymous Peer`, `suppressed_below_threshold`, `Pending Release`).
-4. **Admin Portal Integration & Legacy Link Hygiene:**
-   - Rename `components/forms/ SelfEvaluationForm.jsx` -> `components/forms/SelfEvaluationForm.jsx` and update `app/team-leader/self-evaluationform/page.jsx`.
-   - Repair broken `<Link href="/employee/evaluations">` in `app/team-leader/overview/page.jsx` -> `/evaluations/manage`.
-   - Add entry links to `/evaluations/admin`, `/evaluations/manage`, and `/evaluations` inside `AdminLayout.jsx`, `app/admin/dashboard/page.jsx`, `TeamLeaderLayout.jsx`, `components/DashboardLayout.jsx`, and `app/employee/employee-dashboard/page.jsx`.
+   - Evaluatees never see unreleased component scores, peer evaluator identities, or `blindSupervisorUntilSelfSubmitted` hidden items; UI explicitly renders server-redacted states (`Anonymous Peer (Redacted)`, `Assigned Supervisor`, `You (Assigned Rater)`) without exposing raw 24-hex ObjectIds.
+5. **Admin Portal Integration & Legacy Link Hygiene:**
+   - Replaced `components/forms/ SelfEvaluationForm.jsx` -> `components/forms/SelfEvaluationForm.jsx` and updated `app/team-leader/self-evaluationform/page.jsx`.
+   - Repaired broken `<Link href="/employee/evaluations">` in `app/team-leader/overview/page.jsx` -> `/evaluations/manage`.
+   - Added entry links to `/evaluations/admin`, `/evaluations/manage`, and `/evaluations` inside `AdminLayout.jsx`, `app/admin/dashboard/page.jsx`, `TeamLeaderLayout.jsx`, `components/DashboardLayout.jsx`, and `app/employee/employee-dashboard/page.jsx`.
 
 ---
 
-## 4. Testing & Verification Strategy
+## 4. Verification Strategy Executed
 
-1. **Automated Suite & API/Contract Verification:**
-   - Sync `VALID_OVERALL_STATUSES` in `app/api/evaluation-assignments/route.js` with `EvaluationAssignment.js` enum and verify via `npm test`.
-   - Maintain 100% pass rate across all 5 suites (`72/72` tests, zero weakened tests, zero Atlas writes).
+1. **Automated Unit & Integration Suite (`npm test`):**
+   - Covers Phase 01–04B plus [phase04c-ui-contracts.test.mjs](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/tests/phase04c-ui-contracts.test.mjs) (`75/75` tests across `6` suites on isolated ephemeral MongoDB `8.0` instances).
 2. **Static Lint & Production Build:**
-   - Run `npm run lint` (0 warnings/errors) and `npm run build` verifying all new `/evaluations/**` App Router pages compile and optimize cleanly.
-3. **Live Browser E2E Verification (Dedicated Local Server + Ephemeral Local MongoDB):**
-   - Start dedicated isolated test server + local MongoDB 8.0 (`127.0.0.1:27031`, zero production Atlas access) seeded cleanly inside the ephemeral DB with test `admin`, delegated `employee`-role College `Department.manager`, `team-leader`, and `employee` accounts.
-   - Drive real Chrome browser across all 3 roles verifying: Admin Template Builder (empty `performanceBands: []` publish & clone), Cycle creation + `dryRun` cohort preview + launch + completion dashboard, Assignments directory + enrollment, Employee Hub custom-goal drafting (no self-approve button) + Legacy Archive view, Team Leader / Delegated Manager Workspace custom-goal approval + unit scope, unauthorized redirect/access denial (`403`), zero duplicate navbars/sidebars, zero console/network critical errors, and responsive layout screenshots.
+   - `npm run lint` (`0` warnings/errors) and `npm run build` (Next.js `15.4.5`, exit code `0`, `75/75` static pages).
+3. **Isolated Real Chrome E2E (`playwright-core` `devDependency` + local `chrome.exe` + isolated profile + ephemeral `mongod.exe`):**
+   - Drives real hydrated UI across desktop (`1366x900`), tablet (`768x1024`), and mobile (`390x844`) for Admin, Employee, Team Leader, and Delegated `employee`-role Department Manager flows without touching any user Chrome profile or production MongoDB Atlas.
