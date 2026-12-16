@@ -1,0 +1,61 @@
+import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
+import connectDB from '@/lib/mongodb';
+import { getS3ConfigStatus } from '@/lib/storage/s3ObjectStorage';
+import { getEmailConfigStatus } from '@/lib/notifications/emailAdapter';
+import { getRateLimitBackendStatus } from '@/lib/rateLimit';
+
+export async function GET() {
+  const checkedAt = new Date().toISOString();
+  let dbStatus = 'disconnected';
+  let pingOk = false;
+  let replicaSet = false;
+
+  try {
+    await connectDB();
+    const readyState = mongoose.connection.readyState;
+    if (readyState === 1 && mongoose.connection.db) {
+      await mongoose.connection.db.admin().ping();
+      pingOk = true;
+      dbStatus = 'connected';
+      try {
+        const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+        replicaSet = Boolean(hello?.setName);
+      } catch {
+        replicaSet = false;
+      }
+    } else {
+      dbStatus = readyState === 2 ? 'connecting' : 'disconnected';
+    }
+  } catch {
+    dbStatus = 'error';
+    pingOk = false;
+  }
+
+  const s3Status = getS3ConfigStatus();
+  const emailStatus = getEmailConfigStatus();
+  const rateLimitStatus = getRateLimitBackendStatus();
+
+  const storageProvider = process.env.EVIDENCE_STORAGE_PROVIDER || 'local_private';
+  const avMode = process.env.EVIDENCE_AV_MODE || 'unconfigured_dev_stub';
+
+  const payload = {
+    status: pingOk ? 'ok' : 'degraded',
+    timestamp: checkedAt,
+    database: {
+      state: dbStatus,
+      pingOk,
+      replicaSet,
+    },
+    infrastructure: {
+      evidenceStorageProvider: storageProvider,
+      objectStorageConfigured: s3Status.configured,
+      avMode,
+      emailDelivery: emailStatus.mode,
+      rateLimiter: rateLimitStatus.mode,
+      hstsEnabled: String(process.env.ENABLE_HSTS || '').toLowerCase() === 'true',
+    },
+  };
+
+  return NextResponse.json(payload, { status: pingOk ? 200 : 503 });
+}
