@@ -85,7 +85,15 @@ export async function GET(request) {
       const scopeFilters = [
         { evaluatee: actor._id },
         { 'raters.evaluator': actor._id },
-        { 'orgSnapshot.supervisor': actor._id },
+        { 'supervisorOverride.supervisor': actor._id },
+        {
+          'orgSnapshot.supervisor': actor._id,
+          $or: [
+            { supervisorOverride: { $exists: false } },
+            { supervisorOverride: null },
+            { 'supervisorOverride.supervisor': null },
+          ],
+        },
       ];
       if (orgScope.effectiveTeamIds.length > 0) {
         scopeFilters.push({ 'orgSnapshot.team': { $in: orgScope.effectiveTeamIds } });

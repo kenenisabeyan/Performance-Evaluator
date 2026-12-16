@@ -195,6 +195,37 @@ const evaluationAssignmentSchema = new mongoose.Schema(
       type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Evaluation' }],
       default: [],
     },
+    supervisorOverride: {
+      type: new mongoose.Schema(
+        {
+          supervisor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+          previousSupervisor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+          overriddenBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+          overriddenAt: { type: Date, default: null },
+          reason: { type: String, trim: true, maxlength: 500 },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
+    overrideHistory: {
+      type: [
+        new mongoose.Schema(
+          {
+            action: { type: String, required: true, trim: true, maxlength: 60 },
+            componentKey: { type: String, trim: true, maxlength: 100, default: null },
+            stepOrder: { type: Number, default: null },
+            previousTargetId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+            newTargetId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+            reason: { type: String, required: true, trim: true, maxlength: 500 },
+            actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+            appliedAt: { type: Date, default: Date.now },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
     lockVersion: {
       type: Number,
       default: 0,
@@ -209,6 +240,29 @@ const evaluationAssignmentSchema = new mongoose.Schema(
     optimisticConcurrency: true,
   }
 );
+
+evaluationAssignmentSchema.pre('save', function (next) {
+  if (!this.isNew) {
+    const modified = this.modifiedPaths();
+    if (modified.some((p) => p === 'orgSnapshot' || p.startsWith('orgSnapshot.'))) {
+      return next(new Error('Frozen orgSnapshot cannot be modified after assignment creation'));
+    }
+  }
+  return next();
+});
+
+evaluationAssignmentSchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], function (next) {
+  const update = this.getUpdate() || {};
+  const flatKeys = new Set([
+    ...Object.keys(update).filter((k) => !k.startsWith('$')),
+    ...Object.keys(update.$set || {}),
+    ...Object.keys(update.$unset || {}),
+  ]);
+  if ([...flatKeys].some((k) => k === 'orgSnapshot' || k.startsWith('orgSnapshot.'))) {
+    return next(new Error('Frozen orgSnapshot cannot be modified via query update'));
+  }
+  return next();
+});
 
 evaluationAssignmentSchema.pre(['findOneAndDelete', 'deleteOne', 'deleteMany'], function (next) {
   return next(new Error('EvaluationAssignment records cannot be physically deleted'));

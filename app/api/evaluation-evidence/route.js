@@ -7,13 +7,17 @@ import Evaluation from '@/models/Evaluation';
 import {
   apiError,
   assertEvaluationAssignmentScope,
+  checkOrgSnapshotManagementScope,
   handleApiError,
   requireAuth,
   toIdString,
 } from '@/lib/authz';
 import { recordAudit, getCorrelationId } from '@/lib/audit';
 import { isValidObjectId, sanitizeString } from '@/lib/validation';
-import { sanitizeAuditContext } from '@/lib/evaluation/privacy';
+import {
+  filterAndRedactEvidenceForActor,
+  sanitizeAuditContext,
+} from '@/lib/evaluation/privacy';
 import {
   EvidenceValidationError,
   MAX_ASSIGNMENT_EVIDENCE_COUNT,
@@ -38,7 +42,9 @@ export async function GET(request) {
     }
 
     await connectDB();
-    const assignment = await EvaluationAssignment.findById(assignmentId).lean();
+    const assignment = await EvaluationAssignment.findById(assignmentId)
+      .populate('cycle', 'visibilityPolicy')
+      .lean();
     if (!assignment || !assignment.isActive) {
       return apiError(404, 'EvaluationAssignment not found');
     }
@@ -46,9 +52,9 @@ export async function GET(request) {
     const scopeCheck = await assertEvaluationAssignmentScope(auth.user, assignment, 'view');
     if (!scopeCheck.ok) return scopeCheck.response;
 
-    const actorId = toIdString(auth.user._id);
-    const isAdmin = auth.user.role === 'admin';
-    const isEvaluatee = toIdString(assignment.evaluatee) === actorId;
+    const mgmtScope = await checkOrgSnapshotManagementScope(auth.user, assignment.orgSnapshot, {
+      effectiveSupervisorId: assignment.supervisorOverride?.supervisor,
+    });
 
     const allEvidence = await EvaluationEvidence.find({
       evaluationAssignment: assignment._id,
@@ -57,28 +63,15 @@ export async function GET(request) {
       .sort({ createdAt: -1 })
       .lean();
 
-    let visible = allEvidence;
-    if (isEvaluatee && !isAdmin) {
-      // Evaluatees see strictly their own uploaded attachments (self/appeal), never peer/supervisor evidence
-      visible = allEvidence.filter((ev) => toIdString(ev.uploadedBy) === actorId);
-    }
-
-    // Never expose internal storage filesystem paths or raw storageKey outside admin audit
-    const safeItems = visible.map((ev) => ({
-      _id: ev._id,
-      cycle: ev.cycle,
-      evaluationAssignment: ev.evaluationAssignment,
-      evaluation: ev.evaluation,
-      criterionKey: ev.criterionKey,
-      uploadedBy: ev.uploadedBy,
-      originalName: ev.originalName,
-      mimeType: ev.mimeType,
-      sizeBytes: ev.sizeBytes,
-      sha256: ev.sha256,
-      scanStatus: ev.scanStatus,
-      scanEngine: ev.scanEngine,
-      createdAt: ev.createdAt,
-    }));
+    // Server-side evidence visibility matrix (F-04D-01): blocks peer-rater metadata enumeration
+    // and enforces peer anonymity protections before returning any item or count.
+    const safeItems = filterAndRedactEvidenceForActor({
+      evidenceDocs: allEvidence,
+      assignment,
+      actor: auth.user,
+      mgmtScope,
+      visibilityPolicy: assignment.cycle?.visibilityPolicy || {},
+    });
 
     return NextResponse.json({ items: safeItems });
   } catch (error) {

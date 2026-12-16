@@ -13,7 +13,10 @@ import {
 } from '@/lib/authz';
 import { recordAudit, getCorrelationId } from '@/lib/audit';
 import { isValidObjectId } from '@/lib/validation';
-import { sanitizeAuditContext } from '@/lib/evaluation/privacy';
+import {
+  canActorAccessEvidenceBinary,
+  sanitizeAuditContext,
+} from '@/lib/evaluation/privacy';
 import {
   EvidenceValidationError,
   getEvidenceStorageProvider,
@@ -41,21 +44,17 @@ export async function GET(request, { params }) {
       return apiError(404, 'Parent EvaluationAssignment not found');
     }
 
-    const actorId = toIdString(auth.user._id);
-    const isAdmin = auth.user.role === 'admin';
-    const isUploader = toIdString(evidence.uploadedBy) === actorId;
-    const isEvaluatee = toIdString(assignment.evaluatee) === actorId;
-
-    // COR-07 / THREAT-08: Evaluatee cannot access peer/supervisor evidence attachments
-    if (isEvaluatee && !isUploader && !isAdmin) {
-      return apiError(403, 'Evaluatees cannot access evidence uploaded by other raters');
-    }
-
-    if (!isAdmin && !isUploader) {
-      const mgmtScope = await checkOrgSnapshotManagementScope(auth.user, assignment.orgSnapshot);
-      if (!mgmtScope.ok) {
-        return apiError(403, 'Access denied to this evaluation evidence attachment');
-      }
+    const mgmtScope = await checkOrgSnapshotManagementScope(auth.user, assignment.orgSnapshot, {
+      effectiveSupervisorId: assignment.supervisorOverride?.supervisor,
+    });
+    const accessCheck = canActorAccessEvidenceBinary({
+      evidence,
+      actor: auth.user,
+      assignment,
+      mgmtScope,
+    });
+    if (!accessCheck.allowed) {
+      return apiError(403, accessCheck.reason);
     }
 
     if (evidence.scanStatus === 'quarantined') {
