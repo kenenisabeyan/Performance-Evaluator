@@ -20,7 +20,7 @@ export default function EmployeeEvaluationResultPage() {
         const profRes = await fetch('/api/employee/profile');
         const profBody = await profRes.json();
         if (!profRes.ok) throw new Error(profBody.error || 'Failed to load profile');
-        const userId = profBody.user?._id;
+        const userId = profBody.user?._id || profBody.user?.id;
         if (!userId) throw new Error('User ID unavailable');
 
         const repRes = await fetch(`/api/reports/evaluations/employee/${userId}`);

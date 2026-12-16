@@ -20,9 +20,11 @@ export default function EvaluationReportPortalRedirectPage() {
         const profRes = await fetch('/api/employee/profile');
         const profBody = await profRes.json();
         if (!profRes.ok) throw new Error(profBody.error || 'Authentication required');
-        if (active) setProfile(profBody.user);
+        const profUser = profBody.user || {};
+        const userId = profUser._id || profUser.id;
+        if (active) setProfile({ ...profUser, _id: userId, id: userId });
 
-        const repRes = await fetch(`/api/reports/evaluations/employee/${profBody.user._id}`);
+        const repRes = await fetch(`/api/reports/evaluations/employee/${userId}`);
         const repBody = await repRes.json();
         if (!repRes.ok) throw new Error(repBody.error || 'Failed to load evaluation summary');
         if (active) setSummary(repBody);

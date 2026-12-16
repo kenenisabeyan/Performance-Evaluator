@@ -82,7 +82,9 @@ export default function EvaluationReportsPage() {
       const profRes = await fetch('/api/employee/profile');
       const profBody = await profRes.json();
       if (!profRes.ok) throw new Error(profBody.error || 'Unable to load user profile');
-      const user = profBody.user;
+      const rawUser = profBody.user || {};
+      const resolvedId = rawUser._id || rawUser.id;
+      const user = { ...rawUser, _id: resolvedId, id: resolvedId };
       setProfile(user);
 
       let unitMgmt = user.role === 'admin' || user.role === 'team-leader';
@@ -107,7 +109,7 @@ export default function EvaluationReportsPage() {
         // non-blocking
       }
 
-      await loadPersonal(user._id, selectedCycleId);
+      await loadPersonal(resolvedId, selectedCycleId);
       if (unitMgmt) {
         await loadOrgAnalytics(selectedCycleId, 1);
       }
