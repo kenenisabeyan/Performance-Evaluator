@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import TeamLeaderNavbar from '../../employee/shared/team-leader/NavbarTeamLeader';
+import TeamLeaderNavbar from '@/app/employee/shared/team-leadernavbar/TeamLeaderNavbar';
 import { FileDown, FileSpreadsheet, AlertCircle, BarChart3 } from 'lucide-react';
 
 async function downloadTeamExport(format) {

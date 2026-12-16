@@ -9,7 +9,7 @@ export default withAuth(
 
     // Handle API routes first
     if (pathname.startsWith('/api')) {
-      if (pathname.startsWith('/api/auth')) {
+      if (pathname.startsWith('/api/auth') || pathname === '/api/health') {
         return NextResponse.next();
       }
 
