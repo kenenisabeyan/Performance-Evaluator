@@ -161,7 +161,7 @@ describe('Phase 04E: Multilingual PDFKit, Formula-Safe CSV & Analytics Governanc
       employeeId: 'ASTU-MGR-01',
     });
 
-    deptA.head = deptManagerUser._id;
+    deptA.manager = deptManagerUser._id;
     await deptA.save();
 
     unrelatedManagerUser = await User.create({
@@ -175,7 +175,7 @@ describe('Phase 04E: Multilingual PDFKit, Formula-Safe CSV & Analytics Governanc
       approvalStatus: 'approved',
       employeeId: 'ASTU-MGR-02',
     });
-    deptB.head = unrelatedManagerUser._id;
+    deptB.manager = unrelatedManagerUser._id;
     await deptB.save();
 
     employeeUser = await User.create({
@@ -227,16 +227,33 @@ describe('Phase 04E: Multilingual PDFKit, Formula-Safe CSV & Analytics Governanc
       version: 1,
       status: 'published',
       applicableCategories: ['academic'],
-      ratingScale: { scaleType: 'numeric_range', min: 1, max: 5, normalizationMode: 'linear_0_100' },
-      categories: [
+      ratingScale: { scaleType: 'discrete_likert', min: 1, max: 5, normalizationMode: 'proportional_max' },
+      components: [
         {
-          categoryKey: 'teaching',
-          name: 'Teaching & Advising',
-          weight: 100,
-          criteria: [{ criterionKey: 'c1', title: 'Lecture Delivery', maxScore: 5 }],
+          componentKey: 'self',
+          evaluationType: 'self',
+          label: 'Self',
+          weight: 20,
+          enabled: true,
+          sections: [{ sectionKey: 's1', title: 'Teaching', criteria: [{ criterionKey: 'c1', title: 'Lecture Delivery', weight: 100 }] }],
+        },
+        {
+          componentKey: 'supervisor',
+          evaluationType: 'supervisor',
+          label: 'Supervisor',
+          weight: 60,
+          enabled: true,
+          sections: [{ sectionKey: 's2', title: 'Teaching', criteria: [{ criterionKey: 'c2', title: 'Research & Advising', weight: 100 }] }],
+        },
+        {
+          componentKey: 'peer',
+          evaluationType: 'peer',
+          label: 'Peer',
+          weight: 20,
+          enabled: true,
+          sections: [{ sectionKey: 's3', title: 'Service', criteria: [{ criterionKey: 'c3', title: 'Colleague Collaboration', weight: 100 }] }],
         },
       ],
-      componentWeights: { self: 20, supervisor: 60, peer: 20 },
       performanceBands: [],
       createdBy: adminUser._id,
       schemaVersion: 2,

@@ -226,24 +226,28 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
       // Spin up mock ClamAV TCP daemon validating zINSTREAM\0 chunk protocol
       const server = net.createServer((socket) => {
         const chunks = [];
-        socket.on('data', (d) => chunks.push(d));
-        socket.on('end', () => {
-          // unused
-        });
-        socket.on('readable', () => {});
-        const checkInterval = setInterval(() => {
+        socket.on('data', (d) => {
+          chunks.push(d);
           const all = Buffer.concat(chunks);
-          // ends with 4 zero bytes
-          if (all.length >= 14 && all.subarray(all.length - 4).equals(Buffer.alloc(4, 0))) {
-            clearInterval(checkInterval);
-            const payloadText = all.toString('utf8');
-            if (payloadText.includes('EICAR-TEST')) {
-              socket.end('stream: Eicar-Test-Signature FOUND\0');
-            } else {
-              socket.end('stream: OK\0');
+          // Expected format: "zINSTREAM\0" (10B) + 4B len + payload + 4B zero terminator
+          if (all.length >= 18) {
+            let offset = 10;
+            while (offset + 4 <= all.length) {
+              const len = all.readUInt32BE(offset);
+              offset += 4;
+              if (len === 0) {
+                const payloadText = all.subarray(10, offset - 4).toString('utf8');
+                if (payloadText.includes('EICAR-TEST')) {
+                  socket.end('stream: Eicar-Test-Signature FOUND\0');
+                } else {
+                  socket.end('stream: OK\0');
+                }
+                return;
+              }
+              offset += len;
             }
           }
-        }, 10);
+        });
       });
 
       await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
