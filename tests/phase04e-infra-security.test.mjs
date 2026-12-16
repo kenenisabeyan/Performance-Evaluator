@@ -79,7 +79,6 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
       String(TEST_PORT),
       '--bind_ip',
       '127.0.0.1',
-      '--nojournal',
     ]);
     await waitForPort(mongodProc);
     await connectDB();

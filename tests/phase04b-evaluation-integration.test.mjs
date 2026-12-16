@@ -705,7 +705,7 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
     assert.equal(supDraft.criteria[0].score, null);
   });
 
-  it('5. Hardened legacy endpoints block self-approval, redact peer identities & drafts, return 501 for binary PDF, and write AuditLogs', async () => {
+  it('5. Hardened legacy endpoints block self-approval, redact peer identities & drafts, stream real PDF, and write AuditLogs', async () => {
     const selfEval = await Evaluation.create({
       schemaVersion: 1,
       evaluator: teamLeaderA._id,
@@ -747,16 +747,18 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
       status: 'draft',
     });
 
-    // EmpA1 requesting /api/reports/generate-pdf receives ONLY approved (not draft) and peer evaluator REDACTED
+    // EmpA1 requesting /api/reports/generate-pdf receives server-rendered PDF (Phase 04E replaced 501 stub)
     setSessionFor(empA1);
-    const pdf501Res = await generatePdfPost(
+    const pdfRes = await generatePdfPost(
       makeJsonReq('http://localhost/api/reports/generate-pdf', 'POST', {
         reportType: 'user_performance',
         userId: empA1._id.toString(),
         format: 'pdf',
       })
     );
-    assert.equal(pdf501Res.status, 501);
+    assert.equal(pdfRes.status, 200);
+    assert.equal(pdfRes.headers.get('content-type'), 'application/pdf');
+    assert.equal(Buffer.from(await pdfRes.arrayBuffer()).subarray(0, 5).toString('ascii'), '%PDF-');
 
     const jsonReportRes = await generatePdfPost(
       makeJsonReq('http://localhost/api/reports/generate-pdf', 'POST', {

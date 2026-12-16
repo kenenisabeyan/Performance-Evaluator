@@ -98,7 +98,6 @@ describe('Phase 04E: Multilingual PDFKit, Formula-Safe CSV & Analytics Governanc
       String(TEST_PORT),
       '--bind_ip',
       '127.0.0.1',
-      '--nojournal',
     ]);
     await waitForPort(mongodProc);
     await connectDB();
