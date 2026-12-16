@@ -33,13 +33,6 @@ const securityHeaders = [
   },
 ];
 
-if (process.env.ENABLE_HSTS === 'true') {
-  securityHeaders.push({
-    key: 'Strict-Transport-Security',
-    value: 'max-age=31536000; includeSubDomains',
-  });
-}
-
 const nextConfig = {
   // Optimized Next.js 15+ settings for ASTU Performance Evaluator
   reactStrictMode: true,
@@ -57,10 +50,17 @@ const nextConfig = {
     ],
   },
   async headers() {
+    const activeHeaders = [...securityHeaders];
+    if (process.env.ENABLE_HSTS === 'true') {
+      activeHeaders.push({
+        key: 'Strict-Transport-Security',
+        value: 'max-age=31536000; includeSubDomains',
+      });
+    }
     return [
       {
         source: '/:path*',
-        headers: securityHeaders,
+        headers: activeHeaders,
       },
     ];
   },

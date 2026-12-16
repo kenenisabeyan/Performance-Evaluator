@@ -109,10 +109,15 @@ describe('Phase 04E: Multilingual PDFKit, Formula-Safe CSV & Analytics Governanc
       await mongoose.disconnect();
     }
     if (mongodProc) {
-      mongodProc.kill();
+      mongodProc.kill('SIGTERM');
+      await new Promise((resolve) => {
+        if (mongodProc.exitCode !== null) return resolve();
+        mongodProc.once('exit', resolve);
+        setTimeout(resolve, 2500);
+      });
     }
     if (tempDbDir && fs.existsSync(tempDbDir)) {
-      fs.rmSync(tempDbDir, { recursive: true, force: true });
+      fs.rmSync(tempDbDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
     }
   });
 
@@ -367,7 +372,7 @@ describe('Phase 04E: Multilingual PDFKit, Formula-Safe CSV & Analytics Governanc
     const cycleWithThreshold = await EvaluationCycle.create({
       code: 'CYC-2026-STATS3',
       name: '2026 Stats Threshold Cycle',
-      cycleType: 'semi_annual',
+      cycleType: 'semester',
       periodStart: new Date('2026-07-01'),
       periodEnd: new Date('2026-12-31'),
       status: 'active',
@@ -484,7 +489,7 @@ describe('Phase 04E: Multilingual PDFKit, Formula-Safe CSV & Analytics Governanc
     const finalCycle = await EvaluationCycle.create({
       code: 'CYC-FIN-2026',
       name: 'Finalized Cycle',
-      cycleType: 'semi_annual',
+      cycleType: 'semester',
       periodStart: new Date('2025-07-01'),
       periodEnd: new Date('2025-12-31'),
       status: 'closed',
@@ -515,6 +520,7 @@ describe('Phase 04E: Multilingual PDFKit, Formula-Safe CSV & Analytics Governanc
       evaluator: peerRaterUser._id,
       evaluatee: employeeUser._id,
       evaluationType: 'peer',
+      evaluationPeriod: { startDate: new Date('2026-01-01'), endDate: new Date('2026-12-31') },
       status: 'draft',
       overallScore: 99,
       schemaVersion: 2,
@@ -528,6 +534,7 @@ describe('Phase 04E: Multilingual PDFKit, Formula-Safe CSV & Analytics Governanc
       evaluator: peerRaterUser._id,
       evaluatee: employeeUser._id,
       evaluationType: 'peer',
+      evaluationPeriod: { startDate: new Date('2025-07-01'), endDate: new Date('2025-12-31') },
       status: 'finalized',
       overallScore: 84.5,
       schemaVersion: 2,
@@ -589,7 +596,11 @@ describe('Phase 04E: Multilingual PDFKit, Formula-Safe CSV & Analytics Governanc
       new Request('http://localhost/api/reports/generate-pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reportType: 'system_summary', format: 'pdf' }),
+        body: JSON.stringify({
+          reportType: 'department_performance',
+          department: deptA._id.toString(),
+          format: 'pdf',
+        }),
       })
     );
     assert.equal(genPdfRes.status, 200);
@@ -601,19 +612,23 @@ describe('Phase 04E: Multilingual PDFKit, Formula-Safe CSV & Analytics Governanc
       new Request('http://localhost/api/reports/generate-pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reportType: 'system_summary', format: 'csv' }),
+        body: JSON.stringify({
+          reportType: 'department_performance',
+          department: deptA._id.toString(),
+          format: 'csv',
+        }),
       })
     );
     assert.equal(genCsvRes.status, 200);
     assert.ok(genCsvRes.headers.get('content-type').includes('text/csv'));
 
-    // Unrelated dept employee blocked on generate-pdf department_summary
+    // Unrelated dept employee blocked on generate-pdf department_performance
     setSessionFor(unrelatedManagerUser);
     const deniedGen = await legacyGeneratePdfPost(
       new Request('http://localhost/api/reports/generate-pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reportType: 'department_summary', department: deptA._id.toString(), format: 'pdf' }),
+        body: JSON.stringify({ reportType: 'department_performance', department: deptA._id.toString(), format: 'pdf' }),
       })
     );
     assert.equal(deniedGen.status, 403);

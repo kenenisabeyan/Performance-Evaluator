@@ -90,10 +90,15 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
       await mongoose.disconnect();
     }
     if (mongodProc) {
-      mongodProc.kill();
+      mongodProc.kill('SIGTERM');
+      await new Promise((resolve) => {
+        if (mongodProc.exitCode !== null) return resolve();
+        mongodProc.once('exit', resolve);
+        setTimeout(resolve, 2500);
+      });
     }
     if (tempDbDir && fs.existsSync(tempDbDir)) {
-      fs.rmSync(tempDbDir, { recursive: true, force: true });
+      fs.rmSync(tempDbDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
     }
   });
 
