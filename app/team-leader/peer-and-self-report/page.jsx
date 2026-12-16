@@ -1,140 +1,166 @@
-'use client'
-import { useState, useEffect } from "react";
-import Image from "next/image";
+'use client';
 
-export default function PeerAndSelfReportPage() {
-  const [reportFile, setReportFile] = useState([]);
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import TeamLeaderNavbar from '../../employee/shared/team-leader/NavbarTeamLeader';
+import { FileDown, FileSpreadsheet, AlertCircle, BarChart3 } from 'lucide-react';
+
+async function downloadTeamExport(format) {
+  const res = await fetch(`/api/reports/evaluations/export?format=${format}&scope=summary&lang=bilingual`);
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody.error || `Export failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `astu-unit-evaluation-report.${format}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export default function TeamLeaderEvaluationReportPage() {
+  const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [exporting, setExporting] = useState('');
 
   useEffect(() => {
-    async function fetchReports() {
+    let active = true;
+    async function load() {
       try {
-        const res = await fetch(''); // Replace with your get API endpoint
-        const data = await res.json();
-        setReportFile(Array.isArray(data) ? data : []);
+        setLoading(true);
+        const res = await fetch('/api/reports/evaluations/summary?limit=25');
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.error || 'Failed to load unit evaluation summary');
+        if (active) setSummary(body);
       } catch (err) {
-        setReportFile([]);
+        if (active) setError(err.message || 'Unable to load reports');
+      } finally {
+        if (active) setLoading(false);
       }
-      setLoading(false);
     }
-    fetchReports();
+    load();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <span className="text-gray-500">Loading...</span>
-      </div>
-    );
-  }
+  const handleExport = async (format) => {
+    try {
+      setExporting(format);
+      setError('');
+      await downloadTeamExport(format);
+    } catch (err) {
+      setError(err.message || 'Export failed');
+    } finally {
+      setExporting('');
+    }
+  };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-8">
-      <h1 className="text-3xl font-bold text-gray-800 border-b pb-4">
-        Peer & Self Evaluation Reports
-      </h1>
-      
-      <div className="flex flex-col gap-8">
-        {reportFile.map((user, index) => (
-          <div
-            key={index}
-            className="bg-white w-full rounded-2xl shadow-sm border border-gray-100 overflow-hidden"
-          >
-            {/* Report Header */}
-            <div className="bg-[#8D92EB] text-white text-center p-6 border-b border-gray-100">
-              <Image
-                src={user.employeeEvaluation?.university?.logo || '/image/astuLogo.png'}
-                height={80}
-                width={80}
-                alt="ASTU Logo"
-                className="mx-auto w-20 h-20 mb-3 rounded-full bg-white p-1 object-contain"
-                sizes="80px"
-                onError={(e) => {
-                  e.target.src = '/image/astuLogo.png'
-                }}
-              />
-              <h2 className="text-2xl font-bold tracking-tight">{user.employeeEvaluation?.university?.name || 'ASTU'}</h2>
-              <p className="text-sm mt-2 opacity-90">
-                1888 &nbsp;|&nbsp; 
-                {user.employeeEvaluation?.university?.contact?.phone || 'N/A'} &nbsp;|&nbsp; 
-                {user.employeeEvaluation?.university?.contact?.fax || 'N/A'} &nbsp;|&nbsp; 
-                {user.employeeEvaluation?.university?.contact?.email || 'N/A'}
-              </p>
-              <p className="text-xs italic mt-1 font-medium">{user.employeeEvaluation?.university?.department || 'N/A'}</p>
-            </div>
-
-            {/* Summary & Term Headers */}
-            <div className="grid grid-cols-2 border-b border-gray-100 bg-gray-50 text-gray-700">
-              <div className="p-3 text-center font-bold border-r border-gray-100 text-sm">
-                {user.employeeEvaluation?.evaluationDetails?.summary || 'N/A'}
-              </div>
-              <div className="p-3 text-center font-bold text-sm">
-                {user.employeeEvaluation?.evaluationDetails?.term || 'N/A'}
-              </div>
-            </div>
-
-            {/* Main Info Form Grid */}
-            <div className="p-6 border-b border-gray-100 grid grid-cols-1 sm:grid-cols-2 gap-6">
-              <div>
-                <label className="block mb-1.5 text-xs font-bold text-gray-500 uppercase tracking-wide">Employee Name</label>
-                <div className="bg-gray-50 border border-gray-200 w-full p-2.5 rounded-lg text-gray-800 text-sm font-medium">
-                  {user.employeeEvaluation?.employeeInfo?.name || 'N/A'}
-                </div>
-              </div>
-              <div>
-                <label className="block mb-1.5 text-xs font-bold text-gray-500 uppercase tracking-wide">Type of work</label>
-                <div className="bg-gray-50 border border-gray-200 w-full p-2.5 rounded-lg text-gray-800 text-sm font-medium">
-                  {user.employeeEvaluation?.employeeInfo?.typeOfWork || 'N/A'}
-                </div>
-              </div>
-              <div>
-                <label className="block mb-1.5 text-xs font-bold text-gray-500 uppercase tracking-wide">Job type</label>
-                <div className="bg-gray-50 border border-gray-200 w-full p-2.5 rounded-lg text-gray-800 text-sm font-medium">
-                  {user.employeeEvaluation?.employeeInfo?.jobType || 'N/A'}
-                </div>
-              </div>
-              <div>
-                <label className="block mb-1.5 text-xs font-bold text-gray-500 uppercase tracking-wide">Year of evaluation</label>
-                <div className="bg-gray-50 border border-gray-200 w-full p-2.5 rounded-lg text-gray-800 text-sm font-medium">
-                  {user.employeeEvaluation?.employeeInfo?.yearOfEvaluation || 'N/A'}
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4 col-span-1 sm:col-span-2">
-                <div>
-                  <label className="block mb-1.5 text-xs font-bold text-gray-500 uppercase tracking-wide">Signature</label>
-                  <div className="bg-gray-50 border border-gray-200 w-full p-2.5 rounded-lg text-gray-800 text-sm italic">
-                    {user.employeeEvaluation?.employeeInfo?.sign || 'Not signed'}
-                  </div>
-                </div>
-                <div>
-                  <label className="block mb-1.5 text-xs font-bold text-gray-500 uppercase tracking-wide">Date</label>
-                  <div className="bg-gray-50 border border-gray-200 w-full p-2.5 rounded-lg text-gray-800 text-sm font-medium">
-                    {user.employeeEvaluation?.employeeInfo?.date || 'N/A'}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Marks Grid */}
-            <div className="p-6 bg-gray-50 grid grid-cols-1 sm:grid-cols-2 gap-6">
-              <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between">
-                <span className="text-sm font-bold text-gray-600 uppercase tracking-wide">Self mark (5%)</span>
-                <span className="text-2xl font-black text-[#8D92EB]">{user.employeeEvaluation?.marks?.selfMark5 || '0'}</span>
-              </div>
-              <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between">
-                <span className="text-sm font-bold text-gray-600 uppercase tracking-wide">Peer mark (15%)</span>
-                <span className="text-2xl font-black text-[#8D92EB]">{user.employeeEvaluation?.marks?.peerMark15 || '0'}</span>
-              </div>
-            </div>
+    <div className="min-h-screen bg-[#f4f7fc] text-slate-900">
+      <TeamLeaderNavbar />
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">Unit & Team Evaluation Report</h1>
+            <p className="text-sm text-slate-600 mt-1">
+              Scoped to your assigned team or delegated unit under historical cycle snapshots.
+            </p>
           </div>
-        ))}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={Boolean(exporting)}
+              onClick={() => handleExport('pdf')}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-700 text-white text-sm font-semibold hover:bg-indigo-800 disabled:opacity-50"
+            >
+              <FileDown className="w-4 h-4" />
+              {exporting === 'pdf' ? 'Generating PDF...' : 'Download PDF'}
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(exporting)}
+              onClick={() => handleExport('csv')}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-800 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              {exporting === 'csv' ? 'Exporting CSV...' : 'Export CSV'}
+            </button>
+            <Link
+              href="/evaluations/reports"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-100 text-slate-800 text-sm font-semibold hover:bg-slate-200"
+            >
+              <BarChart3 className="w-4 h-4" />
+              Full Analytics Portal
+            </Link>
+          </div>
+        </div>
 
-        {reportFile.length === 0 && (
-          <div className="py-16 text-center text-gray-500 bg-white rounded-2xl border border-gray-200 border-dashed">
-            No evaluation reports available.
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
           </div>
         )}
-      </div>
+
+        {summary?.policyDisclosures && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs sm:text-sm text-amber-900 space-y-1">
+            <p><strong>Statistical Privacy (REQ-17):</strong> {summary.policyDisclosures.statisticalNote}</p>
+            <p><strong>Performance Bands (DEC-07):</strong> {summary.policyDisclosures.bandsNote}</p>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-600">
+            Loading unit evaluation report...
+          </div>
+        ) : (
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+            <h2 className="text-lg font-bold text-slate-900">
+              Scoped Assignments ({summary?.completionSummary?.total || 0})
+            </h2>
+            {summary?.assignments?.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                      <th className="py-2 pr-4">Employee</th>
+                      <th className="py-2 pr-4">Cycle</th>
+                      <th className="py-2 pr-4">Snapshot Dept / Team</th>
+                      <th className="py-2 pr-4">Status</th>
+                      <th className="py-2">Composite Score</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {summary.assignments.map((row) => (
+                      <tr key={row.assignmentId}>
+                        <td className="py-2.5 pr-4 font-medium">{row.employeeName}</td>
+                        <td className="py-2.5 pr-4 text-slate-600">{row.cycleCode}</td>
+                        <td className="py-2.5 pr-4 text-slate-600">
+                          {row.departmentName} {row.teamName ? `/ ${row.teamName}` : ''}
+                        </td>
+                        <td className="py-2.5 pr-4">{row.overallStatus}</td>
+                        <td className="py-2.5 font-semibold">
+                          {row.compositeScore !== null && row.compositeScore !== undefined
+                            ? `${row.compositeScore}%`
+                            : 'Withheld'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500">No assignments found within your team or delegated unit scope.</p>
+            )}
+          </div>
+        )}
+      </main>
     </div>
   );
 }

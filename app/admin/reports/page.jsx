@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useEffect } from 'react'
+import Link from 'next/link'
 import AdminstractureNavBar from '@/app/employee/shared/admisteratur-navbar/NavbarAdmin'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -66,9 +67,27 @@ export default function Reports() {
     setDateRange(prev => ({ ...prev, [key]: value }))
   }
 
-  const downloadReport = (type) => {
-    // This would typically generate and download a PDF/Excel report
-    alert(`Downloading ${type} report...`)
+  const downloadReport = async (type, format = 'pdf') => {
+    try {
+      setError('')
+      const params = new URLSearchParams({ format, scope: 'summary', lang: 'bilingual' })
+      const response = await fetch(`/api/reports/evaluations/export?${params.toString()}`)
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => ({}))
+        throw new Error(errBody.error || `Failed to export ${type} report`)
+      }
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `astu-${type}-report.${format}`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setError(err.message || 'Export failed')
+    }
   }
 
   const getReportIcon = (type) => {
@@ -110,10 +129,15 @@ export default function Reports() {
           <p className="text-gray-500 mt-2 text-sm font-medium">Generate comprehensive reports about your organization</p>
         </div>
           
-          <Button onClick={fetchReports} variant="outline">
-            <RefreshCw className="w-4 h-4 mr-2" />
-            Refresh
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/evaluations/reports">
+              <Button variant="default">Evaluation Analytics Portal</Button>
+            </Link>
+            <Button onClick={fetchReports} variant="outline">
+              <RefreshCw className="w-4 h-4 mr-2" />
+              Refresh
+            </Button>
+          </div>
         </div>
 
         {/* Report Controls */}
@@ -289,11 +313,37 @@ export default function Reports() {
                   )}
 
                   {reportType === 'performance' && (
-                    <div>
-                      <h3 className="text-lg font-semibold mb-4">Performance Metrics</h3>
-                      <div className="text-center py-8 text-gray-500">
-                        <TrendingUp className="w-16 h-16 mx-auto mb-4 text-gray-300" />
-                        <p>{reports.message || 'Performance metrics will be available once evaluation data is added to the system.'}</p>
+                    <div className="space-y-4">
+                      <h3 className="text-lg font-semibold">Live Evaluation Metrics (v2 Cycles)</h3>
+                      {reports.evaluationMetrics ? (
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                          <div className="border rounded-lg p-3">
+                            <div className="text-xs text-gray-500">Total Cycles</div>
+                            <div className="text-xl font-bold">{reports.evaluationMetrics.totalCycles}</div>
+                          </div>
+                          <div className="border rounded-lg p-3">
+                            <div className="text-xs text-gray-500">Active Cycles</div>
+                            <div className="text-xl font-bold text-indigo-600">{reports.evaluationMetrics.activeCycles}</div>
+                          </div>
+                          <div className="border rounded-lg p-3">
+                            <div className="text-xs text-gray-500">Assignments</div>
+                            <div className="text-xl font-bold">{reports.evaluationMetrics.totalAssignments}</div>
+                          </div>
+                          <div className="border rounded-lg p-3">
+                            <div className="text-xs text-gray-500">Finalized</div>
+                            <div className="text-xl font-bold text-emerald-600">{reports.evaluationMetrics.finalizedAssignments}</div>
+                          </div>
+                          <div className="border rounded-lg p-3">
+                            <div className="text-xs text-gray-500">v2 Submitted</div>
+                            <div className="text-xl font-bold">{reports.evaluationMetrics.v2EvaluationsSubmitted}</div>
+                          </div>
+                        </div>
+                      ) : null}
+                      <p className="text-sm text-gray-600">{reports.message}</p>
+                      <div>
+                        <Link href="/evaluations/reports" className="text-sm font-medium text-indigo-600 hover:underline">
+                          Open full scoped evaluation exports and unit completion analytics →
+                        </Link>
                       </div>
                     </div>
                   )}
@@ -342,12 +392,20 @@ export default function Reports() {
             <CardContent>
               <div className="space-y-3">
                 <Button 
-                  onClick={() => downloadReport(reportType)} 
+                  onClick={() => downloadReport(reportType, 'pdf')} 
                   className="w-full"
                   variant="outline"
                 >
                   <Download className="w-4 h-4 mr-2" />
-                  Download {getReportTitle(reportType)}
+                  Download Evaluation PDF
+                </Button>
+                <Button 
+                  onClick={() => downloadReport(reportType, 'csv')} 
+                  className="w-full"
+                  variant="outline"
+                >
+                  <Download className="w-4 h-4 mr-2" />
+                  Export Evaluation CSV
                 </Button>
                 
                 <Button 
