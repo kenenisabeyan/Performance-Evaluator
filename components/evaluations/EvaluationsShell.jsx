@@ -18,6 +18,7 @@ import {
   ArrowLeft,
   Bell,
   CheckSquare,
+  BarChart3,
 } from 'lucide-react';
 
 export default function EvaluationsShell({ children }) {
@@ -79,6 +80,7 @@ export default function EvaluationsShell({ children }) {
   const navItems = [
     { href: '/evaluations', label: 'My Evaluations', icon: ClipboardCheck, exact: true },
     { href: '/evaluations/inbox', label: 'Action Inbox', icon: Bell, exact: false, badge: unreadCount },
+    { href: '/evaluations/reports', label: 'Reports & Exports', icon: BarChart3, exact: false },
     ...(isUnitLeader
       ? [
           { href: '/evaluations/manage', label: 'Unit & Team Hub', icon: Users, exact: false },

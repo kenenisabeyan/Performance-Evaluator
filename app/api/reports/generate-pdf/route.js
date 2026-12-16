@@ -18,8 +18,10 @@ import {
 import { recordAudit, getCorrelationId } from '@/lib/audit';
 import { isValidObjectId } from '@/lib/validation';
 import { redactEvaluationForActor } from '@/lib/evaluation/privacy';
+import { renderEvaluationPdfBuffer } from '@/lib/reports/pdfRenderer';
+import { buildCsvString } from '@/lib/reports/csvExport';
 
-// POST generate report payload with Phase 04B immediate security, status, and peer-privacy hardening (COR-06)
+// POST generate report payload or server-rendered PDF/CSV (Phase 04E REP-06 / REP-07)
 export async function POST(request) {
   try {
     const auth = await requireAuth();
@@ -33,14 +35,6 @@ export async function POST(request) {
     }
 
     const { reportType, userId, startDate, endDate, department, team, format } = body || {};
-
-    // COR-06: Safe explicit failure if caller demands binary PDF prior to Phase 04E server renderer
-    if (format === 'pdf') {
-      return apiError(
-        501,
-        'Server-side binary PDF export will be delivered in /api/reports/evaluations/export (Phase 04E)'
-      );
-    }
 
     await connectDB();
 
@@ -288,6 +282,7 @@ export async function POST(request) {
         return apiError(400, 'Invalid report type');
     }
 
+    const correlationId = getCorrelationId(request);
     await recordAudit({
       actor: auth.user,
       action: 'EVALUATION_REPORT_EXPORTED',
@@ -303,10 +298,95 @@ export async function POST(request) {
           : reportType === 'team_performance'
           ? team
           : department,
-      summary: `Generated ${reportType} report payload`,
-      changes: { after: { reportType } },
-      correlationId: getCorrelationId(request),
+      summary: `Generated ${reportType} report (${format || 'json'})`,
+      changes: { after: { reportType, format: format || 'json' } },
+      correlationId,
     });
+
+    const evals = Array.isArray(reportData.evaluations) ? reportData.evaluations : [];
+    if (format === 'csv') {
+      const csvText = buildCsvString({
+        columns: [
+          { header: 'Evaluatee', accessor: (e) => (e.evaluatee ? `${e.evaluatee.firstName || ''} ${e.evaluatee.lastName || ''}`.trim() : '') },
+          { header: 'Employee ID', accessor: (e) => e.evaluatee?.employeeId || '' },
+          { header: 'Type', key: 'evaluationType' },
+          { header: 'Status', key: 'status' },
+          { header: 'Overall Score (%)', key: 'overallScore' },
+          { header: 'Schema Version', accessor: (e) => e.schemaVersion ?? 1 },
+        ],
+        rows: evals,
+        includeBom: true,
+      });
+
+      return new NextResponse(csvText, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="astu-${reportType}-report.csv"`,
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'no-store, private',
+        },
+      });
+    }
+
+    if (format === 'pdf') {
+      const subjectLabel =
+        reportType === 'user_performance'
+          ? `${reportData.user?.firstName || ''} ${reportData.user?.lastName || ''}`.trim()
+          : reportType === 'team_performance'
+          ? reportData.team?.name || 'Team'
+          : reportData.department?.name || 'Department';
+
+      const pdfBuffer = await renderEvaluationPdfBuffer({
+        title: `ASTU ${reportType.replace(/_/g, ' ').toUpperCase()} / የአፈጻጸም ሪፖርት`,
+        subtitle: `Subject: ${subjectLabel}`,
+        metadataPairs: [
+          { label: 'Report Type', value: reportType },
+          { label: 'Subject / ክፍል', value: subjectLabel },
+          { label: 'Date Range', value: startDate && endDate ? `${startDate} to ${endDate}` : 'All recorded dates' },
+        ],
+        summaryMetrics: [
+          { label: 'Evaluations Included', value: String(reportData.summary?.totalEvaluations ?? 0) },
+          { label: 'Tasks Reviewed', value: String(reportData.summary?.totalTasks ?? 0) },
+          {
+            label: 'Average Eval Score',
+            value:
+              reportData.summary?.totalEvaluations > 0
+                ? `${Number(reportData.summary.averageScore).toFixed(2)}%`
+                : 'N/A',
+          },
+        ],
+        tables: [
+          {
+            sectionTitle: 'Redacted Evaluation Records',
+            columns: [
+              { header: 'Evaluatee', accessor: (e) => (e.evaluatee ? `${e.evaluatee.firstName || ''} ${e.evaluatee.lastName || ''}`.trim() : '—'), width: 150 },
+              { header: 'Type', key: 'evaluationType', width: 90 },
+              { header: 'Status', key: 'status', width: 95 },
+              { header: 'Score', accessor: (e) => (e.overallScore !== null && e.overallScore !== undefined ? `${e.overallScore}%` : '—'), width: 85, align: 'right' },
+              { header: 'Version', accessor: (e) => `v${e.schemaVersion ?? 1}`, width: 91, align: 'right' },
+            ],
+            rows: evals.slice(0, 100),
+            emptyText: 'No released evaluations available in the selected scope.',
+          },
+        ],
+        notes: [
+          'Drafts and rejected evaluations are excluded; peer identities are redacted per DEC-03.',
+        ],
+        correlationId,
+      });
+
+      return new NextResponse(pdfBuffer, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="astu-${reportType}-report.pdf"`,
+          'Content-Length': String(pdfBuffer.length),
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'no-store, private',
+        },
+      });
+    }
 
     return NextResponse.json({
       message: 'Report data generated successfully',

@@ -5,6 +5,8 @@ import Department from '@/models/Department';
 import Team from '@/models/Team';
 import Task from '@/models/Task';
 import Evaluation from '@/models/Evaluation';
+import EvaluationAssignment from '@/models/EvaluationAssignment';
+import EvaluationCycle from '@/models/EvaluationCycle';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
 
 export async function GET(request) {
@@ -61,8 +63,7 @@ export async function GET(request) {
     });
 
   } catch (error) {
-    console.error('Reports generation error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error);
   }
 }
 
@@ -149,25 +150,50 @@ async function generateDepartmentsReport(dateFilter) {
 }
 
 async function generatePerformanceReport(dateFilter) {
-  // This would typically include evaluation data, but since we don't have that yet,
-  // we'll return basic user activity metrics
-  const activeUsers = await User.countDocuments({ 
-    ...dateFilter, 
-    isActive: true,
-    lastLogin: { $exists: true, $ne: null }
-  });
-
-  const recentLogins = await User.find({
-    ...dateFilter,
-    lastLogin: { $exists: true, $ne: null }
-  })
-  .sort({ lastLogin: -1 })
-  .limit(10)
-  .select('firstName lastName email lastLogin role');
+  const [
+    activeUsers,
+    recentLogins,
+    totalCycles,
+    activeCycles,
+    totalAssignments,
+    finalizedAssignments,
+    v2EvaluationsSubmitted,
+  ] = await Promise.all([
+    User.countDocuments({ ...dateFilter, isActive: true, lastLogin: { $exists: true, $ne: null } }),
+    User.find({ ...dateFilter, lastLogin: { $exists: true, $ne: null } })
+      .sort({ lastLogin: -1 })
+      .limit(10)
+      .select('firstName lastName email lastLogin role'),
+    EvaluationCycle.countDocuments({ isActive: true }),
+    EvaluationCycle.countDocuments({ isActive: true, status: 'active' }),
+    EvaluationAssignment.countDocuments({ ...dateFilter, isActive: true }),
+    EvaluationAssignment.countDocuments({
+      ...dateFilter,
+      isActive: true,
+      overallStatus: { $in: ['finalized', 'appealed', 'appeal_resolved'] },
+    }),
+    Evaluation.countDocuments({
+      ...dateFilter,
+      schemaVersion: 2,
+      isActive: true,
+      superseded: false,
+      status: { $in: ['submitted', 'approved', 'finalized'] },
+    }),
+  ]);
 
   return {
     activeUsers,
     recentLogins,
-    message: 'Performance metrics will be available once evaluation data is added to the system.'
+    evaluationMetrics: {
+      totalCycles,
+      activeCycles,
+      totalAssignments,
+      finalizedAssignments,
+      v2EvaluationsSubmitted,
+    },
+    message:
+      totalAssignments > 0
+        ? `Live cycle metrics loaded (${finalizedAssignments}/${totalAssignments} finalized).`
+        : 'No v2 evaluation assignments created yet; completion metrics will populate when cycles launch.',
   };
 }
