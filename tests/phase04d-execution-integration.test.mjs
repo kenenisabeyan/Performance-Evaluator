@@ -737,7 +737,32 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
     cur = await step2.json();
     assert.equal(cur.overallStatus, 'approved');
 
+    // Verify stale lockVersion on /finalize is rejected (409)
+    const staleFinRes = await finalizePost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${cur._id}/finalize`, 'POST', {
+        lockVersion: Math.max(0, cur.lockVersion - 1),
+        comments: 'Stale finalize',
+      }),
+      { params: Promise.resolve({ id: cur._id.toString() }) }
+    );
+    assert.equal(staleFinRes.status, 409);
+
+    // Non-admin/outsider cannot finalize (403)
+    setSessionFor(outsiderManager);
+    assert.equal(
+      (
+        await finalizePost(
+          makeJsonReq(`http://localhost/api/evaluation-assignments/${cur._id}/finalize`, 'POST', {
+            lockVersion: cur.lockVersion,
+          }),
+          { params: Promise.resolve({ id: cur._id.toString() }) }
+        )
+      ).status,
+      403
+    );
+
     // Finalize by Admin -> computes 82.5% composite, keeps performanceBand null (DEC-07), locks child evals
+    setSessionFor(adminUser);
     const finRes = await finalizePost(
       makeJsonReq(`http://localhost/api/evaluation-assignments/${cur._id}/finalize`, 'POST', {
         lockVersion: cur.lockVersion,
@@ -750,6 +775,15 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
     assert.equal(fin.overallStatus, 'finalized');
     assert.equal(fin.finalScoreSummary.compositeScore, 82.5);
     assert.equal(fin.finalScoreSummary.performanceBand, null);
+
+    // Duplicate /finalize on already finalized assignment rejected -> 409
+    const dupFinRes = await finalizePost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${fin._id}/finalize`, 'POST', {
+        lockVersion: fin.lockVersion,
+      }),
+      { params: Promise.resolve({ id: fin._id.toString() }) }
+    );
+    assert.equal(dupFinRes.status, 409);
 
     // Post-finalization override blocked -> 409; non-admin override blocked -> 403
     setSessionFor(deanUser);
@@ -782,10 +816,63 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
       409
     );
 
-    // Override on active unfinalized assignment works with mandatory reason & audit
-    const overRes = await overridePost(
+    // Override organizational & SoD validation (F-04D-04):
+    // 1) Stale lockVersion override rejected -> 409
+    const staleOverRes = await overridePost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${unconf.assignment._id}/override`, 'POST', {
+        lockVersion: 99,
+        action: 'exempt_component',
+        componentKey: 'supervisor',
+        reason: 'Stale lockVersion attempt',
+      }),
+      { params: Promise.resolve({ id: unconf.assignment._id.toString() }) }
+    );
+    assert.equal(staleOverRes.status, 409);
+
+    // 2) Cannot reassign supervisor to an outsider from another department -> 422
+    const badSupOver = await overridePost(
       makeJsonReq(`http://localhost/api/evaluation-assignments/${unconf.assignment._id}/override`, 'POST', {
         lockVersion: unconf.assignment.lockVersion,
+        action: 'reassign_supervisor',
+        targetUserId: outsiderManager._id.toString(),
+        reason: 'Invalid outside department manager',
+      }),
+      { params: Promise.resolve({ id: unconf.assignment._id.toString() }) }
+    );
+    assert.equal(badSupOver.status, 422);
+
+    // 3) Valid reassign_supervisor to delegated department dean preserves frozen orgSnapshot.supervisor
+    const frozenOriginalSup = unconf.assignment.orgSnapshot.supervisor.toString();
+    const supReassignRes = await overridePost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${unconf.assignment._id}/override`, 'POST', {
+        lockVersion: unconf.assignment.lockVersion,
+        action: 'reassign_supervisor',
+        targetUserId: deanUser._id.toString(),
+        reason: 'Department dean temporarily assuming supervision',
+      }),
+      { params: Promise.resolve({ id: unconf.assignment._id.toString() }) }
+    );
+    assert.equal(supReassignRes.status, 200);
+    const afterReassign = await supReassignRes.json();
+    assert.equal(afterReassign.orgSnapshot.supervisor.toString(), frozenOriginalSup, 'Frozen orgSnapshot preserved');
+    assert.equal(afterReassign.supervisorOverride.supervisor.toString(), deanUser._id.toString());
+    assert.equal(afterReassign.supervisorOverride.previousSupervisor.toString(), frozenOriginalSup);
+    assert.equal(afterReassign.overrideHistory.length, 1);
+
+    // Direct query mutation on orgSnapshot blocked by schema pre-hook
+    await assert.rejects(
+      () =>
+        EvaluationAssignment.updateOne(
+          { _id: afterReassign._id },
+          { $set: { 'orgSnapshot.supervisor': outsiderManager._id } }
+        ),
+      /Frozen orgSnapshot/i
+    );
+
+    // 4) Override on active unfinalized assignment works with mandatory reason & audit
+    const overRes = await overridePost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${unconf.assignment._id}/override`, 'POST', {
+        lockVersion: afterReassign.lockVersion,
         action: 'exempt_component',
         componentKey: 'supervisor',
         reason: 'Supervisor on approved medical leave',
@@ -801,34 +888,60 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
   });
 
   it('3. Enforces acknowledgment, DEC-09 appeal block when disabled, immutable EvaluationAppeal resolution when configured, and audit filtering', async () => {
-    // Part A: Appeals disabled by default (DEC-09)
+    // Part A: Explicit setup of a legitimately submitted and finalized cycle where appeals remain disabled (DEC-09)
     const { assignment: aDisabled } = await seedLaunchedCycle({
       appealConfig: { enabled: false, windowDays: null, adjudicatorRule: null },
     });
+    const goalApprovedDisabled = await submitAndApproveGoal(aDisabled, 'g_dis', 'Disabled Appeal Goal');
+
     setSessionFor(empUser);
-    await submitEvalPost(
+    const empDisSub = await submitEvalPost(
       makeJsonReq('http://localhost/api/evaluations/submit', 'POST', {
         assignmentId: aDisabled._id.toString(),
         componentKey: 'self',
-        criteriaResponses: [{ criterionKey: 'c_self', rawRating: 4 }],
+        criteriaResponses: [
+          { criterionKey: 'c_self', rawRating: 4 },
+          { criterionKey: 'g_dis', rawRating: 4 },
+        ],
       })
     );
+    assert.equal(empDisSub.status, 200);
+
     setSessionFor(supervisorUser);
-    await submitEvalPost(
+    const supDisSub = await submitEvalPost(
       makeJsonReq('http://localhost/api/evaluations/submit', 'POST', {
         assignmentId: aDisabled._id.toString(),
         componentKey: 'supervisor',
         criteriaResponses: [{ criterionKey: 'c_sup', rawRating: 4 }],
       })
     );
-    // Notice goal weight wasn't configured here -> add approved goal or submit failed without goal; wait seedLaunchedCycle had allowCustomGoals: true!
-    // Let's submit goal cleanly on enabled cycle instead after verifying 422 appeal lock on finalized cycle.
-    await EvaluationAssignment.findByIdAndUpdate(aDisabled._id, { $set: { overallStatus: 'finalized', lockVersion: 1 } });
+    assert.equal(supDisSub.status, 200);
+    const supDisJson = await supDisSub.json();
+
+    setSessionFor(adminUser);
+    const disFinRes = await finalizePost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${aDisabled._id}/finalize`, 'POST', {
+        lockVersion: supDisJson.lockVersion,
+      }),
+      { params: Promise.resolve({ id: aDisabled._id.toString() }) }
+    );
+    assert.equal(disFinRes.status, 200);
+    const disFin = await disFinRes.json();
+
+    // Non-evaluatee cannot acknowledge someone else's evaluation -> 403
+    setSessionFor(supervisorUser);
+    const badAckActor = await acknowledgePost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${aDisabled._id}/acknowledge`, 'POST', {
+        lockVersion: disFin.lockVersion,
+      }),
+      { params: Promise.resolve({ id: aDisabled._id.toString() }) }
+    );
+    assert.equal(badAckActor.status, 403);
 
     setSessionFor(empUser);
     const ackDisabled = await acknowledgePost(
       makeJsonReq(`http://localhost/api/evaluation-assignments/${aDisabled._id}/acknowledge`, 'POST', {
-        lockVersion: 1,
+        lockVersion: disFin.lockVersion,
         comments: 'Seen and acknowledged',
       }),
       { params: Promise.resolve({ id: aDisabled._id.toString() }) }
@@ -836,6 +949,15 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
     assert.equal(ackDisabled.status, 200);
     const acked = await ackDisabled.json();
     assert.equal(acked.evaluateeAcknowledgment.acknowledged, true);
+
+    // Duplicate acknowledge blocked -> 409
+    const dupAck = await acknowledgePost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${aDisabled._id}/acknowledge`, 'POST', {
+        lockVersion: acked.lockVersion,
+      }),
+      { params: Promise.resolve({ id: aDisabled._id.toString() }) }
+    );
+    assert.equal(dupAck.status, 409);
 
     // Appeal rejected 422 because cycle appealConfig is disabled
     const blockedAppeal = await appealPost(
@@ -846,6 +968,8 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
       { params: Promise.resolve({ id: aDisabled._id.toString() }) }
     );
     assert.equal(blockedAppeal.status, 422);
+    const blockedAppealBody = await blockedAppeal.json();
+    assert.match(blockedAppealBody.error, /DEC-09|disabled or unconfigured/i);
 
     // Part B: Configured appeal cycle (windowDays: 7, adjudicatorRule: 'hr_admin')
     const { assignment: aEnabled } = await seedLaunchedCycle({
@@ -896,6 +1020,16 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
     assert.equal(appRes.status, 201);
     const appBody = await appRes.json();
 
+    // Duplicate second active appeal rejected -> 409
+    const dupAppealRes = await appealPost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${finObj._id}/appeal`, 'POST', {
+        lockVersion: appBody.assignment.lockVersion,
+        reason: 'Duplicate second appeal submission attempt.',
+      }),
+      { params: Promise.resolve({ id: finObj._id.toString() }) }
+    );
+    assert.equal(dupAppealRes.status, 409);
+
     // Verify appellant cannot resolve own appeal (403) and non-admin blocked when adjudicatorRule is hr_admin (403)
     assert.equal(
       (
@@ -942,6 +1076,45 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
     assert.equal(resolved.assignment.overallStatus, 'appeal_resolved');
     assert.equal(resolved.appeal.originalCompositeScore, originalScore);
     assert.equal(resolved.appeal.adjustedCompositeScore, 85);
+
+    // Re-resolving already resolved appeal rejected -> 409
+    const reResolve = await resolveAppealPost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${finObj._id}/resolve-appeal`, 'POST', {
+        lockVersion: resolved.assignment.lockVersion,
+        decision: 'denied',
+        resolutionNotes: 'Trying to reopen appeal.',
+      }),
+      { params: Promise.resolve({ id: finObj._id.toString() }) }
+    );
+    assert.equal(reResolve.status, 409);
+
+    // F-04D-03 EvaluationAppeal immutability checks across delete & update paths
+    await assert.rejects(
+      () => EvaluationAppeal.deleteOne({ _id: resolved.appeal._id }),
+      /immutable|deleted/i
+    );
+    const loadedAppealDoc = await EvaluationAppeal.findById(resolved.appeal._id);
+    await assert.rejects(() => loadedAppealDoc.deleteOne(), /immutable|deleted/i);
+
+    loadedAppealDoc.originalCompositeScore = 10;
+    await assert.rejects(() => loadedAppealDoc.save(), /immutable/i);
+
+    const loadedResolvedDoc = await EvaluationAppeal.findById(resolved.appeal._id);
+    loadedResolvedDoc.status = 'denied';
+    await assert.rejects(() => loadedResolvedDoc.save(), /immutable/i);
+
+    await assert.rejects(
+      () =>
+        EvaluationAppeal.findOneAndUpdate(
+          { _id: resolved.appeal._id },
+          { $set: { originalCompositeScore: 0, status: 'submitted' } }
+        ),
+      /immutable|prohibited|Unauthorized/i
+    );
+    await assert.rejects(
+      () => EvaluationAppeal.updateMany({ _id: resolved.appeal._id }, { $set: { status: 'denied' } }),
+      /prohibited/i
+    );
 
     // Confirm audit-logs filter fix works on Phase 04 entities (no 400 error)
     for (const entity of ['EvaluationAssignment', 'EvaluationAppeal', 'EvaluationCycle', 'EvaluationTemplate']) {
@@ -1059,7 +1232,94 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
     );
     assert.equal(delAfterSub.status, 409);
 
-    // 6. Notification inbox isolation (IDOR 403) + read transition
+    // 6. Peer rater evidence privacy (F-04D-01) & cross-assignment evidence blocking (F-04D-05)
+    // Seed a second separate assignment & assign peerUser on the current assignment as peer rater
+    const otherCycleRes = await seedLaunchedCycle();
+    const otherAssign = otherCycleRes.assignment;
+    await EvaluationAssignment.updateOne(
+      { _id: assignment._id },
+      {
+        $push: {
+          raters: {
+            componentKey: 'peer_comp',
+            evaluator: peerUser._id,
+            evaluationType: 'peer',
+            status: 'pending',
+          },
+        },
+      }
+    );
+
+    // Cross-assignment download denied for unrelated peer/outsider -> 403
+    setSessionFor(outsiderManager);
+    const crossDl = await downloadEvidenceGet(
+      new Request(`http://localhost/api/evaluation-evidence/${empEv._id}`),
+      { params: Promise.resolve({ id: empEv._id }) }
+    );
+    assert.equal(crossDl.status, 403);
+
+    // Cross-assignment evidenceIds in submission rejected -> 403
+    await submitAndApproveGoal(otherAssign, 'g_other', 'Other Cycle Goal');
+    setSessionFor(empUser);
+    const crossAttachSub = await submitEvalPost(
+      makeJsonReq('http://localhost/api/evaluations/submit', 'POST', {
+        assignmentId: otherAssign._id.toString(),
+        componentKey: 'self',
+        criteriaResponses: [
+          { criterionKey: 'c_self', rawRating: 4, evidenceIds: [empEv._id] },
+          { criterionKey: 'g_other', rawRating: 4 },
+        ],
+      })
+    );
+    assert.equal(crossAttachSub.status, 403);
+
+    // Peer rater uploads own peer evidence on `assignment`
+    setSessionFor(peerUser);
+    const peerUpRes = await uploadEvidencePost(
+      makeUploadReq({
+        bytes: validPdfBytes,
+        fileName: 'peer-own-notes.pdf',
+        mimeType: 'application/pdf',
+        assignmentId: assignment._id.toString(),
+        criterionKey: 'peer_comp',
+      })
+    );
+    assert.equal(peerUpRes.status, 201);
+    const peerEv = await peerUpRes.json();
+
+    // Peer rater listing sees ONLY own peer upload — ZERO evaluatee or supervisor evidence metadata!
+    const peerListRes = await listEvidenceGet(
+      new Request(`http://localhost/api/evaluation-evidence?assignmentId=${assignment._id}`)
+    );
+    assert.equal(peerListRes.status, 200);
+    const peerListJson = await peerListRes.json();
+    assert.equal(peerListJson.items.length, 1);
+    assert.equal(peerListJson.items[0]._id, peerEv._id);
+    assert.equal(peerListJson.items.some((i) => i._id === empEv._id || i._id === supEv._id), false);
+
+    // Peer rater cannot download evaluatee or supervisor evidence -> 403
+    assert.equal(
+      (
+        await downloadEvidenceGet(
+          new Request(`http://localhost/api/evaluation-evidence/${empEv._id}`),
+          { params: Promise.resolve({ id: empEv._id }) }
+        )
+      ).status,
+      403
+    );
+
+    // Delegated manager CAN view list for oversight, with peer uploader identity masked (anonymous default)
+    setSessionFor(deanUser);
+    const deanListRes = await listEvidenceGet(
+      new Request(`http://localhost/api/evaluation-evidence?assignmentId=${assignment._id}`)
+    );
+    assert.equal(deanListRes.status, 200);
+    const deanListJson = await deanListRes.json();
+    const deanSawPeerItem = deanListJson.items.find((i) => i._id === peerEv._id);
+    assert.ok(deanSawPeerItem);
+    assert.equal(deanSawPeerItem.uploadedBy, null, 'Peer uploadedBy must be redacted for anonymous visibility');
+
+    // 7. Notification inbox isolation (IDOR 403) + read transition
     setSessionFor(supervisorUser);
     const supInbox = await listNotificationsGet(new Request('http://localhost/api/notifications'));
     assert.equal(supInbox.status, 200);
