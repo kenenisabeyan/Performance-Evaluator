@@ -61,7 +61,7 @@ export async function GET(request, { params }) {
       return apiError(422, 'Quarantined evidence files cannot be downloaded');
     }
 
-    const provider = getEvidenceStorageProvider();
+    const provider = getEvidenceStorageProvider(evidence.storageProvider);
     const head = await provider.headObject({ storageKey: evidence.storageKey });
     if (!head.exists) {
       return apiError(404, 'Evidence binary object not found in private storage');

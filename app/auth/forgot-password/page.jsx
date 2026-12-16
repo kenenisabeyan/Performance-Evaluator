@@ -17,12 +17,34 @@ import { ChevronLeft } from 'lucide-react';
 export default function ForgotPassword() {
   const [form, setForm] = useState({ email: '' });
   const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [submittedMessage, setSubmittedMessage] = useState('');
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    setPending(true);
-    // Add logic here
-    setTimeout(() => setPending(false), 2000);
+    setError('');
+    setSubmittedMessage('');
+    try {
+      setPending(true);
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: form.email }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        setError(body.error || 'Unable to process reset request.');
+      } else {
+        setSubmittedMessage(
+          body.message ||
+            'If an active account matches that email address, password reset instructions have been issued.'
+        );
+      }
+    } catch {
+      setError('Network error while requesting password reset.');
+    } finally {
+      setPending(false);
+    }
   };
 
   return (
@@ -55,6 +77,16 @@ export default function ForgotPassword() {
             </div>
 
             <form className="space-y-4" onSubmit={handleSubmit}>
+              {error && (
+                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800" role="alert">
+                  {error}
+                </div>
+              )}
+              {submittedMessage && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800" role="status">
+                  {submittedMessage}
+                </div>
+              )}
               <div className="relative">
                 <Input
                   type="email"
@@ -90,13 +122,23 @@ export default function ForgotPassword() {
 
             <Separator className="my-5" />
             
-            <div className="text-center">
-              <Link
-                href="/auth/login"
-                className="inline-flex items-center text-sm font-medium text-indigo-600 hover:text-indigo-800 transition-colors"
-              >
-                <ChevronLeft className="w-4 h-4 mr-1" /> Back to Login
-              </Link>
+            <div className="text-center space-y-2">
+              <div>
+                <Link
+                  href="/auth/reset-password"
+                  className="inline-flex items-center text-sm font-medium text-indigo-600 hover:text-indigo-800 transition-colors"
+                >
+                  Already have a reset token? Reset password
+                </Link>
+              </div>
+              <div>
+                <Link
+                  href="/auth/login"
+                  className="inline-flex items-center text-sm font-medium text-indigo-600 hover:text-indigo-800 transition-colors"
+                >
+                  <ChevronLeft className="w-4 h-4 mr-1" /> Back to Login
+                </Link>
+              </div>
             </div>
           </CardContent>
         </Card>
