@@ -1,51 +1,47 @@
-# Phase 04D — Final Verification & Readiness Report (ASTU-EPMS)
+# Phase 04D — Final Verification & Readiness Report (Post-Remediation, ASTU-EPMS)
 
 **Date:** 2026-12-16  
-**Authorization Covered:** Gate 2 — Phase 04D Stage B (Core Evaluation Execution, Isolated Local Development Only)  
-**Target Recommendation:** **APPROVED FOR OWNER GATE 3 REVIEW (LOCAL STAGE B COMPLETE — PRODUCTION & PHASE 04E ON HOLD)**
+**Project:** ASTU Employee Management & Performance Evaluation System  
+**Authorization Covered:** Gate 2 Stage B + Remediation (`F-04D-01`–`F-04D-05`)  
+**Phase 04E Status:** **NOT AUTHORIZED — ON HOLD**  
+**Production Launch / Atlas (`DEC-02`):** **BLOCKED — NOT AUTHORIZED**
 
 ---
 
-## 1. Gate 2 Acceptance Checklist
+## 1. Remediation Acceptance Matrix (`F-04D-01`–`F-04D-05`)
 
-| Deliverable / Requirement | Verification Method & Evidence | Final Status |
-|---|---|---|
-| Component evaluation submission (`/api/evaluations/submit`, `/api/evaluations/[id]/submit`) & review (`/review`) | `npm test` (`Phase 04D Suite #1`), Chrome E2E (`#1`, `#2`) | **VERIFIED** |
-| Multi-step approval (`/approve-step`) w/ delegated scope, SoD & unconfigured `422` handling | `npm test` (`Phase 04D Suite #2`), Chrome E2E (`#3`, `#4`) | **VERIFIED** |
-| Assignment finalization (`/finalize`, `DEC-07` null band) & audited `/override` | `npm test` (`Phase 04D Suite #2`), Chrome E2E (`#4`) | **VERIFIED** |
-| Employee `/acknowledge` & conditional `/appeal` + `/resolve-appeal` (`DEC-09` disabled gate `422`) | `npm test` (`Phase 04D Suite #3`), Chrome E2E (`#5`) | **VERIFIED** |
-| Private evidence upload/download/soft-delete (`LocalPrivateStorageAdapter`, magic bytes, SHA-256, peer IDOR `403`, honest `bypassed_dev` AV stub) | `npm test` (`Phase 04D Suite #4`), Chrome E2E (`#1`) | **VERIFIED (Dev Adapter)** |
-| Persistent notification inbox (`/api/notifications/**`, `/evaluations/inbox`, unread badge, IDOR `403`) | `npm test` (`Phase 04D Suite #4`), Chrome E2E (`#5`) | **VERIFIED** |
-| Audit log `targetEntity` filter repair (`/api/admin/audit-logs`, `/admin/audit-logs`) | `npm test` (`Phase 04D Suite #3`), Chrome E2E (`#4`) | **VERIFIED** |
-| Legacy endpoint caller audit (`/api/self-evaluation/submit`, `/api/peer-evaluation/submit`) | Caller search confirmed 4 active UI pages + 2 regression suites; kept safely live per Gate 2 `2.G` | **VERIFIED (410 Deferred Safely)** |
-| `npm run lint` (final source) | `0` warnings, `0` errors | **PASS** |
-| `npm test` (final source) | `79 / 79` across `7` suites (`0` failed, `0` skipped) | **PASS** |
-| `npm run build` (final source) | `80 / 80` routes & static pages generated, exit code `0` | **PASS** |
-| Isolated headless Chrome E2E (desktop + mobile `390x844`) | `6 / 6` hydrated workflows passed, `0` page errors, `0` HTTP 5xx | **PASS** |
+| Finding | Remediation Summary | Verification Proof | Final Status |
+|---|---|---|---|
+| `F-04D-01` Peer-rater evidence metadata disclosure | Unified server-side `filterAndRedactEvidenceForActor` & `canActorAccessEvidenceBinary`; peer raters restricted solely to own uploads across list & download endpoints; anonymous peer `uploadedBy` masked to `null` for managers. | `phase04d-execution-integration.test.mjs` `#4` + Chrome E2E `#7` | **RESOLVED** |
+| `F-04D-02` Workflow concurrency & transaction integrity | Atomic MongoDB `findOneAndUpdate` CAS (`lockVersion`) inside `withTransaction`; explicit `WorkflowConflictError(409)` transaction abort; compensating rollback on standalone `!session` fallbacks; verified real ACID aborts on local MongoDB 8.0 `--replSet rs0`. | `phase04d-concurrency-tx.test.mjs` `#1–#3` + `phase04d-replicaset-tx.test.mjs` `#1` | **RESOLVED** |
+| `F-04D-03` `EvaluationAppeal` immutability | Added `pre('save')` original snapshot & resolved locks, document + query `deleteOne` guards, and strict `pre(['findOneAndUpdate', 'updateOne', 'updateMany', 'replaceOne'])` rules. | `phase04d-execution-integration.test.mjs` `#3 Part B` | **RESOLVED** |
+| `F-04D-04` Override `orgSnapshot` & approval relationships | Added immutable `supervisorOverride` + `overrideHistory` + `EvaluationAssignment` `orgSnapshot` schema update/save freeze; enforced unit authority & evaluator SoD `403` on overrides; cleaned dead strings in `executeApproveStep`. | `phase04d-execution-integration.test.mjs` `#2` + `phase04d-concurrency-tx.test.mjs` `#1` | **RESOLVED** |
+| `F-04D-05` Negative & boundary test coverage | Corrected Test `#3 Part A` silent `422` setup and added full coverage for duplicate/unauthorized `/finalize`, cross-assignment evidence `403`, peer metadata isolation, appeal immutability, stale locks, `Promise.all` races, standalone compensation, and replica-set ACID abort. | `npm test` `83 / 83` across `9` suites (`0` failed, `0` skipped) | **RESOLVED** |
 
 ---
 
-## 2. Explicit Scope & Governance Compliance
+## 2. Preserved Governance & Authorization Boundaries
 
-- **Phase 04E Untouched / On Hold:** No server PDF (`pdfkit`/Noto fonts), CSV exports, analytical reports, or Amharic translation bundles were implemented.
-- **No ASTU HR Policy Assumptions:** `REQ-01`–`REQ-17` remain awaiting institutional HR confirmation. Approval chains (`approvalChainTemplate`), grading bands (`DEC-07`), and appeals (`DEC-09`) remain blank/disabled until configured by authorized ASTU admins post-policy sign-off.
-- **Production Database Untouched (`DEC-02`):** MongoDB Atlas connectivity/inspection remains `BLOCKED` and untouched. No migrations, backfills, or production index syncs occurred.
-
----
-
-## 3. Remaining External Prerequisites Before Pilot / Production Launch
-
-1. **Institutional Policy Confirmation (`REQ-01`–`REQ-17`):** Written ASTU HR sign-off via `docs/hr-policy-validation/`.
-2. **Production Infrastructure (`ACT-02`):** Provision and verify S3-compatible `ObjectStorageAdapter`, real antivirus scanning daemon behind `runMalwareScanHook`, SMTP/email relay, and security hardening (CSP/HSTS/rate limits/password recovery).
-3. **Production Database Governance (`DEC-02` / `REQ-18`):** Authorized Atlas connectivity recovery, read-only legacy collection inspection, verified backup restoration test, and controlled index deployment plan.
-4. **Next Engineering Gate (Phase 04E):** Requires separate explicit owner authorization (Gate 3) to build server-side PDF/CSV export generation, analytics dashboards, localization, and final portal cutover (`410` retirement of legacy self/peer submission views).
+- **Blueprint `v1.1` & Institutional Policies:** Unchanged; `REQ-01`–`REQ-17` remain awaiting written ASTU HR confirmation (`performanceBands: []` -> `null`, `appealConfig.enabled: false` -> `422`, `approvalChainTemplate: []` -> `422`).
+- **Database Governance (`DEC-02` / `REQ-18`):** MongoDB Atlas was never contacted; zero migrations, backfills, or production index syncs occurred; `autoIndex: false` remains active in production config.
+- **External Infrastructure Blockers (`F-04D-07` / `ACT-02`):** S3-compatible private `ObjectStorageAdapter`, real antivirus scanner (`scanStatus: 'bypassed_dev'` in local dev), SMTP email delivery (`emailStatus: 'not_configured'`), and Tier 3 platform security hardening remain prerequisite before staging/production launch.
+- **Legacy Endpoint Compatibility:** `/api/self-evaluation/submit` and `/api/peer-evaluation/submit` remain preserved (`schemaVersion: 1`, `AUD-03` hardened) until UI portal cutover in Phase 04E.
+- **Phase 04E Boundary:** Zero Phase 04E code (`pdfkit`, Noto fonts, CSV, analytics) was implemented or installed.
 
 ---
 
-## 4. Verification Deliverables
+## 3. Final Remediation Verdict (Submitted for Owner Decision)
 
-1. [phase04d_implementation_report.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04d_implementation_report.md)
-2. [phase04d_test_report.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04d_test_report.md)
-3. [phase04d_security_report.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04d_security_report.md)
-4. [phase04d_database_impact_report.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04d_database_impact_report.md)
+**Verdict:** **`READY FOR FINAL OWNER ACCEPTANCE — ALL AUTHORIZED FINDINGS RESOLVED`**
+
+Phase 04D closure remains reserved for explicit Owner acceptance, and Phase 04E / production work remain strictly on hold pending separate Owner authorization (`Gate 4`), `ACT-02` / `ACT-03` infrastructure & dependency approvals, `REQ-01`–`REQ-17` ASTU HR confirmations, and `DEC-02` Atlas readiness.
+
+---
+
+## 4. Delivered Reports
+
+1. [phase04d_remediation_report.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04d_remediation_report.md)
+2. [phase04d_concurrency_and_transaction_report.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04d_concurrency_and_transaction_report.md)
+3. [phase04d_security_remediation_report.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04d_security_remediation_report.md)
+4. [phase04d_test_report.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/phase04d_test_report.md)
 5. `phase04d_final_readiness_report.md` (this report)
