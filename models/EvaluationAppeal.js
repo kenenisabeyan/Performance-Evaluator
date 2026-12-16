@@ -170,7 +170,7 @@ evaluationAppealSchema.pre(
       IMMUTABLE_APPEAL_ORIGIN_FIELDS.some((f) => k === f || k.startsWith(`${f}.`))
     );
     if (touchesOrigin) {
-      return next(new Error('EvaluationAppeal original snapshots cannot be modified via update'));
+      return next(new Error('EvaluationAppeal original snapshots are immutable and cannot be modified via update'));
     }
 
     const filter = this.getFilter() || {};
