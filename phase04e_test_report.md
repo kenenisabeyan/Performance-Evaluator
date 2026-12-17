@@ -12,9 +12,9 @@
 | Verification Gate | Command / Script | Result | Exact Metrics |
 |---|---|---|---|
 | **ESLint** | `npm run lint` | **PASS** | `0` warnings, `0` errors (`exit 0`, `12s`) |
-| **Full Automated Test Suite** | `npm test` | **PASS** | **`95/95` tests passed across `11/11` suites**, `0` failed, `0` skipped (`exit 0`, `75.36s`) |
-| **Production Build** | `npm run build` | **PASS** | **`87/87` static & dynamic route targets generated** (`exit 0`, `110s`) |
-| **Isolated Chrome Browser E2E** | `phase04e_browser_e2e.mjs` (`127.0.0.1:3007`) | **PASS** | **`10/10` end-to-end checks passed** (`exit 0`, `35s`), `0` page errors, `0` CSP errors, `0` HTTP `5xx` |
+| **Full Automated Test Suite** | `npm test` | **PASS** | **`96/96` tests passed across `11/11` suites**, `0` failed, `0` skipped (`exit 0`, `79.81s`) |
+| **Production Build** | `npm run build` | **PASS** | **`87/87` static & dynamic route targets generated** (`exit 0`, `82s`) |
+| **Isolated Chrome Browser E2E** | `phase04e_browser_e2e.mjs` (`127.0.0.1:3007`) | **PASS** | **`10/10` end-to-end checks passed** (`exit 0`, `33s`), `0` page errors, `0` CSP errors, `0` HTTP `5xx` |
 | **Production npm Dependency Audit** | `npm audit --omit=dev --audit-level=moderate` | **PARTIAL (`13` advisories)** | Reduced from `15` to `13` by removing `jspdf` & `html2canvas`; remaining `13` upstream advisories require major upgrades (`G-03`) |
 
 ---
@@ -28,7 +28,7 @@
 4. **Employee Privacy, Anonymity & Export Audit Logging:** Proves unreleased/draft assignments withhold `compositeScore: null` and exclude draft components, anonymous peer evaluations mask rater identities, cross-employee transcript queries return `403`, and GET/POST `/api/reports/evaluations/export` stream valid PDF & CSV while writing `EVALUATION_REPORT_EXPORTED` audit logs.
 5. **Legacy `generate-pdf` & Admin Metrics Parity:** Proves `POST /api/reports/generate-pdf` streams real `200 application/pdf` and `200 text/csv` (replacing HTTP `501`), preserves `403` unit scope checks, and `/api/admin/reports?type=performance` returns live cycle/assignment counts.
 
-### 2.2 [tests/phase04e-infra-security.test.mjs](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/tests/phase04e-infra-security.test.mjs) (`7/7` Passed)
+### 2.2 [tests/phase04e-infra-security.test.mjs](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/tests/phase04e-infra-security.test.mjs) (`8/8` Passed)
 1. **`/api/health` Readiness & Secret Redaction:** Confirms HTTP `200`, DB ping status, infrastructure status flags, and absence of credentials/URIs/IPs.
 2. **`S3ObjectStorageAdapter` Contract & AWS SigV4:** Verifies missing-config fail-closed validation, SigV4 `Authorization` + `x-amz-acl: private` signing, `putObject`, `headObject`, `getObjectStream`, and `deleteObject`.
 3. **ClamAV TCP & Production Fail-Closed Guards:** Verifies production `runMalwareScanHook` (`HTTP 503`) & `LocalPrivateStorageAdapter` fail-closed guards, plus real ClamAV `zINSTREAM\0` chunk protocol handling `OK` (`clean`) and `Eicar-Test-Signature FOUND` (`quarantined`).
@@ -36,6 +36,7 @@
 5. **Distributed Redis Rate Limiter & Auth Throttling:** Verifies Redis REST HTTP `/pipeline` (`INCR` / `PEXPIRE` / `PTTL`) enforcement, in-memory fallback parity, and HTTP `429` (`Retry-After`) enforcement on `POST /api/auth/callback/credentials`.
 6. **Password Recovery Security:** Verifies non-enumerating `200` responses for unknown/inactive users, absent raw token in HTTP JSON, weak password rejection (`400`), single bcrypt password update + `tokenVersion` bump (`0` -> `1`), replay rejection (`400`), and immutable `PASSWORD_RESET_REQUESTED`/`PASSWORD_RESET_COMPLETED` audit logs.
 7. **HTTP Security Headers:** Confirms CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, and conditional `Strict-Transport-Security`.
+8. **Unscanned / Quarantined Evidence Guard:** Proves `pending` and `quarantined` uploads are withheld from other evaluators/managers in `filterAndRedactEvidenceForActor` and blocked with HTTP `422` on `/api/evaluation-evidence/[id]` (plus production `bypassed_dev` block).
 
 ---
 
