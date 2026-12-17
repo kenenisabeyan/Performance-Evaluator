@@ -22,6 +22,10 @@ const { default: User } = await import('@/models/User');
 const { default: PasswordResetToken } = await import('@/models/PasswordResetToken');
 const { default: AuditLog } = await import('@/models/AuditLog');
 const { default: Notification } = await import('@/models/Notification');
+const { default: EvaluationEvidence } = await import('@/models/EvaluationEvidence');
+const { default: EvaluationAssignment } = await import('@/models/EvaluationAssignment');
+const { filterAndRedactEvidenceForActor } = await import('@/lib/evaluation/privacy');
+const { GET: evidenceDownloadGet } = await import('@/app/api/evaluation-evidence/[id]/route');
 
 const { S3ObjectStorageAdapter, getS3ConfigStatus, buildSignedS3Request } = await import(
   '@/lib/storage/s3ObjectStorage'
@@ -502,6 +506,70 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
     } finally {
       if (origHsts === undefined) delete process.env.ENABLE_HSTS;
       else process.env.ENABLE_HSTS = origHsts;
+    }
+  });
+
+  it('8. Unscanned (pending), quarantined, and production dev-bypassed evidence cannot be accessed by evaluators', async () => {
+    const cycleId = new mongoose.Types.ObjectId();
+    const mgrId = new mongoose.Types.ObjectId();
+    const assignment = await EvaluationAssignment.create({
+      cycle: cycleId,
+      evaluatee: activeUser._id,
+      template: new mongoose.Types.ObjectId(),
+      templateVersion: 1,
+      orgSnapshot: { department: new mongoose.Types.ObjectId(), supervisor: mgrId },
+      templateSnapshot: {},
+      schemaVersion: 2,
+    });
+
+    const docs = [
+      { _id: new mongoose.Types.ObjectId(), uploadedBy: activeUser._id, scanStatus: 'clean', originalName: 'ok.pdf' },
+      { _id: new mongoose.Types.ObjectId(), uploadedBy: activeUser._id, scanStatus: 'pending', originalName: 'scan-pending.pdf' },
+      { _id: new mongoose.Types.ObjectId(), uploadedBy: activeUser._id, scanStatus: 'quarantined', originalName: 'virus.pdf' },
+    ];
+
+    const supervisorVisible = filterAndRedactEvidenceForActor({
+      evidenceDocs: docs,
+      assignment,
+      actor: { _id: mgrId, role: 'team-leader' },
+      mgmtScope: { ok: true },
+    });
+    assert.deepEqual(
+      supervisorVisible.map((d) => d.originalName),
+      ['ok.pdf'],
+      'Evaluators/managers must never see pending or quarantined uploads'
+    );
+
+    const pendingEvidence = await EvaluationEvidence.create({
+      cycle: cycleId,
+      evaluationAssignment: assignment._id,
+      criterionKey: 'c1',
+      uploadedBy: activeUser._id,
+      originalName: 'unscanned.pdf',
+      storageProvider: 'local_private',
+      storageKey: `pending-${Date.now()}.pdf`,
+      mimeType: 'application/pdf',
+      sizeBytes: 120,
+      sha256: 'a'.repeat(64),
+      scanStatus: 'pending',
+    });
+
+    globalThis.__TEST_SESSION__ = {
+      user: {
+        id: activeUser._id.toString(),
+        role: activeUser.role,
+        email: activeUser.email,
+        tokenVersion: activeUser.tokenVersion ?? 0,
+      },
+    };
+    try {
+      const pendingRes = await evidenceDownloadGet(
+        new Request(`http://localhost/api/evaluation-evidence/${pendingEvidence._id}`),
+        { params: Promise.resolve({ id: pendingEvidence._id.toString() }) }
+      );
+      assert.equal(pendingRes.status, 422);
+    } finally {
+      globalThis.__TEST_SESSION__ = null;
     }
   });
 });

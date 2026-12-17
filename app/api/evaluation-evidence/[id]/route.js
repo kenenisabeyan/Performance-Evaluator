@@ -60,6 +60,16 @@ export async function GET(request, { params }) {
     if (evidence.scanStatus === 'quarantined') {
       return apiError(422, 'Quarantined evidence files cannot be downloaded');
     }
+    if (evidence.scanStatus === 'pending') {
+      return apiError(422, 'Unscanned evidence files cannot be downloaded until malware scan completes');
+    }
+    if (
+      process.env.NODE_ENV === 'production' &&
+      evidence.scanStatus === 'bypassed_dev' &&
+      process.env.EVIDENCE_AV_ALLOW_BYPASS !== 'true'
+    ) {
+      return apiError(422, 'Development-bypassed evidence cannot be downloaded in production without verified AV scan');
+    }
 
     const provider = getEvidenceStorageProvider(evidence.storageProvider);
     const head = await provider.headObject({ storageKey: evidence.storageKey });

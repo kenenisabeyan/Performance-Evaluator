@@ -39,3 +39,18 @@ Every gate below is strictly **Mandatory (`BLOCKING`)** for campus production go
 | **G-11** | HTTPS Reverse Proxy, TLS Certificate, HSTS & Monitoring | Valid TLS 1.2+/1.3 cert on `epms.astu.edu.et`, `ENABLE_HSTS=true`, `NEXTAUTH_URL=https://...`, `/api/health` alerting active | ASTU ICT DevOps | **NOT PROVISIONED** *(Headers & cookie code ready)* | Domain DNS, TLS certificate, reverse proxy deploy | ICT DevOps & Owner |
 | **G-12** | Bilingual Amharic/English Official Template & Letterhead Approval (`REQ-14`) | Official ASTU HR approval of PDFKit layout, Noto Sans/Ethiopic rendering, official logos/seals, and signature blocks (`ACT-03`) | ASTU HR + Leadership | **PENDING ASTU REVIEW** *(Base bilingual PDFKit layout working)* | `REQ-14` institutional sign-off | ASTU HR & Owner |
 | **G-13** | Formal Pilot Execution & Owner Production Go-Live Sign-Off | Completed Pilot Stages P1–P3 + final incident/audit/performance review | All Stakeholders + Owner | **ON HOLD** | Closure of `G-01` through `G-12` | Project Owner |
+
+---
+
+## 3. Official 8-Stage Institutional Launch Progression (`Part 6.3`)
+
+| # | Launch Stage | Acceptance Requirement | Current Status | Blocking Prerequisite |
+|---|---|---|---|---|
+| **1** | **Local development complete** | Phase 01–04E code, PDFKit/CSV, analytics, security headers, S3/AV/Redis/SMTP/Reset modules built locally | **COMPLETE** | None |
+| **2** | **Technical verification complete** | Zero ESLint errors, full test suites passing (`npm test`), clean `next build`, Chrome E2E pass, and independent Gate `G-02` sign-off | **IN REVIEW (`G-01` Pass / `G-02` Pending)** | Independent read-only review & `G-03` dependency patch decision |
+| **3** | **Institutional policy validation complete** | Written ASTU confirmations logged across `REQ-01`–`REQ-17` (`HR-DEC-01`..`17`) & letterhead sign-off (`REQ-14`) | **`PENDING ASTU CONFIRMATION`** | Stakeholder policy workshop & sign-off (`G-07`, `G-12`) |
+| **4** | **Infrastructure ready** | Provisioned S3 private bucket, ClamAV/AV scanner, Redis REST, SMTP relay, HTTPS TLS proxy, & Atlas `:27017` + restore drill | **`BLOCKED / NOT PROVISIONED`** | ASTU ICT/DBA execution (`G-04`..`G-06`, `G-08`..`G-11`) |
+| **5** | **Staging acceptance complete** | Production build validated end-to-end against Atlas staging replica-set + S3 + AV + Redis + TLS proxy | **NOT STARTED** | Stages 2, 3, and 4 |
+| **6** | **ASTU pilot authorized** | Explicit written Owner & ASTU HR sign-off specifying authorized pilot unit(s) & cohort duration | **ON HOLD** | Stage 5 completion |
+| **7** | **Pilot completed and evaluated** | Live pilot execution across selected ASTU unit(s), completion >=90%, zero P0/P1 findings, HR scorecard sign-off | **ON HOLD** | Stage 6 execution |
+| **8** | **Production launch authorized** | Formal campus-wide Go-Live Owner authorization (`G-13`) | **NOT AUTHORIZED** | Stage 7 pilot acceptance |
