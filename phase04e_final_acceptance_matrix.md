@@ -1,0 +1,20 @@
+# Phase 04E Independent Acceptance Matrix
+
+**Document ID:** `ASTU-EPMS-REV-04E-MAT`  
+**Review Date:** 2026-12-18  
+**Phase 04E Technical Verdict:** **`B. CONDITIONALLY APPROVED — REMEDIATION REQUIRED`** (`DEF-04E-01`)  
+**Production Deployment Verdict:** **`BLOCKED BY SECURITY OR INFRASTRUCTURE`**  
+
+| Audit Area | Criterion Summary | Primary Evidence / Files Inspected | Verification Outcome | Blocking Defect / Gap |
+|---|---|---|---|---|
+| **1. Scope & Tree Integrity** | Strict read-only review; zero code/lockfile/Atlas mutations | `git status -s`, `git log -n 2`, zero Atlas connections | **PASS** | None |
+| **2. Server-Side PDF & Fonts** | PDFKit + SIL OFL Noto Sans & Ethiopic, Next.js tracing, auth/privacy, non-fabricated templates | `pdfRenderer.js`, `assets/fonts/*`, `next.config.mjs`, `export/route.js`, `audit_inspect_raw.pdf`, `audit_pdf_preview.png` | **FAIL (`DEF-04E-01`)** | `stampFootersAndPageNumbers()` triggers 2 blank overflow pages per content page (`55` rows -> `9` pages instead of `3`) |
+| **3. Formula-Safe CSV** | RFC-4180 escaping, `= + - @ \t \r` neutralization, UTF-8 BOM, chunk streaming, auth & audit logs | `csvExport.js`, `audit_inspect.csv`, `phase04e-reporting-pdf-csv.test.mjs` `#2/#4/#5` | **PASS** | None |
+| **4. Analytics & Report Privacy** | Frozen `orgSnapshot`, draft/unreleased `null`, `0` vs `null`, `REQ-17` stats gate, `403` scoping, `AuditLog`, stub replacement | `analyticsService.js`, `summary`, `employee/[id]`, `export`, `generate-pdf`, `admin/reports`, `phase04e-reporting-pdf-csv.test.mjs` `#3–#5` | **PASS** | Institutional values (`REQ-01`–`REQ-17`) remain pending HR confirmation |
+| **5. Dependency Audit** | Production `npm audit --omit=dev --json` inspection (`0` unreviewed Critical/High blockers) | `npm audit --omit=dev --json`, `package-lock.json`, `npm ls` | **FAIL (`SEC-04E-01`)** | **`13` advisories (`4` Critical, `7` High, `2` Moderate)** across `next`, `next-auth`, `mongoose`, `mongodb`, `nodemailer`, `sharp`, `jws`, `postcss`, `nanoid`, `preact`, `source-map-js`, `semver`, `uuid` |
+| **6. Private Storage (`S3`)** | AWS SigV4 signing, private ACL, non-guessable keys, authenticated streaming, fail-closed | `s3ObjectStorage.js`, `evidenceStorage.js`, `phase04e-infra-security.test.mjs` `#2` | **CONDITIONAL PASS** | Live S3 bucket unprovisioned (`G-08`); origin-only endpoint validation recommended (`SEC-04E-05`) |
+| **7. Antivirus Scanning** | ClamAV `zINSTREAM\0` / webhook, timeout handling, `pending`/`quarantined`/prod `bypassed_dev` blocks | `evidenceStorage.js`, `privacy.js`, `evaluation-evidence/[id]/route.js`, `phase04e-infra-security.test.mjs` `#3/#8` | **CONDITIONAL PASS** | Live ClamAV daemon unprovisioned (`G-09`); skip `putObject` on `quarantined` (`SEC-04E-03`) |
+| **8. Email Adapter** | Disabled by default, safe failure handling, HTML escaping, honest `not_configured` | `emailAdapter.js`, `dispatcher.js`, `phase04e-infra-security.test.mjs` `#4` | **PASS (Code)** | Live SMTP relay unprovisioned (`G-10`); `nodemailer` `6.10.1` upgrade required before activation |
+| **9. Rate Limit & Auth Reset** | Redis REST throttling, login `429`, SHA-256 single-use expiring token, `tokenVersion` bump | `rateLimit.js`, `nextauth/route.js`, `forgot/reset-password`, `phase04e-infra-security.test.mjs` `#5/#6` | **CONDITIONAL PASS (`SEC-04E-02`)** | Raw `x-forwarded-for` key requires proxy overwrite + email bucketing; Redis unprovisioned (`G-10`) |
+| **10. Headers & `/api/health`** | CSP, conditional HSTS, secure cookies, secret-free `/api/health` | `next.config.mjs`, `authOptions.js`, `middleware.js`, `health/route.js` | **CONDITIONAL PASS (`SEC-04E-04`)** | Strip internal `infrastructure` state flags from unauthenticated `/api/health` responses |
+| **11. Regression & Build Suites** | Full ESLint, automated tests, production build, Chrome E2E on unaltered target | `npm run lint` (`0` err), `npm test` (`96/96` across `11` suites), `npm run build` (`87/87`), E2E (`10/10`), `git show 4fa63fc` | **PASS** | Add non-overflow PDF page-count assertion once `DEF-04E-01` is fixed |
