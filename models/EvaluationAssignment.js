@@ -241,17 +241,16 @@ const evaluationAssignmentSchema = new mongoose.Schema(
   }
 );
 
-evaluationAssignmentSchema.pre('save', function (next) {
+evaluationAssignmentSchema.pre('save', function () {
   if (!this.isNew) {
     const modified = this.modifiedPaths();
     if (modified.some((p) => p === 'orgSnapshot' || p.startsWith('orgSnapshot.'))) {
-      return next(new Error('Frozen orgSnapshot cannot be modified after assignment creation'));
+      throw new Error('Frozen orgSnapshot cannot be modified after assignment creation');
     }
   }
-  return next();
 });
 
-evaluationAssignmentSchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], function (next) {
+evaluationAssignmentSchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], function () {
   const update = this.getUpdate() || {};
   const flatKeys = new Set([
     ...Object.keys(update).filter((k) => !k.startsWith('$')),
@@ -259,13 +258,12 @@ evaluationAssignmentSchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], 
     ...Object.keys(update.$unset || {}),
   ]);
   if ([...flatKeys].some((k) => k === 'orgSnapshot' || k.startsWith('orgSnapshot.'))) {
-    return next(new Error('Frozen orgSnapshot cannot be modified via query update'));
+    throw new Error('Frozen orgSnapshot cannot be modified via query update');
   }
-  return next();
 });
 
-evaluationAssignmentSchema.pre(['findOneAndDelete', 'deleteOne', 'deleteMany'], function (next) {
-  return next(new Error('EvaluationAssignment records cannot be physically deleted'));
+evaluationAssignmentSchema.pre(['findOneAndDelete', 'deleteOne', 'deleteMany'], function () {
+  throw new Error('EvaluationAssignment records cannot be physically deleted');
 });
 
 evaluationAssignmentSchema.index(

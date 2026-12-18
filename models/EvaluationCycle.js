@@ -140,7 +140,7 @@ const evaluationCycleSchema = new mongoose.Schema(
   }
 );
 
-evaluationCycleSchema.pre('validate', function (next) {
+evaluationCycleSchema.pre('validate', function () {
   if (this.periodStart && this.periodEnd && this.periodEnd < this.periodStart) {
     this.invalidate('periodEnd', 'periodEnd must be on or after periodStart');
   }
@@ -166,8 +166,6 @@ evaluationCycleSchema.pre('validate', function (next) {
       );
     }
   }
-
-  next();
 });
 
 evaluationCycleSchema.index({ status: 1, periodStart: -1 });

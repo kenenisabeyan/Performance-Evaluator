@@ -186,7 +186,7 @@ evaluationSchema.post('save', function (doc) {
   doc._persistedSchemaVersion = doc.schemaVersion;
 });
 
-evaluationSchema.pre('validate', function (next) {
+evaluationSchema.pre('validate', function () {
   const isV2 = this.schemaVersion === 2;
   const isMutableDraft = isV2 && ['draft', 'revision_requested'].includes(this.status);
 
@@ -201,11 +201,10 @@ evaluationSchema.pre('validate', function (next) {
       }
     }
   }
-  next();
 });
 
 // Preserve version 1 calculation hook strictly for legacy records; version 2 uses centralized scoringEngine
-evaluationSchema.pre('save', function (next) {
+evaluationSchema.pre('save', function () {
   if (this.schemaVersion === 2) {
     if (!this.isNew && ['approved', 'finalized'].includes(this._persistedStatus)) {
       const modified = this.modifiedPaths();
@@ -214,13 +213,13 @@ evaluationSchema.pre('save', function (next) {
         immutableFields.some((f) => p === f || p.startsWith(`${f}.`))
       );
       if (illegal.length > 0) {
-        return next(new Error('Approved or finalized evaluation scores and snapshots are immutable'));
+        throw new Error('Approved or finalized evaluation scores and snapshots are immutable');
       }
       if (this._persistedStatus === 'finalized' && modified.includes('status')) {
-        return next(new Error('Finalized evaluation status cannot be reverted or modified'));
+        throw new Error('Finalized evaluation status cannot be reverted or modified');
       }
     }
-    return next();
+    return;
   }
 
   if (this.criteria && this.criteria.length > 0) {
@@ -236,10 +235,9 @@ evaluationSchema.pre('save', function (next) {
     
     this.overallScore = totalWeight > 0 ? Math.round((totalScore / totalWeight) * 100) : 0;
   }
-  next();
 });
 
-evaluationSchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], function (next) {
+evaluationSchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], function () {
   const update = this.getUpdate() || {};
   const flatKeys = new Set([
     ...Object.keys(update),
@@ -248,11 +246,10 @@ evaluationSchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], function (
   ]);
   const protectedFields = ['criteria', 'overallScore', 'configSnapshot', 'orgSnapshot'];
   if ([...flatKeys].some((k) => protectedFields.some((f) => k === f || k.startsWith(`${f}.`)))) {
-    return next(
-      new Error('Direct query updates to evaluation criteria, overallScore, or snapshots are prohibited')
+    throw new Error(
+      'Direct query updates to evaluation criteria, overallScore, or snapshots are prohibited'
     );
   }
-  next();
 });
 
 evaluationSchema.index({ evaluatee: 1, evaluationType: 1, status: 1 });

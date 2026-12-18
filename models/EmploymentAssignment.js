@@ -78,26 +78,25 @@ const employmentAssignmentSchema = new mongoose.Schema(
   }
 );
 
-employmentAssignmentSchema.pre('validate', function (next) {
+employmentAssignmentSchema.pre('validate', function () {
   if (this.supervisor && this.employee && this.supervisor.toString() === this.employee.toString()) {
-    return next(new Error('An employee cannot be assigned as their own supervisor'));
+    throw new Error('An employee cannot be assigned as their own supervisor');
   }
   if (this.effectiveDate && this.endDate && this.endDate < this.effectiveDate) {
-    return next(new Error('Assignment endDate cannot precede effectiveDate'));
+    throw new Error('Assignment endDate cannot precede effectiveDate');
   }
-  next();
 });
 
 // Protect historical assignment records from silent rewrites or deletion.
-employmentAssignmentSchema.pre(['findOneAndDelete', 'deleteOne', 'deleteMany'], function (next) {
-  return next(new Error('EmploymentAssignment historical records cannot be deleted'));
+employmentAssignmentSchema.pre(['findOneAndDelete', 'deleteOne', 'deleteMany'], function () {
+  throw new Error('EmploymentAssignment historical records cannot be deleted');
 });
 
-employmentAssignmentSchema.pre(['updateOne', 'updateMany'], function (next) {
-  return next(new Error('Bulk updates to EmploymentAssignment records are prohibited'));
+employmentAssignmentSchema.pre(['updateOne', 'updateMany'], function () {
+  throw new Error('Bulk updates to EmploymentAssignment records are prohibited');
 });
 
-employmentAssignmentSchema.pre('findOneAndUpdate', function (next) {
+employmentAssignmentSchema.pre('findOneAndUpdate', function () {
   const filter = this.getFilter() || {};
   const update = this.getUpdate() || {};
   const setFields = Object.keys(update.$set || update).filter((k) => !k.startsWith('$'));
@@ -108,9 +107,8 @@ employmentAssignmentSchema.pre('findOneAndUpdate', function (next) {
     setFields.every((f) => allowedCloseFields.has(f));
 
   if (!isClosingCurrent) {
-    return next(new Error('Historical EmploymentAssignment records are immutable'));
+    throw new Error('Historical EmploymentAssignment records are immutable');
   }
-  next();
 });
 
 employmentAssignmentSchema.index({ employee: 1, effectiveDate: -1 });

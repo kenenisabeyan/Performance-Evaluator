@@ -217,37 +217,29 @@ userSchema.virtual('fullName').get(function () {
   return `${this.firstName} ${this.lastName}`.trim();
 });
 
-userSchema.pre('validate', function (next) {
+userSchema.pre('validate', function () {
   if (this.supervisor && this._id && this.supervisor.toString() === this._id.toString()) {
-    return next(new Error('An employee cannot be their own supervisor'));
+    throw new Error('An employee cannot be their own supervisor');
   }
   if (this.hireDate && this.endDate && this.endDate < this.hireDate) {
-    return next(new Error('Employment endDate cannot be earlier than hireDate'));
+    throw new Error('Employment endDate cannot be earlier than hireDate');
   }
-  next();
 });
 
 // Automatically hash password before saving to DB
-userSchema.pre('save', async function (next) {
-  if (!this.isModified('password')) return next();
-
-  try {
-    const salt = await bcrypt.genSalt(12);
-    this.password = await bcrypt.hash(this.password, salt);
-    next();
-  } catch (error) {
-    next(error);
-  }
+userSchema.pre('save', async function () {
+  if (!this.isModified('password')) return;
+  const salt = await bcrypt.genSalt(12);
+  this.password = await bcrypt.hash(this.password, salt);
 });
 
 // Guard against direct password updates through update query hooks
 // which would bypass pre('save') hashing and risk storing plaintext passwords.
-userSchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], function (next) {
+userSchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], function () {
   const update = this.getUpdate() || {};
   if (update.password !== undefined || update.$set?.password !== undefined) {
-    return next(new Error('Direct password updates via query update are prohibited; use user.save()'));
+    throw new Error('Direct password updates via query update are prohibited; use user.save()');
   }
-  next();
 });
 
 userSchema.methods.comparePassword = async function (candidatePassword) {

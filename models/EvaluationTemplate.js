@@ -215,7 +215,7 @@ evaluationTemplateSchema.post('save', function (doc) {
   doc._persistedStatus = doc.status;
 });
 
-evaluationTemplateSchema.pre('validate', function (next) {
+evaluationTemplateSchema.pre('validate', function () {
   if (this.ratingScale && this.ratingScale.max <= this.ratingScale.min) {
     this.invalidate('ratingScale.max', 'ratingScale.max must be greater than ratingScale.min');
   }
@@ -235,26 +235,22 @@ evaluationTemplateSchema.pre('validate', function (next) {
       }
     }
   }
-  next();
 });
 
 // Once published or retired, structural fields are strictly immutable (retire transition allowed).
-evaluationTemplateSchema.pre('save', function (next) {
+evaluationTemplateSchema.pre('save', function () {
   if (!this.isNew && this._persistedStatus && this._persistedStatus !== 'draft') {
     const modified = this.modifiedPaths();
     const allowedOnPublished = new Set(['status', 'retiredAt', 'lockVersion', 'updatedAt']);
     const illegal = modified.filter((p) => !allowedOnPublished.has(p));
     if (illegal.length > 0 || (this._persistedStatus === 'retired' && modified.includes('status'))) {
-      return next(
-        new Error('Published or retired EvaluationTemplate versions are immutable; clone a new version instead')
-      );
+      throw new Error('Published or retired EvaluationTemplate versions are immutable; clone a new version instead');
     }
   }
-  next();
 });
 
-evaluationTemplateSchema.pre(['updateOne', 'updateMany', 'findOneAndDelete', 'deleteOne', 'deleteMany'], function (next) {
-  return next(new Error('Direct bulk updates or deletions on EvaluationTemplate records are prohibited'));
+evaluationTemplateSchema.pre(['updateOne', 'updateMany', 'findOneAndDelete', 'deleteOne', 'deleteMany'], function () {
+  throw new Error('Direct bulk updates or deletions on EvaluationTemplate records are prohibited');
 });
 
 evaluationTemplateSchema.index({ templateKey: 1, version: 1 }, { unique: true });

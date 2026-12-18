@@ -123,43 +123,40 @@ evaluationAppealSchema.post('save', function (doc) {
   doc._persistedStatus = doc.status;
 });
 
-evaluationAppealSchema.pre('save', function (next) {
+evaluationAppealSchema.pre('save', function () {
   if (!this.isNew) {
     const modified = this.modifiedPaths();
     const illegalOrigin = modified.filter((p) =>
       IMMUTABLE_APPEAL_ORIGIN_FIELDS.some((f) => p === f || p.startsWith(`${f}.`))
     );
     if (illegalOrigin.length > 0) {
-      return next(
-        new Error('EvaluationAppeal original snapshots and submission fields are immutable')
-      );
+      throw new Error('EvaluationAppeal original snapshots and submission fields are immutable');
     }
     if (['upheld', 'denied'].includes(this._persistedStatus) && modified.length > 0) {
-      return next(new Error('Resolved EvaluationAppeal records are immutable and cannot be modified'));
+      throw new Error('Resolved EvaluationAppeal records are immutable and cannot be modified');
     }
   }
-  return next();
 });
 
-evaluationAppealSchema.pre(['findOneAndDelete', 'deleteOne', 'deleteMany'], function (next) {
-  return next(new Error('EvaluationAppeal records are immutable and cannot be physically deleted'));
+evaluationAppealSchema.pre(['findOneAndDelete', 'deleteOne', 'deleteMany'], function () {
+  throw new Error('EvaluationAppeal records are immutable and cannot be physically deleted');
 });
 
-evaluationAppealSchema.pre('deleteOne', { document: true, query: false }, function (next) {
-  return next(new Error('EvaluationAppeal records are immutable and cannot be physically deleted'));
+evaluationAppealSchema.pre('deleteOne', { document: true, query: false }, function () {
+  throw new Error('EvaluationAppeal records are immutable and cannot be physically deleted');
 });
 
 evaluationAppealSchema.pre(
   ['findOneAndUpdate', 'updateOne', 'updateMany', 'replaceOne'],
-  function (next) {
+  function () {
     const op = this.op;
     if (op === 'updateMany' || op === 'replaceOne') {
-      return next(new Error(`Bulk/replace ${op} operations are prohibited on EvaluationAppeal`));
+      throw new Error(`Bulk/replace ${op} operations are prohibited on EvaluationAppeal`);
     }
 
     const update = this.getUpdate() || {};
     if (update.$unset || update.$push || update.$pull || update.$addToSet) {
-      return next(new Error('Structural operators are prohibited on EvaluationAppeal'));
+      throw new Error('Structural operators are prohibited on EvaluationAppeal');
     }
 
     const $set = update.$set || {};
@@ -170,7 +167,7 @@ evaluationAppealSchema.pre(
       IMMUTABLE_APPEAL_ORIGIN_FIELDS.some((f) => k === f || k.startsWith(`${f}.`))
     );
     if (touchesOrigin) {
-      return next(new Error('EvaluationAppeal original snapshots are immutable and cannot be modified via update'));
+      throw new Error('EvaluationAppeal original snapshots are immutable and cannot be modified via update');
     }
 
     const filter = this.getFilter() || {};
@@ -190,14 +187,10 @@ evaluationAppealSchema.pre(
     const validTargetStatus = ['under_review', 'upheld', 'denied'].includes(targetStatus);
 
     if (!guardsUnresolvedStatus || !guardsLock || !onlyResolutionKeys || !validTargetStatus) {
-      return next(
-        new Error(
-          'Unauthorized EvaluationAppeal update: resolved records are immutable and transitions require atomic pending status + lockVersion guards'
-        )
+      throw new Error(
+        'Unauthorized EvaluationAppeal update: resolved records are immutable and transitions require atomic pending status + lockVersion guards'
       );
     }
-
-    return next();
   }
 );
 

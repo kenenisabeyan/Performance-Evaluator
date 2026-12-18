@@ -85,42 +85,36 @@ const departmentSchema = new mongoose.Schema(
   }
 );
 
-departmentSchema.pre('validate', function (next) {
+departmentSchema.pre('validate', function () {
   if (this.parentUnit && this._id && this.parentUnit.toString() === this._id.toString()) {
-    return next(new Error('An organizational unit cannot be its own parent'));
+    throw new Error('An organizational unit cannot be its own parent');
   }
   if (this.effectiveFrom && this.effectiveTo && this.effectiveTo < this.effectiveFrom) {
-    return next(new Error('effectiveTo cannot precede effectiveFrom'));
+    throw new Error('effectiveTo cannot precede effectiveFrom');
   }
-  next();
 });
 
-departmentSchema.pre('save', async function (next) {
-  if (!this.isModified('parentUnit')) return next();
+departmentSchema.pre('save', async function () {
+  if (!this.isModified('parentUnit')) return;
 
   if (!this.parentUnit) {
     this.ancestors = [];
-    return next();
+    return;
   }
 
-  try {
-    const DepartmentModel = this.constructor;
-    const parent = await DepartmentModel.findById(this.parentUnit).select('_id ancestors');
-    if (!parent) {
-      return next(new Error('Parent organizational unit not found'));
-    }
-
-    const selfId = this._id?.toString();
-    const parentAncestors = (parent.ancestors || []).map((a) => a.toString());
-    if (selfId && (parent._id.toString() === selfId || parentAncestors.includes(selfId))) {
-      return next(new Error('Circular organizational hierarchy detected'));
-    }
-
-    this.ancestors = [...(parent.ancestors || []), parent._id];
-    next();
-  } catch (err) {
-    next(err);
+  const DepartmentModel = this.constructor;
+  const parent = await DepartmentModel.findById(this.parentUnit).select('_id ancestors');
+  if (!parent) {
+    throw new Error('Parent organizational unit not found');
   }
+
+  const selfId = this._id?.toString();
+  const parentAncestors = (parent.ancestors || []).map((a) => a.toString());
+  if (selfId && (parent._id.toString() === selfId || parentAncestors.includes(selfId))) {
+    throw new Error('Circular organizational hierarchy detected');
+  }
+
+  this.ancestors = [...(parent.ancestors || []), parent._id];
 });
 
 departmentSchema.index({ parentUnit: 1, isActive: 1 });

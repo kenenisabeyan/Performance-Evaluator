@@ -104,8 +104,8 @@ const evaluationEvidenceSchema = new mongoose.Schema(
   }
 );
 
-evaluationEvidenceSchema.pre(['findOneAndDelete', 'deleteOne', 'deleteMany'], function (next) {
-  return next(new Error('EvaluationEvidence metadata records cannot be physically deleted'));
+evaluationEvidenceSchema.pre(['findOneAndDelete', 'deleteOne', 'deleteMany'], function () {
+  throw new Error('EvaluationEvidence metadata records cannot be physically deleted');
 });
 
 evaluationEvidenceSchema.index({ evaluationAssignment: 1, evaluation: 1, isActive: 1 });

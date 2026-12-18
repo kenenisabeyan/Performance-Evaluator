@@ -62,7 +62,7 @@ const teamSchema = new mongoose.Schema(
 );
 
 // Prevent duplicate member references inside Team.members
-teamSchema.pre('save', function (next) {
+teamSchema.pre('save', function () {
   if (Array.isArray(this.members) && this.members.length > 0) {
     const seen = new Set();
     this.members = this.members.filter((m) => {
@@ -72,7 +72,6 @@ teamSchema.pre('save', function (next) {
       return true;
     });
   }
-  next();
 });
 
 teamSchema.index({ department: 1, isActive: 1 });

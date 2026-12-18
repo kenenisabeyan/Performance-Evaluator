@@ -125,18 +125,17 @@ const auditLogSchema = new mongoose.Schema(
   }
 );
 
-auditLogSchema.pre('save', function (next) {
+auditLogSchema.pre('save', function () {
   if (this.changes) {
     this.changes = stripSensitive(this.changes);
   }
-  next();
 });
 
 // Audit logs are strictly append-only; ordinary and admin operations cannot alter or delete them.
 auditLogSchema.pre(
   ['findOneAndUpdate', 'updateOne', 'updateMany', 'findOneAndDelete', 'deleteOne', 'deleteMany'],
-  function (next) {
-    return next(new Error('AuditLog records are immutable and cannot be modified or deleted'));
+  function () {
+    throw new Error('AuditLog records are immutable and cannot be modified or deleted');
   }
 );
 
