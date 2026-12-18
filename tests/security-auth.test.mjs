@@ -60,24 +60,14 @@ function makeQuery(resultOrFn) {
 }
 
 function runPreSaveHook(doc) {
-  return new Promise((resolve, reject) => {
-    doc.schema.s.hooks.execPre('save', doc, [], (err) => {
-      if (err) reject(err);
-      else resolve();
-    });
-  });
+  return doc.schema.s.hooks.execPre('save', doc, []);
 }
 
 function runPreFindOneAndUpdateHook(id, update) {
   const queryCtx = new mongoose.Query({}, {}, User, User.collection);
   queryCtx.setQuery({ _id: id });
   queryCtx.setUpdate(update);
-  return new Promise((resolve, reject) => {
-    User.schema.s.hooks.execPre('findOneAndUpdate', queryCtx, [], (err) => {
-      if (err) reject(err);
-      else resolve();
-    });
-  });
+  return User.schema.s.hooks.execPre('findOneAndUpdate', queryCtx, []);
 }
 
 function makeJsonRequest(url, method, body, headers = {}) {
