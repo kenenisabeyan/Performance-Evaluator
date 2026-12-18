@@ -276,44 +276,64 @@ describe('Phase 04E: Multilingual PDFKit, Formula-Safe CSV & Analytics Governanc
     assert.ok(runs.some((r) => r.isEthiopic && r.text.includes('የሰራተኛ')));
     assert.ok(runs.some((r) => !r.isEthiopic && r.text.includes('Employee')));
 
-    const manyRows = Array.from({ length: 65 }, (_, i) => ({
-      idx: i + 1,
-      name: i % 2 === 0 ? `አበበ ከበደ ${i + 1}` : `Employee ${i + 1}`,
-      dept: 'School of Electrical Engineering',
-      status: 'finalized',
-      score: `${(75 + (i % 20)).toFixed(2)}%`,
-    }));
+    const countPdfPages = (buf) => (buf.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) || []).length;
+    const sampleCols = [
+      { header: '#', key: 'idx', width: 35 },
+      { header: 'Employee / ሰራተኛ', key: 'name', width: 170 },
+      { header: 'Department / ክፍል', key: 'dept', width: 160 },
+      { header: 'Status', key: 'status', width: 80 },
+      { header: 'Score', key: 'score', width: 66, align: 'right' },
+    ];
+    const makeSampleRows = (n) =>
+      Array.from({ length: n }, (_, i) => ({
+        idx: i + 1,
+        name: i % 2 === 0 ? `ዳዊት ታደሰ ${i + 1}` : `Employee ${i + 1}`,
+        dept: 'SoEE / ኤሌክትሪካል',
+        status: 'finalized',
+        score: `${(80 + (i % 15)).toFixed(2)}%`,
+      }));
 
-    const pdfBuffer = await renderEvaluationPdfBuffer({
-      title: 'ASTU Evaluation Transcript / የአፈጻጸም ሪፖርት',
+    // 1A. One-page fixture -> exact 1 page
+    const onePagePdf = await renderEvaluationPdfBuffer({
+      title: 'ASTU 1-Page Report / የአፈጻጸም ሪፖርት',
+      metadataPairs: [{ label: 'Employee / ስም', value: 'ዳዊት ታደሰ' }],
+      tables: [{ sectionTitle: 'Summary', columns: sampleCols, rows: makeSampleRows(5) }],
+    });
+    assert.equal(onePagePdf.subarray(0, 5).toString('ascii'), '%PDF-');
+    assert.equal(countPdfPages(onePagePdf), 1);
+
+    // 1B. Three-page fixture (DEF-04E-01 exact regression check -> must be 3, never 9!)
+    const threePagePdf = await renderEvaluationPdfBuffer({
+      title: 'ASTU 3-Page Bilingual Report / የአፈጻጸም ግምገማ ሪፖርት',
       subtitle: 'Adama Science and Technology University (አዳማ ሳይንስና ቴክኖሎጂ ዩኒቨርሲቲ)',
-      metadataPairs: [
-        { label: 'Employee Name / ስም', value: 'ዳዊት ታደሰ (Dawit Tadesse)' },
-        { label: 'Unit', value: 'SoEE' },
-      ],
-      summaryMetrics: [{ label: 'Total Rows', value: String(manyRows.length) }],
-      tables: [
-        {
-          sectionTitle: 'Evaluation Records / የግምገማ ዝርዝር',
-          columns: [
-            { header: '#', key: 'idx', width: 35 },
-            { header: 'Employee / ሰራተኛ', key: 'name', width: 170 },
-            { header: 'Department', key: 'dept', width: 160 },
-            { header: 'Status', key: 'status', width: 80 },
-            { header: 'Score', key: 'score', width: 66, align: 'right' },
-          ],
-          rows: manyRows,
-        },
-      ],
+      metadataPairs: [{ label: 'Employee Name / ስም', value: 'ዳዊት ታደሰ (Dawit Tadesse)' }],
+      summaryMetrics: [{ label: 'Count', value: '55' }],
+      tables: [{ sectionTitle: 'Evaluation Records / ዝርዝር', columns: sampleCols, rows: makeSampleRows(55) }],
+      compress: false,
+    });
+    const threePageTxt = threePagePdf.toString('latin1');
+    assert.ok(threePageTxt.includes('NotoSans'), 'PDF should embed Noto Sans Latin font');
+    assert.ok(threePageTxt.includes('NotoSansEthiopic'), 'PDF should embed Noto Sans Ethiopic font');
+    assert.equal(countPdfPages(threePagePdf), 3);
+
+    // 1C. Long multi-page report (120 rows) without footer overflow explosion
+    const longPdf = await renderEvaluationPdfBuffer({
+      title: 'ASTU Long Report / ረጅም ሪፖርት',
+      tables: [{ sectionTitle: 'All Staff / ሰራተኞች', columns: sampleCols, rows: makeSampleRows(120) }],
       notes: ['Institutional policy note: Pending DEC-07 grading bands.'],
     });
+    const longPages = countPdfPages(longPdf);
+    assert.ok(longPages >= 4 && longPages <= 6, `Expected 4-6 pages for 120 rows, got ${longPages}`);
 
-    assert.ok(Buffer.isBuffer(pdfBuffer));
-    assert.equal(pdfBuffer.subarray(0, 5).toString('ascii'), '%PDF-');
-    const rawStr = pdfBuffer.toString('latin1');
-    assert.ok(rawStr.includes('NotoSans'), 'PDF should embed Noto Sans fonts');
-    const pageMatches = rawStr.match(/\/Type\s*\/Page\b(?!s)/g) || [];
-    assert.ok(pageMatches.length >= 2, `Expected multi-page pagination, got ${pageMatches.length} page objects`);
+    // 1D. Ethiopic-heavy report with long multi-line wrapped footer does not overflow blank pages
+    const longFooterPdf = await renderEvaluationPdfBuffer({
+      title: 'የሰራተኞች የስራ አፈጻጸም ግምገማ ሪፖርት',
+      tables: [{ sectionTitle: 'ውጤቶች', columns: sampleCols, rows: makeSampleRows(12) }],
+      footerNote:
+        'Adama Science and Technology University — Official Verification Footer Notice / አዳማ ሳይንስና ቴክኖሎጂ ዩኒቨርሲቲ ' +
+        'Extended legal retention & confidentiality disclosure paragraph designed to wrap cleanly across multiple lines inside the reserved bottom margin.',
+    });
+    assert.equal(countPdfPages(longFooterPdf), 1);
   });
 
   it('2. Formula-safe CSV export neutralizes =, +, -, @, tab, CR injections, emits UTF-8 BOM, and streams 520+ rows', async () => {
