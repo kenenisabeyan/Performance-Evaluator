@@ -4,9 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint app components lib models scripts next.config.mjs middleware.js",
     "test": "node --import ./tests/register-alias.mjs --test tests/*.test.mjs",
     "migrate:phase02": "node --import ./tests/register-alias.mjs scripts/migrate-phase02.mjs"
   },
@@ -45,6 +45,7 @@
     "eslint-config-next": "^16.5.3",
     "playwright-core": "^1.66.0",
     "tailwindcss": "^4",
-    "tw-animate-css": "^1.3.6"
+    "tw-animate-css": "^1.3.6",
+    "typescript": "^7.1.2"
   }
 }
