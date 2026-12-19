@@ -130,4 +130,16 @@ ENABLE_EMAIL_DELIVERY=false
 1. Complete `DEC-02` Steps 1–4 in [dec02_atlas_diagnostic_and_recovery_runbook.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/dec02_atlas_diagnostic_and_recovery_runbook.md).
 2. Confirm Atlas M10+ Replica Set topology (`transactions + readConcern: snapshot + writeConcern: majority` supported cleanly).
 3. Run explicit, DBA-approved index deployment out-of-band (since production runtime uses `autoIndex: false` in `lib/mongodb.js`).
-4. Build production bundle (`npm run build`), verify `/api/health` returns `200`, confirm `npm audit --omit=dev` risk acceptance or dependency upgrades (`next`, `mongoose`, `nodemailer`), and keep previous release artifact staged for instant rollback alongside snapshot backup.
+4. Build production bundle (`npm run build`), verify `/api/health` returns `200`, confirm `npm audit --omit=dev` (`found 0 vulnerabilities` verified at `6696093`), and keep previous release artifact staged for instant rollback alongside snapshot backup.
+
+---
+
+## 5. Detailed Workstream 03 ICT Provisioning Handoff Package (`2026-12-19`)
+
+For full campus ICT execution specs, exact `44`-variable configuration matrix, proxy/TLS requirements, `IAT-01`–`IAT-10` acceptance tests, and unassigned operational handoff checklists, see:
+- [ict_infrastructure_provisioning_specification.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/ict_infrastructure_provisioning_specification.md)
+- [production_environment_configuration_matrix.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/production_environment_configuration_matrix.md)
+- [infrastructure_acceptance_test_procedures.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/infrastructure_acceptance_test_procedures.md)
+- [production_network_and_security_requirements.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/production_network_and_security_requirements.md)
+- [ict_provisioning_handoff_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/ict_provisioning_handoff_checklist.md)
+- [workstream_03_execution_report.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_03_execution_report.md)
