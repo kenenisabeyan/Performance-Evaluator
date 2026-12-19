@@ -2,7 +2,8 @@
 
 **Document ID:** `ASTU-EPMS-REV-04E-MAT`  
 **Review Date:** 2026-12-19  
-**Phase 04E Technical Verdict:** **`A — APPROVED FOR PHASE 04E OWNER ACCEPTANCE`** *(pending formal Owner sign-off)*  
+**Phase 04E Governance Status:** **`PHASE 04E — APPROVED, OWNER ACCEPTED, AND CLOSED`** (`2026-12-19`)  
+**Independent Review Verdict:** **`A — APPROVED FOR PHASE 04E OWNER ACCEPTANCE`** (Commit `6696093`)  
 **Production Deployment Verdict:** **`BLOCKED BY EXTERNAL INFRASTRUCTURE, DATABASE & POLICY GATES`**  
 
 | Audit Area | Criterion Summary | Primary Evidence / Files Inspected | Final Status | Remaining Limitations / External Gates |
@@ -16,3 +17,10 @@
 | **7. `SEC-04E-05` S3 Endpoint & SigV4** | HTTPS validation, base-path parity across `canonicalUri` and URL, `redirect: 'error'`, deterministic SigV4 vector, `401`/`403` redaction | [lib/storage/s3ObjectStorage.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/storage/s3ObjectStorage.js), `phase04e-infra-security.test.mjs` (`#2`) | **VERIFIED** | Live third-party S3 bucket test awaits campus S3 provisioning (`G-08`) |
 | **8. Full Regression, Build & Chrome E2E** | Independent run on final working tree (`6696093`) | `npm run lint` (`0` err), `npm test` (`97/97` across `11/11` suites), `npm run build` (`86/86`), E2E (`10/10`) | **VERIFIED** | None in Phase 04E code scope |
 | **9. Atlas DB & Institutional Policy Gates** | `DEC-02` connectivity/backup restore + `REQ-01`–`REQ-17` ASTU HR policies | Governance registers & blocker logs | **BLOCKED** | Must pass DBA & HR sign-offs prior to staging/pilot/production |
+
+### Preserved Technical Caveats (Non-Blocking for Phase 04E Closure)
+1. Optional `next-auth@4.24.15` peer dependency mismatch against `nodemailer@10.6.7` (`^7.0.7`).
+2. Malformed `%`-escape handling in `S3_ENDPOINT` paths if unvalidated operator URLs contain invalid percent-encoding.
+3. Actual campus S3 provider compatibility remains unverified until ICT provisions `G-08`.
+4. Production proxy configuration and trusted forwarding headers (`TRUST_PROXY`, `TRUSTED_PROXY_COUNT`) remain ICT deployment responsibilities.
+5. One pre-existing non-blocking lint warning remains documented in [components/ui/select.jsx](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/components/ui/select.jsx#L10).

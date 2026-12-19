@@ -2,7 +2,7 @@
 
 **Document ID:** `ASTU-EPMS-PROD-BLK-01`  
 **Audit Date:** 2026-12-19  
-**Phase 04E Remediation Status:** **`VERIFIED — READY FOR PHASE 04E OWNER ACCEPTANCE`**  
+**Phase 04E Governance Status:** **`PHASE 04E — APPROVED, OWNER ACCEPTED, AND CLOSED`** (Independent Review Verdict **`A`**, commit **`6696093`**)  
 **Overall Production Deployment Verdict:** **`BLOCKED BY EXTERNAL INFRASTRUCTURE, DATABASE & POLICY GATES`**  
 
 | Blocker ID | Severity | Domain | Exact Issue & Verified Evidence | Current Status | Remaining Closure Criteria for Staging / Production |
@@ -14,3 +14,12 @@
 | **`BLK-05` (`REQ-01`..`17`)** | **HIGH** | Institutional ASTU HR Policy Confirmation | Official employee categories, appraisal schedule, weights, grading bands (`DEC-07`), approval hierarchy, `REQ-17` statistical privacy cutoffs, `DEC-08` student eval rule, and `REQ-14` letterhead assets remain `PENDING ASTU CONFIRMATION`. | **OPEN — BLOCKING (`G-07`, `G-12`)** | ASTU HR signs official policy validation package ([docs/hr-policy-validation/](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/)). |
 | **`BLK-06` (`SEC-04E-02`)** | ~~MEDIUM~~ | Proxy IP Extraction & Account Throttling | Implemented `extractTrustedClientIp()` (`TRUST_PROXY`, `TRUSTED_PROXY_COUNT`) + SHA-256 normalized email rate limits across credentials login & forgot-password (`phase04e-infra-security.test.mjs` `#5`, `#6`). | **RESOLVED IN CODE (`VERIFIED`)** | Enable `TRUST_PROXY=true`, `TRUSTED_PROXY_COUNT=1`, and Nginx header forwarding during campus deployment (`G-10`). |
 | **`BLK-07` (`SEC-04E-03/04/05`)** | ~~LOW~~ | Evidence Quarantine Lifecycle, `/api/health`, S3 Endpoint Validation | Implemented scan lifecycle + pre-storage quarantine rejection + stale cleanup, `/api/health` public lock + token/admin `?detail=full`, and S3 HTTPS/base-path/redirect-block validation (`#1`, `#2`, `#8`, `#9`). | **RESOLVED IN CODE (`VERIFIED`)** | Live S3 & AV smoke verification upon ICT provisioning (`G-08`, `G-09`). |
+
+---
+
+## Preserved Technical Caveats (Non-Blocking for Phase 04E Closure; Tracked for ICT / Staging)
+1. **NextAuth / Nodemailer optional peer dependency mismatch:** `next-auth@4.24.15` declares optional peer `nodemailer@^7.0.7` against patched `nodemailer@10.6.7`.
+2. **Malformed percent-escape handling in S3 endpoint paths:** `validateAndParseS3Endpoint()` calls `decodeURIComponent()` on endpoint path segments without catching malformed `%` sequences.
+3. **Unverified campus S3 compatibility:** Actual third-party S3 provider compatibility remains unverified until ASTU ICT provisions target S3 storage (`G-08`).
+4. **Reverse proxy forwarding headers:** Setting `TRUST_PROXY=true`, `TRUSTED_PROXY_COUNT`, and overwriting client forwarding headers in Nginx/LB remain ICT deployment responsibilities (`G-10`/`G-11`).
+5. **Pre-existing non-blocking lint warning:** `react-hooks/exhaustive-deps` warning remains documented in [components/ui/select.jsx](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/components/ui/select.jsx#L10).

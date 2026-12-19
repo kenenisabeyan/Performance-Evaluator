@@ -3,8 +3,8 @@
 **Document ID:** `ASTU-EPMS-P04E-06`  
 **Phase:** Phase 04E — Reporting, Analytics, PDF & CSV Generation, and Infrastructure Remediation  
 **Date:** 2026-12-19  
-**Current Remediation Verdict:** **`A — REMEDIATED AND READY FOR FINAL INDEPENDENT REVIEW`**  
-**Phase Governance Status:** **`AWAITING SEPARATE INDEPENDENT REVIEW & FORMAL OWNER SIGN-OFF`**
+**Current Remediation Verdict:** **`A — APPROVED FOR PHASE 04E OWNER ACCEPTANCE`** (Commit `6696093`)  
+**Phase Governance Status:** **`PHASE 04E — APPROVED, OWNER ACCEPTED, AND CLOSED`** (Owner Closure `2026-12-19`)  
 
 ---
 
@@ -32,7 +32,18 @@ All six findings raised during the Phase 04E Independent Acceptance Review (`DEF
 
 Phase 04E software defects and production npm advisories are remediated cleanly; however, **production campus go-live remains gated on external non-code prerequisites**:
 
-1. **Formal Phase 04E Acceptance:** Phase 04E is **not closed** by this report; it awaits fresh independent review and Owner authorization.
-2. **Production Atlas (`DEC-02` / `ACT-01`):** Production database inspection, backup restoration test, and explicit out-of-band index synchronization remain **BLOCKED** / unexecuted.
-3. **Institutional Policy Confirmation (`REQ-01`–`REQ-17`):** Grading bands (`DEC-07`), evaluation weights (`REQ-03`), `REQ-17` suppression thresholds, `REQ-14` official letterheads/seals, Ethiopian calendar UI rules (`L10N-04`), and student evaluation (`DEC-08`) remain intentionally unconfigured/disabled until ASTU HR confirmation.
-4. **Campus Infrastructure Provisioning (`ACT-02` / `INT-02` / `G-08`–`G-11`):** Remote private S3 bucket, ClamAV/webhook scanner, Redis REST service, ASTU SMTP relay, and Nginx/LB `TRUST_PROXY=true` termination must be provisioned cleanly before production deployment.
+1. **Formal Phase 04E Closure (`2026-12-19`):** Owner accepted Independent Review Verdict **`A — APPROVED FOR PHASE 04E OWNER ACCEPTANCE`** referencing commit **`6696093`**, setting Phase 04E to **`PHASE 04E — APPROVED, OWNER ACCEPTED, AND CLOSED`**. **Preserved Technical Caveats:** (a) NextAuth/Nodemailer optional peer dependency mismatch; (b) malformed `%`-escape handling in S3 endpoint paths; (c) actual campus S3 compatibility remains unverified; (d) production proxy configuration and trusted forwarding headers remain ICT deployment responsibilities; (e) pre-existing non-blocking lint warning in [components/ui/select.jsx](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/components/ui/select.jsx#L10).
+2. **Production Atlas (`DEC-02` / `ACT-01`):** Production database inspection, replica-set verification, explicit index deployment authorization/procedure, and isolated backup restoration drill remain **OPEN / BLOCKED**.
+3. **Institutional Policy Confirmation (`REQ-01`–`REQ-17`):** Official HR classifications, weights, scoring bands (`DEC-07`), thresholds (`REQ-17`), approval arrangements, institutional letterhead (`REQ-14`), Ethiopian calendar display (`L10N-04`), and student evaluation authorization (`DEC-08`) remain **OPEN / PENDING**.
+4. **Campus ICT Infrastructure Provisioning (`ACT-02` / `INT-02` / `G-08`–`G-11`):** Private S3 storage, persistent profile-image storage (`lib/upload.js`), antivirus scanning service, Redis, SMTP relay, trusted reverse proxy + HTTPS/TLS, and health monitoring token (`HEALTH_CHECK_TOKEN`) / operational config remain **NOT PROVISIONED**.
+
+---
+
+## 3. Next Authorized Project Stage (Separated Production-Readiness Workstreams)
+
+1. **ASTU HR Policy & Stakeholder Confirmation** (`REQ-01`–`REQ-17`, letterhead, student evaluation decision).
+2. **Database & Backup Readiness** (`DEC-02` / `ACT-01`, replica-set verification, explicit index deployment procedure, isolated backup restoration drill).
+3. **Campus ICT Infrastructure Provisioning** (private S3, persistent profile-image storage, AV service, Redis, SMTP, trusted reverse proxy/HTTPS/TLS, `HEALTH_CHECK_TOKEN`).
+4. **Authorized Staging Deployment & Integration Verification** (live S3 compatibility, AV, Redis, proxy, `?detail=full`, replica-set checks).
+5. **Security & Operational Readiness** (deploy-time `npm audit --omit=dev`, forwarding headers, `REDIS_STRICT_MODE=true`, log/runbook checks).
+6. **Controlled Institutional Pilot Authorization** (written Owner + ASTU HR sign-off specifying authorized pilot unit(s)).

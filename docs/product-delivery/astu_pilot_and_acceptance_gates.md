@@ -2,8 +2,8 @@
 
 **Document ID:** `ASTU-EPMS-REL-01`  
 **Version:** `v1.0`  
-**Date:** 2026-12-16  
-**Governance Baseline:** Approved Phase 04A `v2.0`, Master Blueprint `v1.1`, Phase 04D Approved & Closed, Phase 04E Local Implementation Built (Pending Review & Gate Sign-Off).
+**Date:** 2026-12-19 (Updated from 2026-12-16)  
+**Governance Baseline:** Approved Phase 04A `v2.0`, Master Blueprint `v1.1`, Phases 01–04D Closed, **`PHASE 04E — APPROVED, OWNER ACCEPTED, AND CLOSED`** (`6696093`). Production Launch remains **`NOT AUTHORIZED`**.
 
 ---
 
@@ -26,9 +26,9 @@ Every gate below is strictly **Mandatory (`BLOCKING`)** for campus production go
 
 | Gate ID | Gate Name | Required Evidence | Responsible Party | Current Status (2026-12-16) | Blocker / Dependency | Approval Authority |
 |---|---|---|---|---|---|---|
-| **G-01** | Core Local Software Quality (`Lint`, `Test`, `Build`) | Zero ESLint errors, 100% automated suites passing on isolated `mongod`, `next build` exit `0` | Engineering Team | **VERIFIED PASSED (`0` ESLint, `96/96` tests, `87/87` routes, `10/10` Chrome E2E)** | Awaiting Gate `G-02` independent review | Owner / Tech Reviewer |
-| **G-02** | Phase 04E Independent Security & Functional Review | Independent read-only code & test review of PDFKit, CSV injection guards, analytics privacy, rate limiter, reset flow, S3/AV adapters | Independent Reviewer | **PENDING REVIEW** | Completion of final Phase 04E verification evidence | Project Owner |
-| **G-03** | Production Dependency Vulnerability Remediation | Upgrade/mitigate remaining `npm audit --omit=dev` advisories (`next`, `mongoose`, `nodemailer`, `sharp`, etc.) cleanly verified by re-test | Engineering + DevSecOps | **OPEN (`13` advisories after `jspdf` removal)** | Upstream breaking-version upgrade window & regression pass | Owner & Security Lead |
+| **G-01** | Core Local Software Quality (`Lint`, `Test`, `Build`) | Zero ESLint errors, 100% automated suites passing on isolated `mongod`, `next build` exit `0` | Engineering Team | **VERIFIED PASSED (`0` ESLint errors / 1 pre-existing warning, `97/97` tests across `11/11` suites, `86/86` routes, `10/10` Chrome E2E)** | None (`6696093`) | Owner / Tech Reviewer |
+| **G-02** | Phase 04E Independent Security & Functional Review | Independent read-only code & test review of PDFKit (`DEF-04E-01`), CSV injection guards, analytics privacy, `SEC-04E-01`–`SEC-04E-05` | Independent Reviewer | **VERIFIED PASSED (`Verdict A` — `PHASE 04E — APPROVED, OWNER ACCEPTED, AND CLOSED` at `6696093`)** | Closed `2026-12-19` | Project Owner |
+| **G-03** | Production Dependency Vulnerability Remediation | Upgrade/mitigate `npm audit --omit=dev` advisories (`next`, `mongoose`, `mongodb`, `next-auth`, `nodemailer`, `sharp`, `jsonwebtoken`) cleanly verified by re-test | Engineering + DevSecOps | **VERIFIED IN CODE (`found 0 vulnerabilities` at `6696093`)** | Preserved caveat: `next-auth` optional `nodemailer` peer mismatch & staging deploy re-audit required | Owner & Security Lead |
 | **G-04** | Atlas Connectivity & Legacy `evaluations`/`tasks` Read-Only Inspection (`DEC-02` / `ACT-01`) | Completed [inspect-atlas-readonly.mjs](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/scripts/inspect-atlas-readonly.mjs) output + schema reconciliation report | ICT / DBA + Engineering | **`BLOCKED`** *(TCP `:27017` `ETIMEDOUT`)* | Network allowlist / active cluster state from ICT/DBA | Owner + DBA |
 | **G-05** | Verified Backup & Restoration Drill (`DEC-02` Part 4.2) | Snapshot restored to isolated target + row counts + index parity + login/query smoke check | ICT / DBA | **`BLOCKED`** *(Unverified)* | `G-04` Atlas access + executed restore drill | Owner + DBA |
 | **G-06** | Production Index Governance & Controlled Rollout (`autoIndex: false`) | Explicit out-of-band index build plan validated against restored backup copy; verified zero unintended index drops | DBA + Engineering | **BLOCKED BY G-04/G-05** | Restored test target & `DEC-02` reconciliation | Owner + DBA |
@@ -47,7 +47,7 @@ Every gate below is strictly **Mandatory (`BLOCKING`)** for campus production go
 | # | Launch Stage | Acceptance Requirement | Current Status | Blocking Prerequisite |
 |---|---|---|---|---|
 | **1** | **Local development complete** | Phase 01–04E code, PDFKit/CSV, analytics, security headers, S3/AV/Redis/SMTP/Reset modules built locally | **COMPLETE** | None |
-| **2** | **Technical verification complete** | Zero ESLint errors, full test suites passing (`npm test`), clean `next build`, Chrome E2E pass, and independent Gate `G-02` sign-off | **IN REVIEW (`G-01` Pass / `G-02` Pending)** | Independent read-only review & `G-03` dependency patch decision |
+| **2** | **Technical verification complete** | Zero ESLint errors, full test suites passing (`npm test`), clean `next build`, Chrome E2E pass, and independent Gate `G-02`/`G-03` sign-off | **COMPLETE (`PHASE 04E — APPROVED, OWNER ACCEPTED, AND CLOSED` at `6696093`)** | Deploy-time re-audit + technical caveats preserved |
 | **3** | **Institutional policy validation complete** | Written ASTU confirmations logged across `REQ-01`–`REQ-17` (`HR-DEC-01`..`17`) & letterhead sign-off (`REQ-14`) | **`PENDING ASTU CONFIRMATION`** | Stakeholder policy workshop & sign-off (`G-07`, `G-12`) |
 | **4** | **Infrastructure ready** | Provisioned S3 private bucket, ClamAV/AV scanner, Redis REST, SMTP relay, HTTPS TLS proxy, & Atlas `:27017` + restore drill | **`BLOCKED / NOT PROVISIONED`** | ASTU ICT/DBA execution (`G-04`..`G-06`, `G-08`..`G-11`) |
 | **5** | **Staging acceptance complete** | Production build validated end-to-end against Atlas staging replica-set + S3 + AV + Redis + TLS proxy | **NOT STARTED** | Stages 2, 3, and 4 |
