@@ -8,7 +8,7 @@
 
 ---
 
-## 1. Complete Schema Index Inventory (`14` Collections, `62` Declared Indexes)
+## 1. Complete Schema Index Inventory (`14` Collections, `69` Declared Indexes)
 
 | Model / Collection | Key Definition | Options / Index Name | Integrity or Query Purpose | Prod Status | Duplicate-Data Risk & Additive Deployment Procedure |
 |---|---|---|---|---|---|

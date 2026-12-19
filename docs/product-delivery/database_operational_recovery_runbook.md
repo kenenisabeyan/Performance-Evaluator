@@ -57,7 +57,7 @@
 ### 10. Post-Recovery Verification
 - **Checklist Before Re-Opening Traffic:**
   1. Collection counts and orphaned-reference aggregates clean.
-  2. All `62` expected schema indexes (including partial uniques & `PasswordResetToken` `expiresAt` TTL) confirmed present in `getIndexes()`.
+  2. All `69` expected schema indexes (including partial uniques & `PasswordResetToken` `expiresAt` TTL) confirmed present in `getIndexes()`.
   3. `GET /api/health?detail=full` confirms `{ pingOk: true, state: 'connected', replicaSet: true }`.
   4. Legacy isolation check (`evaluations` `{ schemaVersion: { $ne: 2 } }`) confirmed intact.
   5. SecOps & Project Owner issue formal resumption sign-off.
