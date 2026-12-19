@@ -20,6 +20,7 @@ import {
 import {
   EvidenceValidationError,
   getEvidenceStorageProvider,
+  isEvidenceScanApproved,
 } from '@/lib/storage/evidenceStorage';
 
 export async function GET(request, { params }) {
@@ -57,17 +58,13 @@ export async function GET(request, { params }) {
       return apiError(403, accessCheck.reason);
     }
 
-    if (evidence.scanStatus === 'quarantined') {
-      return apiError(422, 'Quarantined evidence files cannot be downloaded');
+    if (['quarantined', 'rejected'].includes(evidence.scanStatus)) {
+      return apiError(422, 'Quarantined or rejected evidence files cannot be downloaded');
     }
-    if (evidence.scanStatus === 'pending') {
-      return apiError(422, 'Unscanned evidence files cannot be downloaded until malware scan completes');
+    if (['upload_pending', 'pending', 'scan_pending', 'scan_failed'].includes(evidence.scanStatus)) {
+      return apiError(422, 'Unscanned or scan-failed evidence files cannot be downloaded until malware scan passes');
     }
-    if (
-      process.env.NODE_ENV === 'production' &&
-      evidence.scanStatus === 'bypassed_dev' &&
-      process.env.EVIDENCE_AV_ALLOW_BYPASS !== 'true'
-    ) {
+    if (!isEvidenceScanApproved(evidence.scanStatus)) {
       return apiError(422, 'Development-bypassed evidence cannot be downloaded in production without verified AV scan');
     }
 

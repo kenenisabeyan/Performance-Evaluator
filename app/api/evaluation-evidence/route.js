@@ -21,7 +21,9 @@ import {
 import {
   EvidenceValidationError,
   MAX_ASSIGNMENT_EVIDENCE_COUNT,
+  buildQuarantineStorageKey,
   getEvidenceStorageProvider,
+  isEvidenceScanApproved,
   runMalwareScanHook,
   validateEvidenceBuffer,
 } from '@/lib/storage/evidenceStorage';
@@ -152,10 +154,100 @@ export async function POST(request) {
       return apiError(422, `Maximum evidence file quota (${MAX_ASSIGNMENT_EVIDENCE_COUNT}) reached for this assignment`);
     }
 
-    const scanResult = await runMalwareScanHook(buffer, {
-      mimeType: validated.mimeType,
-      assignmentId: assignment._id,
-    });
+    let scanResult;
+    try {
+      scanResult = await runMalwareScanHook(buffer, {
+        mimeType: validated.mimeType,
+        assignmentId: assignment._id,
+      });
+    } catch (scanErr) {
+      await recordAudit({
+        actor: auth.user,
+        action: 'EVALUATION_EVIDENCE_SCAN_FAILED',
+        targetEntity: 'EvaluationAssignment',
+        targetId: assignment._id,
+        summary: 'Malware scan failed; evidence upload aborted before storage write',
+        changes: {
+          orgContext: sanitizeAuditContext(assignment.orgSnapshot, assignment.cycle),
+          after: {
+            criterionKey,
+            mimeType: validated.mimeType,
+            sizeBytes: validated.sizeBytes,
+            sha256: validated.sha256,
+            scanStatus: 'scan_failed',
+            reason: String(scanErr?.message || 'Scan error').slice(0, 200),
+          },
+        },
+        correlationId: getCorrelationId(request),
+      }).catch(() => {});
+      throw scanErr;
+    }
+
+    const cleanName =
+      sanitizeString(path.basename(file.name || `evidence.${validated.ext}`), 255) ||
+      `evidence.${validated.ext}`;
+
+    if (scanResult.scanStatus === 'quarantined' || scanResult.scanStatus === 'rejected') {
+      const retainQuarantine =
+        String(process.env.EVIDENCE_QUARANTINE_RETENTION || '').toLowerCase() === 'true';
+      let quarantineRetained = false;
+
+      if (retainQuarantine) {
+        provider = getEvidenceStorageProvider();
+        const quarantineKey = buildQuarantineStorageKey({
+          assignmentId: toIdString(assignment._id),
+          ext: validated.ext,
+        });
+        await provider.putObject({ storageKey: quarantineKey, buffer });
+        await EvaluationEvidence.create({
+          cycle: assignment.cycle,
+          evaluationAssignment: assignment._id,
+          evaluation: evaluationId || null,
+          criterionKey,
+          uploadedBy: auth.user._id,
+          originalName: cleanName,
+          storageProvider: provider.providerName || 'local_private',
+          storageKey: quarantineKey,
+          mimeType: validated.mimeType,
+          sizeBytes: validated.sizeBytes,
+          sha256: validated.sha256,
+          scanStatus: scanResult.scanStatus,
+          scanEngine: scanResult.scanEngine,
+          scannedAt: scanResult.scannedAt,
+          isActive: false,
+          deletedBy: auth.user._id,
+          deletedAt: new Date(),
+        });
+        quarantineRetained = true;
+      }
+
+      await recordAudit({
+        actor: auth.user,
+        action: 'EVALUATION_EVIDENCE_QUARANTINED',
+        targetEntity: 'EvaluationAssignment',
+        targetId: assignment._id,
+        summary: `Rejected infected/quarantined evidence upload (${validated.mimeType}, ${validated.sizeBytes}B)`,
+        changes: {
+          orgContext: sanitizeAuditContext(assignment.orgSnapshot, assignment.cycle),
+          after: {
+            criterionKey,
+            mimeType: validated.mimeType,
+            sizeBytes: validated.sizeBytes,
+            sha256: validated.sha256,
+            scanStatus: scanResult.scanStatus,
+            scanEngine: scanResult.scanEngine,
+            quarantineRetained,
+          },
+        },
+        correlationId: getCorrelationId(request),
+      }).catch(() => {});
+
+      return apiError(422, 'Uploaded evidence rejected: file failed malware security scan');
+    }
+
+    if (!isEvidenceScanApproved(scanResult.scanStatus)) {
+      return apiError(422, 'Uploaded evidence did not pass required security scan verification');
+    }
 
     provider = getEvidenceStorageProvider();
     storedKey = provider.buildStorageKey({
@@ -163,9 +255,6 @@ export async function POST(request) {
       ext: validated.ext,
     });
     const stored = await provider.putObject({ storageKey: storedKey, buffer });
-
-    const cleanName = sanitizeString(path.basename(file.name || `evidence.${validated.ext}`), 255) ||
-      `evidence.${validated.ext}`;
 
     const doc = new EvaluationEvidence({
       cycle: assignment.cycle,

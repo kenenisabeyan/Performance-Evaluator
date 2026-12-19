@@ -1,12 +1,44 @@
+import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import connectDB from '@/lib/mongodb';
+import { requireRole } from '@/lib/authz';
 import { getS3ConfigStatus } from '@/lib/storage/s3ObjectStorage';
 import { getEmailConfigStatus } from '@/lib/notifications/emailAdapter';
 import { getRateLimitBackendStatus } from '@/lib/rateLimit';
 
-export async function GET() {
+function hasValidHealthToken(request) {
+  const configuredToken = String(process.env.HEALTH_CHECK_TOKEN || '').trim();
+  const providedToken = String(request?.headers?.get?.('x-health-token') || '').trim();
+  if (!configuredToken || !providedToken) return false;
+
+  const expectedBuf = Buffer.from(configuredToken, 'utf8');
+  const providedBuf = Buffer.from(providedToken, 'utf8');
+  if (expectedBuf.length !== providedBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, providedBuf);
+}
+
+export async function GET(request) {
   const checkedAt = new Date().toISOString();
+  const searchParams = request?.url ? new URL(request.url).searchParams : null;
+  const probeMode = searchParams?.get('probe') || '';
+  const detailMode = searchParams?.get('detail') || '';
+
+  if (probeMode === 'live') {
+    return NextResponse.json({ status: 'ok', timestamp: checkedAt }, { status: 200 });
+  }
+
+  const tokenAuthorized = hasValidHealthToken(request);
+  const wantsFullDetail = detailMode === 'full' || tokenAuthorized;
+
+  let roleAuth = null;
+  if (detailMode === 'full' && !tokenAuthorized) {
+    roleAuth = await requireRole(['admin']);
+    if (!roleAuth.ok) {
+      return roleAuth.response;
+    }
+  }
+
   let dbStatus = 'disconnected';
   let pingOk = false;
   let replicaSet = false;
@@ -18,11 +50,13 @@ export async function GET() {
       await mongoose.connection.db.admin().ping();
       pingOk = true;
       dbStatus = 'connected';
-      try {
-        const hello = await mongoose.connection.db.admin().command({ hello: 1 });
-        replicaSet = Boolean(hello?.setName);
-      } catch {
-        replicaSet = false;
+      if (wantsFullDetail) {
+        try {
+          const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+          replicaSet = Boolean(hello?.setName);
+        } catch {
+          replicaSet = false;
+        }
       }
     } else {
       dbStatus = readyState === 2 ? 'connecting' : 'disconnected';
@@ -30,6 +64,16 @@ export async function GET() {
   } catch {
     dbStatus = 'error';
     pingOk = false;
+  }
+
+  if (!wantsFullDetail) {
+    return NextResponse.json(
+      {
+        status: pingOk ? 'ok' : 'degraded',
+        timestamp: checkedAt,
+      },
+      { status: pingOk ? 200 : 503 }
+    );
   }
 
   const s3Status = getS3ConfigStatus();

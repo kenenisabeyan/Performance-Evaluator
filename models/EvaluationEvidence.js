@@ -68,8 +68,17 @@ const evaluationEvidenceSchema = new mongoose.Schema(
     },
     scanStatus: {
       type: String,
-      enum: ['pending', 'clean', 'quarantined', 'bypassed_dev'],
-      default: 'pending',
+      enum: [
+        'upload_pending',
+        'pending',
+        'scan_pending',
+        'clean',
+        'quarantined',
+        'rejected',
+        'scan_failed',
+        'bypassed_dev',
+      ],
+      default: 'upload_pending',
     },
     scanEngine: {
       type: String,
