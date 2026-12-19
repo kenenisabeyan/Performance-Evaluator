@@ -350,9 +350,49 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
       /query parameters/i
     );
 
+    // Deterministic AWS SigV4 signature vector & canonical URI path verification
+    const fixedDate = new Date('2026-12-19T00:00:00.000Z');
+    const vecSig = buildSignedS3Request({
+      method: 'GET',
+      endpoint: 'https://proxy.astu.edu.et/minio/v1',
+      region: 'us-east-1',
+      bucket: 'astu-private',
+      key: 'a/b.pdf',
+      accessKeyId: 'AKIDEXAMPLE',
+      secretAccessKey: 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY',
+      forcePathStyle: true,
+      now: fixedDate,
+    });
+    const sigMatch = vecSig.headers.authorization.match(/Signature=([a-f0-9]{64})$/);
+    assert.ok(sigMatch, 'SigV4 Authorization header must end with 64-hex Signature');
+    const hmac = (k, d) => crypto.createHmac('sha256', k).update(d, 'utf8').digest();
+    const emptyHash = crypto.createHash('sha256').update('').digest('hex');
+    const canonicalReq = [
+      'GET',
+      '/minio/v1/astu-private/a/b.pdf',
+      '',
+      `host:proxy.astu.edu.et\nx-amz-content-sha256:${emptyHash}\nx-amz-date:20261219T000000Z\n`,
+      'host;x-amz-content-sha256;x-amz-date',
+      emptyHash,
+    ].join('\n');
+    const strToSign = [
+      'AWS4-HMAC-SHA256',
+      '20261219T000000Z',
+      '20261219/us-east-1/s3/aws4_request',
+      crypto.createHash('sha256').update(canonicalReq).digest('hex'),
+    ].join('\n');
+    const expectedSig = crypto
+      .createHmac(
+        'sha256',
+        hmac(hmac(hmac(hmac('AWS4wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY', '20261219'), 'us-east-1'), 's3'), 'aws4_request')
+      )
+      .update(strToSign, 'utf8')
+      .digest('hex');
+    assert.equal(sigMatch[1], expectedSig, 'Computed AWS SigV4 HMAC signature must match independently derived digest');
+
     // Unsafe redirects disallowed via redirect: 'error' & 401/403 never leak secretAccessKey
     assert.equal(calls[0].init.redirect, 'error');
-    const failingAdapter = new S3ObjectStorageAdapter({
+    const failingAdapter403 = new S3ObjectStorageAdapter({
       endpoint: 'https://s3.internal.astu.edu.et/sub',
       region: 'us-east-1',
       bucket: 'b',
@@ -361,8 +401,21 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
       fetchImpl: async () => new Response('Forbidden', { status: 403 }),
     });
     await assert.rejects(
-      () => failingAdapter.headObject({ storageKey: 'evidence/doc.pdf' }),
+      () => failingAdapter403.headObject({ storageKey: 'evidence/doc.pdf' }),
       (err) => err.message.includes('HTTP 403') && !err.message.includes('TOP_SECRET_S3_KEY_MUST_NOT_LEAK')
+    );
+
+    const failingAdapter401 = new S3ObjectStorageAdapter({
+      endpoint: 'https://s3.internal.astu.edu.et/sub',
+      region: 'us-east-1',
+      bucket: 'b',
+      accessKeyId: 'AKIATEST',
+      secretAccessKey: 'TOP_SECRET_S3_KEY_MUST_NOT_LEAK',
+      fetchImpl: async () => new Response('Unauthorized', { status: 401 }),
+    });
+    await assert.rejects(
+      () => failingAdapter401.putObject({ storageKey: 'evidence/doc.pdf', buffer: Buffer.from('x') }),
+      (err) => err.message.includes('HTTP 401') && !err.message.includes('TOP_SECRET_S3_KEY_MUST_NOT_LEAK')
     );
   });
 
@@ -872,7 +925,24 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
     const origLocalDir = process.env.EVIDENCE_LOCAL_DIR;
     const origAvMode = process.env.EVIDENCE_AV_MODE;
     const origWebhookUrl = process.env.EVIDENCE_AV_WEBHOOK_URL;
+    const origAvTimeout = process.env.EVIDENCE_AV_TIMEOUT_MS;
     process.env.EVIDENCE_LOCAL_DIR = evTempDir;
+
+    const http = await import('node:http');
+    let webhookBehavior = 'clean';
+    const avServer = http.createServer((req, res) => {
+      if (webhookBehavior === 'timeout') {
+        setTimeout(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ status: 'clean', engine: 'mock_av' }));
+        }, 250);
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: webhookBehavior, engine: 'mock_av' }));
+    });
+    await new Promise((resolve) => avServer.listen(0, '127.0.0.1', resolve));
+    const { port: avPort } = avServer.address();
 
     const cycleId = new mongoose.Types.ObjectId();
     const assignment = await EvaluationAssignment.create({
@@ -906,20 +976,47 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
     };
 
     try {
-      // Quarantined file must reject 422 BEFORE active putObject and record EVALUATION_EVIDENCE_QUARANTINED audit
+      // Clean http_webhook scan succeeds (201) -> authorized download (200) & unrelated user blocked (403)
+      webhookBehavior = 'clean';
+      process.env.EVIDENCE_AV_MODE = 'http_webhook';
+      process.env.EVIDENCE_AV_WEBHOOK_URL = `http://127.0.0.1:${avPort}/scan`;
+      const cleanRes = await evidenceUploadPost(buildFormUploadReq());
+      assert.equal(cleanRes.status, 201);
+      const cleanBody = await cleanRes.json();
+      assert.equal(cleanBody.scanStatus, 'clean');
+      assert.equal(cleanBody.storageKey, undefined);
+
+      const cleanDlOwn = await evidenceDownloadGet(
+        new Request(`http://localhost/api/evaluation-evidence/${cleanBody._id}`),
+        { params: Promise.resolve({ id: cleanBody._id.toString() }) }
+      );
+      assert.equal(cleanDlOwn.status, 200);
+      const assignDir = path.join(evTempDir, assignment._id.toString());
+      assert.equal(fs.readdirSync(assignDir).length, 1);
+
+      // Quarantined & rejected scans must reject 422 BEFORE active putObject and record audit logs
+      webhookBehavior = 'rejected';
+      const rejectedRes = await evidenceUploadPost(buildFormUploadReq());
+      assert.equal(rejectedRes.status, 422);
+
       process.env.EVIDENCE_AV_MODE = 'simulate_quarantine_for_test';
       const qRes = await evidenceUploadPost(buildFormUploadReq());
       assert.equal(qRes.status, 422);
-      assert.equal(fs.readdirSync(evTempDir).length, 0, 'Infected upload must not persist in active directory');
       const qAudit = await AuditLog.findOne({ action: 'EVALUATION_EVIDENCE_QUARANTINED' }).lean();
       assert.ok(qAudit, 'Quarantined attempt must record audit log');
 
-      // Scan failure (unreachable AV webhook) fails closed 503 with zero storage write & records audit log
+      // Scan timeout (EVIDENCE_AV_TIMEOUT_MS=40 against 250ms scanner) & unreachable scanner fail closed 503
+      webhookBehavior = 'timeout';
       process.env.EVIDENCE_AV_MODE = 'http_webhook';
+      process.env.EVIDENCE_AV_TIMEOUT_MS = '40';
+      const timeoutRes = await evidenceUploadPost(buildFormUploadReq());
+      assert.equal(timeoutRes.status, 503);
+
+      delete process.env.EVIDENCE_AV_TIMEOUT_MS;
       process.env.EVIDENCE_AV_WEBHOOK_URL = 'http://127.0.0.1:1/unreachable-av';
       const sfRes = await evidenceUploadPost(buildFormUploadReq());
       assert.equal(sfRes.status, 503);
-      assert.equal(fs.readdirSync(evTempDir).length, 0);
+      assert.equal(fs.readdirSync(assignDir).length, 1, 'Rejected, quarantined, timed-out, and failed scans must write zero additional active blobs');
       const sfAudit = await AuditLog.findOne({ action: 'EVALUATION_EVIDENCE_SCAN_FAILED' }).lean();
       assert.ok(sfAudit, 'Scan failure must record EVALUATION_EVIDENCE_SCAN_FAILED audit log');
 
@@ -955,6 +1052,7 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
       assert.equal(refreshed.scanStatus, 'scan_failed');
       assert.equal((await provider.headObject({ storageKey: staleKey })).exists, false);
     } finally {
+      avServer.close();
       globalThis.__TEST_SESSION__ = null;
       if (origLocalDir === undefined) delete process.env.EVIDENCE_LOCAL_DIR;
       else process.env.EVIDENCE_LOCAL_DIR = origLocalDir;
@@ -962,6 +1060,8 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
       else process.env.EVIDENCE_AV_MODE = origAvMode;
       if (origWebhookUrl === undefined) delete process.env.EVIDENCE_AV_WEBHOOK_URL;
       else process.env.EVIDENCE_AV_WEBHOOK_URL = origWebhookUrl;
+      if (origAvTimeout === undefined) delete process.env.EVIDENCE_AV_TIMEOUT_MS;
+      else process.env.EVIDENCE_AV_TIMEOUT_MS = origAvTimeout;
       fs.rmSync(evTempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
   });
