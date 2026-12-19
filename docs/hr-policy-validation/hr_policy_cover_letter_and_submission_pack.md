@@ -1,15 +1,17 @@
 # ASTU HR Policy & Stakeholder Consultation Submission Pack (`REQ-01`–`REQ-17`)
 
 **Document ID:** `ASTU-EPMS-HRV-08`  
-**Version:** `v1.0`  
-**Date:** 2026-12-16  
-**Authoritative Baseline:** Master Enterprise System Engineering Blueprint `v1.1`  
+**Version:** `v1.1` (Workstream 01 Stakeholder Engagement Pack Added `2026-12-19`)  
+**Date:** 2026-12-19 *(Baseline `v1.0` 2026-12-16 preserved)*  
+**Authoritative Baseline:** Master Enterprise System Engineering Blueprint `v1.1`, Commit `6696093` (`PHASE 04E — APPROVED, OWNER ACCEPTED, AND CLOSED`), Workstreams 02 & 03 Handover-Ready  
 **Related Validation Artifacts:**
 - [hr_policy_requirements_register.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/hr_policy_requirements_register.md)
 - [hr_stakeholder_identification_and_responsibility_matrix.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/hr_stakeholder_identification_and_responsibility_matrix.md)
 - [astU_hr_policy_validation_questionnaire.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/astU_hr_policy_validation_questionnaire.md)
 - [hr_policy_evidence_and_document_checklist.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/hr_policy_evidence_and_document_checklist.md)
 - [hr_policy_decision_log_template.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/hr_policy_decision_log_template.md)
+- [evaluation_policy_decision_templates.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/evaluation_policy_decision_templates.md)
+- [application_policy_traceability_matrix.md](file:///C:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/application_policy_traceability_matrix.md)
 
 > **Governance Rule:** Nothing in this submission pack pre-fills or assumes any ASTU HR policy decision. Every `REQ-01`–`REQ-17` item remains `PENDING ASTU CONFIRMATION` until completed and signed by authorized ASTU leadership.
 
@@ -78,7 +80,28 @@ Project Owner — ASTU-EPMS
 
 ---
 
-## 3. Stakeholder Policy Workshop Meeting Minutes Template
+## 3. Stakeholder Policy Workshop Agenda, Discussion Guide & Meeting Minutes
+
+### 3.1 Proposed Policy Resolution Workshop Agenda (Non-Technical Format)
+1. **Opening & System Scope Recap (15 min):** Explain that ASTU-EPMS software (`6696093`) executes ASTU rules dynamically and has zero pre-populated weights, bands, or approval hierarchies.
+2. **Staff Categories, Cadence & Probation (`REQ-01`, `REQ-02`, `REQ-12`, `REQ-13`) (30 min):** Confirm official staff categories, academic vs admin cycle dates, Ethiopian/Gregorian cutoff expectations, and transfer/leave/probation rules.
+3. **Evaluation Structure, Scoring & Grading Bands (`REQ-03`, `REQ-04`, `REQ-05`, `REQ-06`) (45 min):** Review existing forms/rubrics, 100% component weight splits, missing-component rules, normalization method, performance bands, and `DEC-08` student evaluation decision.
+4. **Approvals, Peer Anonymity, Visibility, Evidence & Appeals (`REQ-07`–`REQ-11`) (45 min):** Confirm step-by-step approval chain, peer counts/anonymity cutoff, self-eval blinding, allowed evidence types, revision cycles, and appeals policy.
+5. **Official Transcripts, Retention, Notifications & Executive Analytics (`REQ-14`–`REQ-17`) (30 min):** Confirm letterhead specimen, language expectations, reminder preferences, retention years, and small-unit anonymity cutoff `N`.
+6. **Evidence Submission Assignments & Follow-Up Schedule (15 min):** Log target dates in the Follow-Up Register (§3.3) without inventing immediate decisions.
+
+### 3.2 Plain-Language Requirement-by-Requirement Discussion Guide
+- *"Weight Sum & Missing Component" (`REQ-03`):* Every participating part (Self, Peer, Supervisor, etc.) receives a percentage out of 100%; HR decides what happens if one part (such as Peer review for a solo role) cannot happen.
+- *"Normalization" (`REQ-04`):* How a `1–4` or `1–5` rating turns into `0–100%` (e.g., whether the lowest score `1` counts as `0%` or `20%` on a `1–5` scale — *illustrative math explanation only, not ASTU policy*).
+- *"Point-in-Time Snapshot" (`REQ-12`):* When an evaluation cycle launches, the system remembers who was in which department/supervisor at that date so mid-year transfers don't silently scramble records unless HR explicitly approves a reassignment override.
+- *"Small-Unit Anonymity Cutoff" (`REQ-08`, `REQ-17`):* Minimum number of completed peer raters or unit employees required before showing average scores, preventing individuals from guessing who rated them.
+
+### 3.3 Follow-Up & Unresolved-Question Register Template
+| Action ID | Related `REQ` ID | Unresolved Question / Evidence Gap | Assigned Office (`SH-*`) | Target Submission Date | Current Status |
+|---|---|---|---|---|---|
+| `FU-01` | `[REQ-__]` | `[Describe missing directive or unresolved question]` | `[SH-__ — Unassigned Focal Person]` | `[YYYY-MM-DD]` | `PENDING INSTITUTIONAL RESPONSE` |
+
+### 3.4 Stakeholder Policy Workshop Meeting Minutes Template
 
 ```markdown
 # ASTU-EPMS Policy Resolution Session — Meeting Minutes

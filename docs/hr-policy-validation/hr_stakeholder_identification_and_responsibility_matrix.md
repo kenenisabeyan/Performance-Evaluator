@@ -1,10 +1,10 @@
 # ASTU HR Stakeholder Identification & Responsibility Matrix
 
 **Document ID:** `ASTU-EPMS-HRV-02`  
-**Version:** `v1.0`  
-**Date:** 2026-12-15  
-**Authoritative Baseline:** Master Blueprint `v1.1` (`UR-01`–`UR-06`, `DEC-01`–`DEC-09`, `REQ-01`–`REQ-18`)  
-**Important Governance Disclosure:** All institutional office assignments, authorities, and decision scopes below are **PROPOSED** based on typical university governance and **MUST BE CONFIRMED BY ASTU** before any stakeholder signs an official policy decision.
+**Version:** `v1.1` (`2026-12-19` — Workstream 01 Ownership Matrix Added)  
+**Date:** 2026-12-19 *(Baseline `v1.0` 2026-12-15 preserved)*  
+**Authoritative Baseline:** Master Blueprint `v1.1`, Commit `6696093` (`PHASE 04E — APPROVED, OWNER ACCEPTED, AND CLOSED`)  
+**Important Governance Disclosure:** All institutional office assignments, authorities, and decision scopes below are **PROPOSED** based on typical university governance and **MUST BE CONFIRMED BY ASTU** before any stakeholder signs an official policy decision. Zero named individuals or co-founder responsibilities are documented or invented.
 
 ---
 
@@ -28,4 +28,18 @@
 Before accepting any stakeholder answer as **`CONFIRMED BY ASTU`**, the consultation coordinator must confirm:
 1. The responding official holds written institutional authority (or delegated sign-off) for that domain.
 2. Any conflict between Academic Affairs (`SH-02`/`SH-03`/`SH-05`) and Administrative HR (`SH-01`) rules is surfaced as **`CONFLICTING EVIDENCE`** rather than merged silently.
-3. Any policy request conflicting with **`DEC-01`–`DEC-09`** (such as requesting a 4th authentication role or public unauthenticated evidence links) is tagged **`OWNER REVIEW REQUIRED`**.
+3. Any policy request conflicting with **`DEC-01`–`DEC-09`** (such as requesting a 4th authentication role or public unauthenticated evidence links) is tagged **`REQUIRES OWNER ACCEPTANCE`**.
+
+---
+
+## 3. Cross-Team Execution Responsibility & Decision Ownership Matrix (No Invented Contacts)
+
+| Execution Category | Assigned Role Slot | Governance Mapping | Core Responsibility | Confirmed Individual? |
+|---|---|---|---|---|
+| **ASTU HR Policy Authority** | `Unassigned — ASTU HR Policy Directorate Lead` | `SH-01` *(Proposed)* | Collect official directives (`EVD-DOC-01`..`13`), answer `REQ-01`..`17`, validate unit classifications & criteria forms. | **No** *(Unassigned slot)* |
+| **ASTU Management / Approval Authority** | `Unassigned — University Leadership / Senate Representative` | `SH-02` *(Proposed)* | Ratify binding cross-university grading bands, weights, approval chains, letterhead, & student evaluation authorization (`DEC-08`). | **No** *(Unassigned slot)* |
+| **Department & Team Representatives** | `Unassigned — College / Directorate & Unit Leaders` | `SH-03`, `SH-04` *(Proposed)* | Validate unit-level academic/admin criteria norms, transfer/peer operational feasibility, and future pilot cohort participation. | **No** *(Unassigned slot)* |
+| **Campus ICT Infrastructure** | `Unassigned — ICT Directorate / Infra & SecOps Lead` | `SH-07` *(Proposed)* | Confirm evidence MIME/storage quotas (`REQ-10`), SMTP relay (`REQ-15` / `INT-02`), and execute Workstream 03 provisioning (`G-08`–`G-11`). | **No** *(Unassigned slot)* |
+| **Database Administration** | `Unassigned — Database Administrator (DBA)` | `SH-07` *(Proposed)* | Execute Workstream 02 `DEC-02` read-only Atlas audit, backup restore verification, and additive index deployment (`G-04`–`G-06`). | **No** *(Unassigned slot)* |
+| **Application Engineering** | `Unassigned — Application Engineering Lead` | `SH-08` *(Governance)* | Trace confirmed `HR-DEC-01`..`17` rules to template/cycle configuration specs and scope any targeted code changes under separate authorization. | **No** *(Unassigned slot)* |
+| **Product Owner** | `Unassigned — ASTU-EPMS Project Owner` | `SH-08` *(Governance)* | Review `REQUIRES OWNER ACCEPTANCE` escalations against `DEC-01`–`DEC-09`, authorize future config/staging/pilot gates. | **No** *(Unassigned slot)* |

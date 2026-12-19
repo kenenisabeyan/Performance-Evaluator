@@ -1,10 +1,10 @@
 # ASTU HR Policy Evidence & Official Document Checklist
 
 **Document ID:** `ASTU-EPMS-HRV-04`  
-**Version:** `v1.0`  
-**Date:** 2026-12-15  
-**Authoritative Baseline:** Master Blueprint `v1.1` (`REQ-01`–`REQ-18`, `DEC-01`–`DEC-09`, `ACT-01`–`ACT-04`)  
-**Strict Honesty Rule:** Zero policy titles, circular numbers, version strings, approval dates, or signatures have been fabricated below. All institutional document items stay **`EVIDENCE REQUESTED`** until authoritative ASTU records are physically submitted and verified.
+**Version:** `v1.1` (Workstream 01 Formal Evidence Intake Register Added `2026-12-19`)  
+**Date:** 2026-12-19 *(Baseline `v1.0` 2026-12-15 preserved)*  
+**Authoritative Baseline:** Master Blueprint `v1.1`, Commit `6696093` (`PHASE 04E — APPROVED, OWNER ACCEPTED, AND CLOSED`)  
+**Strict Honesty Rule:** Zero policy titles, circular numbers, version strings, approval dates, or signatures have been fabricated below. All institutional document items stay **`PENDING INSTITUTIONAL RESPONSE`** / **`EVIDENCE REQUESTED`** until authoritative ASTU records are physically submitted and verified.
 
 ---
 
@@ -26,3 +26,13 @@
 | `EVD-DOC-12` | `REQ-16` | `FR-EMP-07`, `FR-EVD-05`, `DR-01`, `DR-04`, `NFR-PRV-03`, `GOV-07` | Statutory Personnel Record Retention Schedule, Legal Compliance Review & Closed-Cycle Exceptional Amendment Policy | Legal & Policy Office; ASTU HR / Records Directorate *(Proposed)* | Confirm minimum retention periods for evaluations, attachments, appeals, and audit logs prior to legal/retention claims | `[PENDING SUBMISSION]` | `EVIDENCE REQUESTED` | Non-destructive retention & append-only `AuditLog` active; legal compliance requires `GOV-07`. |
 | `EVD-DOC-13` | `REQ-17` | `FR-REP-02..04`, `REP-02..05`, `BR-21` | Approved Institutional KPI Reporting Definitions & Minimum Cohort Anonymity Threshold (`minGroupSizeForStats`) | ASTU HR Directorate; Quality Assurance Directorate; Leadership *(Proposed)* | Verify exact KPIs per executive role and numeric small-group disclosure cutoff | `[PENDING SUBMISSION]` | `EVIDENCE REQUESTED` | Unconfigured `minGroupSizeForStats: null` blocks unratified small-unit disaggregation. |
 | `EVD-DOC-14` | **`REQ-18` (`DEC-02` / `ACT-01`)** | `DR-06`, `NFR-AVL-04`, `NFR-DAT-05`, `GOV-02`, `RSK-01`, `QA-10` | **ICT/DBA Production Atlas Connectivity Clearance, Read-Only `evaluations`/`tasks` Audit Report & Executed Backup Restoration Verification Log** | ASTU ICT / Database Admin; Project Owner *(Proposed Technical Gate)* | Verify port `27017` reachability, inspect anonymized counts/statuses, execute restore into isolated staging DB, verify checksums | `[BLOCKED]` | **`BLOCKED`** *(Pre-Migration DB Gate)* | Strictly governed by `DEC-02` & `ACT-01`; zero Atlas connections or migrations permitted now. |
+
+---
+
+## 2. Formal Received Evidence & Confidentiality Register (Intake Log)
+
+Record every physically received ASTU institutional document below before changing any `REQ-*` status from `PENDING INSTITUTIONAL RESPONSE` to `EVIDENCE RECEIVED — NOT YET VERIFIED` or `FORMALLY CONFIRMED`. *(Verbal discussions or undated drafts must never enter this table as verified evidence.)*
+
+| Evidence ID | Associated `REQ` ID(s) | Document Title | Issuing Office (`SH-*`) | Document Date | Verification Status | Authorized Reviewer Slot | Approval Status | Storage / Reference Location | Restrictions / Confidentiality Classification |
+|---|---|---|---|---|---|---|---|---|---|
+| *No institutional documents submitted yet (`2026-12-19`)* | `REQ-01`–`REQ-17` | `[Pending ASTU Submission]` | `[Pending]` | `[Pending]` | `PENDING INSTITUTIONAL RESPONSE` | `Unassigned — ASTU HR & Project Owner` | `PENDING` | `[Controlled HR Evidence Archive — Non-Public]` | `Institutional Internal / Restricted` |
