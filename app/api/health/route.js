@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import connectDB from '@/lib/mongodb';
-import { requireRole } from '@/lib/authz';
+import { requireAuth } from '@/lib/authz';
 import { getS3ConfigStatus } from '@/lib/storage/s3ObjectStorage';
 import { getEmailConfigStatus } from '@/lib/notifications/emailAdapter';
 import { getRateLimitBackendStatus } from '@/lib/rateLimit';
@@ -33,7 +33,7 @@ export async function GET(request) {
 
   let roleAuth = null;
   if (detailMode === 'full' && !tokenAuthorized) {
-    roleAuth = await requireRole(['admin']);
+    roleAuth = await requireAuth({ roles: ['admin'] });
     if (!roleAuth.ok) {
       return roleAuth.response;
     }
