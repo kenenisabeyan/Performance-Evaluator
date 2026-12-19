@@ -4,7 +4,12 @@ import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
 import PasswordResetToken from '@/models/PasswordResetToken';
 import { recordAudit, getCorrelationId } from '@/lib/audit';
-import { checkDistributedRateLimit, getClientKey } from '@/lib/rateLimit';
+import {
+  checkDistributedRateLimit,
+  extractTrustedClientIp,
+  getAccountRateLimitKey,
+  getClientKey,
+} from '@/lib/rateLimit';
 import { isValidEmail } from '@/lib/validation';
 import { sendPasswordResetEmail } from '@/lib/notifications/emailAdapter';
 
@@ -37,6 +42,25 @@ export async function POST(request) {
       );
     }
 
+    // Apply account-based throttling identically regardless of account existence (preserves anti-enumeration)
+    const acctRl = await checkDistributedRateLimit(
+      getAccountRateLimitKey('auth:forgot', email),
+      {
+        windowMs: 15 * 60 * 1000,
+        max: Number(
+          process.env.AUTH_FORGOT_ACCOUNT_MAX_ATTEMPTS ||
+            process.env.AUTH_FORGOT_MAX_ATTEMPTS ||
+            5
+        ),
+      }
+    );
+    if (!acctRl.allowed) {
+      return NextResponse.json(
+        { error: 'Too many password reset requests. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(acctRl.retryAfterSeconds) } }
+      );
+    }
+
     await connectDB();
     const user = await User.findOne({ email }).select('firstName lastName email role isActive').lean();
 
@@ -54,7 +78,7 @@ export async function POST(request) {
         user: user._id,
         tokenHash,
         expiresAt,
-        requestedIp: request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local',
+        requestedIp: extractTrustedClientIp(request),
         requestedUserAgent: String(request.headers.get('user-agent') || '').slice(0, 300),
       });
 

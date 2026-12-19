@@ -70,13 +70,23 @@ CLAMAV_PORT=3310
 # EVIDENCE_AV_WEBHOOK_TOKEN=<scanner-token>
 # EVIDENCE_AV_ALLOW_BYPASS must remain unset/false in production.
 
-# --- Distributed Rate Limiting ---
+# --- Distributed Rate Limiting & Reverse Proxy Trust ---
+TRUST_PROXY=true
+TRUSTED_PROXY_COUNT=1
 REDIS_REST_URL=https://redis-rest.internal.astu.edu.et
 REDIS_REST_TOKEN=<redis-rest-bearer-token>
 REDIS_STRICT_MODE=true
 AUTH_LOGIN_MAX_ATTEMPTS=20
+AUTH_LOGIN_ACCOUNT_MAX_ATTEMPTS=10
 AUTH_FORGOT_MAX_ATTEMPTS=10
+AUTH_FORGOT_ACCOUNT_MAX_ATTEMPTS=5
 AUTH_RESET_MAX_ATTEMPTS=15
+# Note: Only set TRUST_PROXY=true when Nginx/LB overwrites or appends X-Forwarded-For reliably:
+#   proxy_set_header X-Real-IP $remote_addr;
+#   proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; (or $remote_addr for single hop)
+
+# --- Internal Health Probe Authorization ---
+HEALTH_CHECK_TOKEN=<64-hex-monitoring-probe-secret>
 
 # --- Transactional Email (Disabled Unless Provisioned) ---
 ENABLE_EMAIL_DELIVERY=false
@@ -105,11 +115,13 @@ ENABLE_EMAIL_DELIVERY=false
    - Enables `Strict-Transport-Security: max-age=31536000; includeSubDomains` when `ENABLE_HSTS=true`.
    - Enforces `__Secure-next-auth.session-token` (`httpOnly: true`, `sameSite: 'lax'`, `secure: true`) when `NODE_ENV=production` and `NEXTAUTH_URL` uses `https://`.
 4. **Distributed Auth Throttling & Password Recovery (`lib/rateLimit.js`, `app/api/auth/*`):**
-   - `POST /api/auth/callback/credentials` enforces `checkDistributedRateLimit` (Redis REST pipeline or fallback).
-   - `POST /api/auth/forgot-password` returns uniform HTTP `200`, generates 256-bit random tokens stored strictly as SHA-256 hashes with 15-minute MongoDB TTL, dispatches via `emailAdapter` only when enabled, and never leaks tokens in HTTP JSON.
+   - `extractTrustedClientIp()` ignores `X-Forwarded-For` / `X-Real-IP` unless `TRUST_PROXY=true`, and uses right-most untrusted hop calculation (`TRUSTED_PROXY_COUNT`) so spoofed left-side headers cannot bypass limits.
+   - `POST /api/auth/callback/credentials` enforces both IP-level and hashed normalized-account `checkDistributedRateLimit` (Redis REST pipeline or fallback).
+   - `POST /api/auth/forgot-password` enforces both IP-level and hashed normalized-email throttling uniformly before DB lookup, returns uniform HTTP `200`, generates 256-bit random tokens stored strictly as SHA-256 hashes with 15-minute MongoDB TTL, dispatches via `emailAdapter` only when enabled, and never leaks tokens in HTTP JSON.
    - `POST /api/auth/reset-password` enforces password complexity, atomically claims the token, invokes `user.save()` single bcrypt hashing, increments `tokenVersion`, and records immutable `AuditLog` entries.
 5. **Health Probe (`app/api/health/route.js`):**
-   - Pings MongoDB without leaking credentials/hosts and exposes `{ database: { state, pingOk, replicaSet }, infrastructure: { evidenceStorageProvider, objectStorageConfigured, avMode, emailDelivery, rateLimiter, hstsEnabled } }`.
+   - Public `GET /api/health` and `GET /api/health?probe=live` return strictly `{ status, timestamp }` (`200`/`503`) without internal database topology or infrastructure adapter states.
+   - Detailed diagnostics (`?detail=full`) require either an authenticated `admin` session or valid timing-safe `x-health-token` matching `HEALTH_CHECK_TOKEN`.
 
 ---
 
