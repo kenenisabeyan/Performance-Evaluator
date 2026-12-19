@@ -40,7 +40,7 @@
 *Preconditions: Owner `DEC-02` sign-off complete; all testing executed on isolated restored copy BEFORE touching production.*
 
 - [ ] **DBA-10 (Duplicate-Key Dry-Run on Restored Target):** Execute read-only aggregation scans across unique/partial-unique targets in [production_database_index_inventory.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/production_database_index_inventory.md), paying special attention to `users.employeeId` (`null` vs missing), `users.email`, `departments`, `teams`, and `employmentassignments` (`isCurrent: true`). `[STATUS: SPECIFIED FOR DBA EXECUTION]`
-- [ ] **DBA-11 (Additive Index Staging Verification):** Compare existing Atlas indexes against the `69` declared schema indexes; deploy missing indexes additively on the isolated restored target using `createIndex(...)` (preserving exact `partialFilterExpression`, `unique`, `sparse`, and `PasswordResetToken.expiresAt` `expireAfterSeconds: 0` TTL), and verify `db.<coll>.getIndexes()` parity and `.explain('executionStats')` `IXSCAN`. **Do not drop unknown legacy indexes without Owner approval.** `[STATUS: SPECIFIED FOR DBA EXECUTION]`
+- [ ] **DBA-11 (Additive Index Staging Verification):** Compare existing Atlas indexes against the `62` declared schema indexes; deploy missing indexes additively on the isolated restored target using `createIndex(...)` (preserving exact `partialFilterExpression`, `unique`, `sparse`, and `PasswordResetToken.expiresAt` `expireAfterSeconds: 0` TTL), and verify `db.<coll>.getIndexes()` parity and `.explain('executionStats')` `IXSCAN`. **Do not drop unknown legacy indexes without Owner approval.** `[STATUS: SPECIFIED FOR DBA EXECUTION]`
 - [ ] **DBA-12 (Production Maintenance-Window Index Execution):** Obtain explicit Owner + DBA change-window sign-off, create pre-change snapshot backup, deploy verified additive indexes via rolling Atlas index build, and confirm zero failed builds or lock regressions. `[STATUS: BLOCKED BY OWNER AUTHORIZATION]`
 
 ---
@@ -49,3 +49,4 @@
 
 - [ ] **DBA-13 (Runtime App User):** Provision least-privilege `readWrite` MongoDB account strictly for `astu_epms` (zero `dbAdmin`/`clusterAdmin`) and inject `MONGODB_URI` cleanly into staging/prod secret manager (never Git). `[STATUS: SPECIFIED FOR DBA EXECUTION]`
 - [ ] **DBA-14 (Staging Integration Sign-Off):** Verify staging app boots with `NODE_ENV=production` (`autoIndex: false`), `/api/health?detail=full` reports `{ pingOk: true, state: 'connected', replicaSet: true }`, and staging replica-set transaction abort/concurrency smoke passes. `[STATUS: NOT VERIFIED]`
+
