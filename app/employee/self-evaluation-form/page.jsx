@@ -10,6 +10,15 @@ export default function SelfEvaluation() {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const getScore = (rank, weight) => (rank * weight) / 4;
+
+  const calculateTotals = React.useCallback((data) => {
+    const rankSum = data.reduce((sum, t) => sum + (t.rank || 0), 0);
+    const scoreSum = data.reduce((sum, t) => sum + getScore(t.rank || 0, t.weight || 0), 0);
+    setTotalRank(rankSum);
+    setTotal(scoreSum);
+  }, []);
+
   useEffect(() => {
     async function fetchData() {
       try {
@@ -31,7 +40,7 @@ export default function SelfEvaluation() {
       }
     }
     fetchData();
-  }, []);
+  }, [calculateTotals]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -64,15 +73,6 @@ export default function SelfEvaluation() {
     updated[index].rank = rank;
     setTaskData(updated);
     calculateTotals(updated);
-  };
-
-  const getScore = (rank, weight) => (rank * weight) / 4;
-
-  const calculateTotals = (data) => {
-    const rankSum = data.reduce((sum, t) => sum + (t.rank || 0), 0);
-    const scoreSum = data.reduce((sum, t) => sum + getScore(t.rank || 0, t.weight || 0), 0);
-    setTotalRank(rankSum);
-    setTotal(scoreSum);
   };
 
   if (!user || taskData.length === 0) {

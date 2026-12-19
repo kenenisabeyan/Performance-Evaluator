@@ -37,11 +37,7 @@ export default function Reports() {
     endDate: ''
   })
 
-  useEffect(() => {
-    fetchReports()
-  }, [reportType, dateRange])
-
-  const fetchReports = async () => {
+  const fetchReports = React.useCallback(async () => {
     try {
       setLoading(true)
       const params = new URLSearchParams({
@@ -61,7 +57,11 @@ export default function Reports() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [reportType, dateRange])
+
+  useEffect(() => {
+    fetchReports()
+  }, [fetchReports])
 
   const handleDateChange = (key, value) => {
     setDateRange(prev => ({ ...prev, [key]: value }))
