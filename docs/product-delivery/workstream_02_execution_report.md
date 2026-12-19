@@ -10,7 +10,7 @@
 
 ## 1. Executive Summary
 
-Workstream 02 completed a thorough source-level, index-level, and local-replica-set database readiness review of ASTU-EPMS without touching production MongoDB Atlas. All `14` Mongoose models, `69` declared schema indexes, `14` application `withTransaction()` boundaries, `5` `optimisticConcurrency` schemas, and isolated local MongoDB `8.0` replica-set/concurrency test suites were inspected and verified.
+Workstream 02 completed a thorough source-level, index-level, and local-replica-set database readiness review of ASTU-EPMS without touching production MongoDB Atlas. All `14` Mongoose models, `69` declared schema indexes, `15` application `withTransaction()` call sites, `5` `optimisticConcurrency` schemas, and isolated local MongoDB `8.0` replica-set/concurrency test suites were inspected and verified.
 
 ---
 
