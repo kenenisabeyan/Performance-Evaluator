@@ -1,10 +1,13 @@
-import { describe, it, before, after, beforeEach } from 'node:test';
+import { describe, it, before, after, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import mongoose from 'mongoose';
+
+const execFileAsync = promisify(execFile);
 
 const MONGOD_PATH = 'C:\\Program Files\\MongoDB\\Server\\8.0\\bin\\mongod.exe';
 const RS_PORT = 27040;
@@ -318,38 +321,43 @@ describe('WS04-003 + WS04T-008: MediaAsset Profile Storage & Replica-Set Lifecyc
   it('2. Failed user-creation transaction cleans up staged object and marks MediaAsset deleted', async () => {
     setSession(adminUser);
 
-    // Pre-existing employee to trigger duplicate custom employeeId inside transaction
-    await User.create({
-      firstName: 'Existing',
-      lastName: 'Staff',
-      email: 'existing.dup@test.local',
-      password: 'Password1!',
-      role: 'employee',
-      employeeId: 'DUP-TX-01',
-      isActive: true,
-      approvalStatus: 'approved',
-    });
-
-    const fdFail = new FormData();
-    fdFail.append('fullName', 'Aborted Onboarding');
-    fdFail.append('email', 'abort.tx@test.local');
-    fdFail.append('password', 'Password1!');
-    fdFail.append('role', 'employee');
-    fdFail.append('position', 'Lecturer');
-    fdFail.append('employeeId', 'DUP-TX-01');
-    fdFail.append('department', deptCSE._id.toString());
-    fdFail.append('photo', makePngFile('abort.png', 55));
-
-    const failRes = await newUserPost(
-      new Request('http://localhost/api/new-user', { method: 'POST', body: fdFail })
+    // Inject a one-shot transaction failure during EmploymentAssignment.save AFTER photo staging succeeds
+    const origSave = EmploymentAssignment.prototype.save;
+    const saveStub = mock.method(
+      EmploymentAssignment.prototype,
+      'save',
+      async function (...args) {
+        saveStub.mock.restore();
+        throw new Error('Injected DB tx abort after profile staging');
+      }
     );
-    assert.equal(failRes.status, 409);
-    assert.equal(await User.findOne({ email: 'abort.tx@test.local' }), null);
 
-    const assets = await MediaAsset.find({});
-    assert.equal(assets.length, 1);
-    assert.equal(assets[0].status, 'deleted');
-    assert.equal(fs.existsSync(diskPathForRoute(assets[0].publicRoutePath)), false);
+    try {
+      const fdFail = new FormData();
+      fdFail.append('fullName', 'Aborted Onboarding');
+      fdFail.append('email', 'abort.tx@test.local');
+      fdFail.append('password', 'Password1!');
+      fdFail.append('role', 'employee');
+      fdFail.append('position', 'Lecturer');
+      fdFail.append('department', deptCSE._id.toString());
+      fdFail.append('photo', makePngFile('abort.png', 55));
+
+      const failRes = await newUserPost(
+        new Request('http://localhost/api/new-user', { method: 'POST', body: fdFail })
+      );
+      assert.equal(failRes.status, 500);
+      assert.equal(await User.findOne({ email: 'abort.tx@test.local' }), null);
+
+      const assets = await MediaAsset.find({});
+      assert.equal(assets.length, 1);
+      filesToCleanup.push(assets[0].publicRoutePath);
+      assert.equal(assets[0].status, 'deleted');
+      assert.equal(fs.existsSync(diskPathForRoute(assets[0].publicRoutePath)), false);
+    } finally {
+      if (EmploymentAssignment.prototype.save !== origSave) {
+        saveStub.mock.restore();
+      }
+    }
   });
 
   it('3. Concurrent profile updates reject stale expectedProfileImage and race losers safely', async () => {
@@ -698,31 +706,43 @@ describe('WS04-003 + WS04T-008: MediaAsset Profile Storage & Replica-Set Lifecyc
       { stdio: ['ignore', 'pipe', 'pipe'] }
     );
 
-    try {
-      await waitForPort(standaloneProc);
-      await mongoose.disconnect();
-      global.mongoose = { conn: null, promise: null };
-      process.env.MONGODB_URI = STANDALONE_URI;
-      await connectDB();
+    const childScript = `
+      import assert from 'node:assert/strict';
+      import fs from 'node:fs';
+      import path from 'node:path';
+      import mongoose from 'mongoose';
+      const { default: connectDB, withTransaction, TransactionRequiredError } = await import('@/lib/mongodb');
+      const { default: User } = await import('@/models/User');
+      const { default: MediaAsset } = await import('@/models/MediaAsset');
+      const { POST: newUserPost } = await import('@/app/api/new-user/route');
+      const { PUT: employeeProfilePut } = await import('@/app/api/employee/profile/route');
+      const { DELETE: userDelete } = await import('@/app/api/users/[id]/route');
 
-      // Direct requireTransaction check fails closed
+      function pngFile(name) {
+        const b = Buffer.alloc(64, 9);
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
+        return new File([b], name, { type: 'image/png' });
+      }
+
+      await connectDB();
       await assert.rejects(
-        () => withTransaction(async () => 'should-not-run', { requireTransaction: true }),
+        () => withTransaction(async () => 'never', { requireTransaction: true }),
         (err) => err instanceof TransactionRequiredError && err.status === 503
       );
 
-      // Route-level checks fail closed with 503 on standalone
-      const standaloneAdmin = await User.create({
+      const adm = await User.create({
         firstName: 'Standalone',
         lastName: 'Admin',
-        email: 'standalone.adm@test.local',
+        email: 'st.adm@test.local',
         password: 'Password1!',
         role: 'admin',
         employeeId: 'ST-ADM-1',
         isActive: true,
         approvalStatus: 'approved',
       });
-      setSession(standaloneAdmin);
+      globalThis.__TEST_SESSION__ = {
+        user: { id: adm._id.toString(), email: adm.email, role: 'admin', permissions: [], tokenVersion: 0 },
+      };
 
       const fdNew = new FormData();
       fdNew.append('fullName', 'Standalone Onboarding');
@@ -730,39 +750,53 @@ describe('WS04-003 + WS04T-008: MediaAsset Profile Storage & Replica-Set Lifecyc
       fdNew.append('password', 'Password1!');
       fdNew.append('role', 'employee');
       fdNew.append('position', 'Staff');
-      fdNew.append('photo', makePngFile('st.png', 91));
-
-      const stNewRes = await newUserPost(
-        new Request('http://localhost/api/new-user', { method: 'POST', body: fdNew })
-      );
-      assert.equal(stNewRes.status, 503);
+      fdNew.append('photo', pngFile('st1.png'));
+      const newRes = await newUserPost(new Request('http://localhost/api/new-user', { method: 'POST', body: fdNew }));
+      assert.equal(newRes.status, 503);
       assert.equal(await User.findOne({ email: 'st.new@test.local' }), null);
 
       const fdSelf = new FormData();
-      fdSelf.append('photo', makePngFile('st-self.png', 92));
-      const stPutRes = await employeeProfilePut(
-        new Request('http://localhost/api/employee/profile', { method: 'PUT', body: fdSelf })
-      );
-      assert.equal(stPutRes.status, 503);
+      fdSelf.append('photo', pngFile('st2.png'));
+      const putRes = await employeeProfilePut(new Request('http://localhost/api/employee/profile', { method: 'PUT', body: fdSelf }));
+      assert.equal(putRes.status, 503);
 
       const victim = await User.create({
         firstName: 'Standalone',
         lastName: 'Victim',
-        email: 'st.victim@test.local',
+        email: 'st.vic@test.local',
         password: 'Password1!',
         role: 'employee',
         employeeId: 'ST-VIC-1',
         isActive: true,
         approvalStatus: 'approved',
       });
-      const stDelRes = await userDelete(
-        new Request(`http://localhost/api/users/${victim._id}`, { method: 'DELETE' }),
+      const delRes = await userDelete(
+        new Request('http://localhost/api/users/' + victim._id, { method: 'DELETE' }),
         { params: Promise.resolve({ id: victim._id.toString() }) }
       );
-      assert.equal(stDelRes.status, 503);
+      assert.equal(delRes.status, 503);
       assert.ok(await User.findById(victim._id));
+
+      for (const a of await MediaAsset.find({})) {
+        const fp = path.join(process.cwd(), 'public', 'uploads', 'profiles', path.basename(a.publicRoutePath));
+        if (fs.existsSync(fp)) fs.rmSync(fp, { force: true });
+      }
+      await mongoose.disconnect();
+    `;
+
+    try {
+      await waitForPort(standaloneProc);
+      const { stderr } = await execFileAsync(
+        process.execPath,
+        ['--import', './tests/register-alias.mjs', '--input-type=module', '-e', childScript],
+        {
+          cwd: process.cwd(),
+          env: { ...process.env, MONGODB_URI: STANDALONE_URI },
+          timeout: 30000,
+        }
+      );
+      assert.ok(!/ERR_ASSERTION|Error:/i.test(stderr || ''), stderr);
     } finally {
-      await mongoose.disconnect().catch(() => {});
       if (standaloneProc && !standaloneProc.killed) {
         standaloneProc.kill('SIGTERM');
         await new Promise((r) => setTimeout(r, 500));
@@ -770,10 +804,6 @@ describe('WS04-003 + WS04T-008: MediaAsset Profile Storage & Replica-Set Lifecyc
       if (fs.existsSync(standaloneDir)) {
         fs.rmSync(standaloneDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
       }
-      // Restore Replica-Set connection cleanly
-      global.mongoose = { conn: null, promise: null };
-      process.env.MONGODB_URI = RS_URI;
-      await connectDB();
     }
   });
 
