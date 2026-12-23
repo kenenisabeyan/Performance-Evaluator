@@ -2,7 +2,7 @@
 
 **Document ID:** `ASTU-EPMS-WS04S-CHK`  
 **Date Prepared:** 2026-12-23  
-**Git Baseline:** `main` HEAD `0682fd747a6b9a9618481e949098913109914989` | App Baseline: `6696093`  
+**Git Baseline:** `main` HEAD `6e2addfaf4e6ad0058a0da4d2d523487167980ed` *(with synced WS05A manifest)* | App Baseline: `6696093`  
 **Response Deadlines:** **`NOT AGREED`** *(No response SLA invented without institutional agreement)*
 
 ---
@@ -11,13 +11,14 @@
 
 ### Package & Integrity Verification (`Local — Pre-Transmission`)
 - [x] **CHK-01 Required Files Present:** Cover letter (`workstream_04s_owner_submission_cover_letter.md`), Decision sheet (`workstream_04s_owner_decision_sheet.md`), Authorization package (`workstream_04s_owner_authorization_package.md`), Handoff package (`workstream_04s_institutional_handoff_package.md`), Submission/Decision log (`workstream_04s_submission_and_decision_log.md`), Verification gate (`workstream_04s_owner_response_verification.md`), and 25-Blocker register (`workstream_04s_decision_and_assignment_register.md`).
-- [x] **CHK-02 Package Hash Integrity Verified:** Original `0bd40a0` / `0682fd7` Workstream 04S files hashed with `SHA-256` and preserved unmodified:
+- [x] **CHK-02 Package Hash Integrity Verified:** Attached Workstream 04S files hashed with `SHA-256`:
+  - `workstream_04s_owner_decision_sheet.md`: `36C6376A218BE85509F29CFA35459D1F31E4456327FCA3CC9B67C752BE96F5AB`
   - `workstream_04s_owner_authorization_package.md`: `FFD1F887081B2C4DDF47D032BCA5196153896F3E2936EACB96E0C4A08510B063`
   - `workstream_04s_institutional_handoff_package.md`: `D8E8DD5341521D2C7970F49524072F202A601630EDB050DE67F96B62B9EDD735`
   - `workstream_04s_execution_report.md`: `FC24CAC2F0D826E6E0AE3DAF1F1D853F8740EFDAE74F07B7754A07057E9527F1`
-  - `workstream_04s_decision_and_assignment_register.md` (`0682fd7`): `01C919559E62BF9CBD9F33EA4EC91C3B637A679ABA1AB7CFC6C28B22AED3D93A`
-  - `workstream_04s_submission_and_decision_log.md` (`0682fd7`): `B432EC78612DE30E4FB5FC57187C0E8F5CBBDD2676EFC38D62991610A40E4F34`
-  - `workstream_04s_owner_response_verification.md` (`0682fd7`): `ACCF38CBF0F83FA7B81F80C19E3AD286B46EA25B38AF1E66905FD67ED2ECDC5D`
+  - `workstream_04s_decision_and_assignment_register.md` (`6e2addf`): `616D25D99EF2B584CEB827E0E89FD46C002FCAD22BC693370981A458F79A2DD2`
+  - `workstream_04s_submission_and_decision_log.md` (`WS05A`): `B520B877D5ADFA7245EDCC62608FB60714974E9CB1BDA4911425C30A71626005`
+  - `workstream_04s_owner_response_verification.md`: `ACCF38CBF0F83FA7B81F80C19E3AD286B46EA25B38AF1E66905FD67ED2ECDC5D`
 
 ### External Submission, Tracking & Governance Verification (`External — Project Team / Owner`)
 - [ ] **CHK-03 Authorized Sender Confirmation:** Confirm named project-team sender authorized to submit to `SH-08` (`Submitting authority: UNCONFIRMED`).
@@ -45,12 +46,6 @@
 
 ---
 
-## 3. Controlled Document Consistency Recommendation (`WS04-006` / `SBR-E4`: `62` vs. `69` Index Count)
+## 3. Controlled Document Consistency Resolution (`WS04-006` / `SBR-E4`: `62` -> `69` Index Count)
 
-- **Discrepancy Observed:** Line 43 (`DBA-11`) of [database_dba_execution_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/database_dba_execution_checklist.md) still instructs DBAs to compare against `` `62` declared schema indexes ``, whereas programmatic schema inspection in [production_database_index_inventory.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/production_database_index_inventory.md#L12) (`14` collections, `69` indexes) and [workstream_02_execution_report.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_02_execution_report.md#L13) both document **`69`** declared schema indexes at `6696093`.
-- **Non-Destructive Guardrail:** Do **NOT** alter closed Phase 04E reports (`phase04e_*`) or application source (`models/*.js` at `6696093`), and do **NOT** close `WS04-006` / `SBR-E4` without direct verification.
-- **Controlled Amendment Plan:**
-  1. Re-run programmatic index count inspection against `models/*.js` (`6696093`) to confirm exact `69` total (expected match with `production_database_index_inventory.md`).
-  2. Apply a single targeted editorial edit to `L43` (`DBA-11`) in [database_dba_execution_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/database_dba_execution_checklist.md#L43) updating `` `62` `` -> `` `69` `` (explicitly referencing `production_database_index_inventory.md`).
-  3. Re-scan `docs/product-delivery/` for any remaining stale `62` index count reference (`Select-String`), update `WS04-006` in [staging_defect_register.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/staging_defect_register.md) and `SBR-E4` in [workstream_04s_decision_and_assignment_register.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_decision_and_assignment_register.md) to closed **only after verification passes**.
-- **Current Issue Status:** **`OPEN`** *(Verification & authorized edit pending; not prematurely closed).*
+- **Resolved (`6e2addf`):** Line 43 (`DBA-11`) in [database_dba_execution_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/database_dba_execution_checklist.md#L43) has been updated from `` `62` `` to **`69` schema-declared indexes** matching programmatic inspection of all `14` models at `6696093` and [production_database_index_inventory.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/production_database_index_inventory.md#L12) (`0` stale `62` references remain; `WS04-006` / `SBR-E4` marked `VERIFIED (Doc Only)`). Future `MediaAsset` + `User.profileImage` index additions under Gate B will require a follow-up schema count update cleanly.

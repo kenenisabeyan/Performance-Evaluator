@@ -12,7 +12,7 @@
 - **Receiving Authority / Recipient:** `SH-08 — Project Owner` *(Named individual: `UNASSIGNED`)*
 - **Delivery Channel:** `PENDING` *(Official institutional channel)*
 - **Receipt Acknowledgement:** `PENDING`
-- **Package Baseline:** Git `main` HEAD `0682fd747a6b9a9618481e949098913109914989` | Approved App Baseline `6696093`
+- **Package Baseline:** Git `main` HEAD `6e2addfaf4e6ad0058a0da4d2d523487167980ed` *(with synced WS05A manifest)* | Approved App Baseline `6696093`
 
 ---
 
@@ -53,9 +53,9 @@ Using the enclosed **Owner Decision Sheet**, we formally request your written de
 
 ### 5. Attached & Referenced Submission Package
 
-1. [workstream_04s_owner_decision_sheet.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_decision_sheet.md) — Actionable 6-part Owner response form (`Decisions A–F`).
+1. [workstream_04s_owner_decision_sheet.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_decision_sheet.md) (`SHA-256: 36C6376A...96F5AB`) — Actionable 6-part Owner response form (`Decisions A–F`).
 2. [workstream_04s_owner_authorization_package.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_authorization_package.md) (`SHA-256: FFD1F887...10B063`) — Full authorization scope, exclusions, and escalation charter.
 3. [workstream_04s_institutional_handoff_package.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_institutional_handoff_package.md) (`SHA-256: D8E8DD53...EDD735`) — Track B (ICT), Track C (DBA), and Track E (Engineering) execution handoffs.
-4. [workstream_04s_submission_and_decision_log.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_submission_and_decision_log.md) (`SHA-256: B432EC78...40E4F34`) & [workstream_04s_owner_response_verification.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_response_verification.md) (`SHA-256: ACCF38CB...ECDC5D`) — Submission control and 6-point verification gate.
-5. [workstream_04s_decision_and_assignment_register.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_decision_and_assignment_register.md) (`SHA-256: 01C91955...D3D93A`) — 25-blocker lifecycle tracker (`SBR-A1`–`SBR-E5`).
+4. [workstream_04s_submission_and_decision_log.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_submission_and_decision_log.md) (`SHA-256: B520B877...626005`) & [workstream_04s_owner_response_verification.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_response_verification.md) (`SHA-256: ACCF38CB...ECDC5D`) — Submission control, response lifecycle tracker, and 6-point verification gate.
+5. [workstream_04s_decision_and_assignment_register.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_decision_and_assignment_register.md) (`SHA-256: 616D25D9...9A2DD2`) — 25-blocker lifecycle tracker (`SBR-A1`–`SBR-E5`, `WS04-006` reconciled).
 6. [workstream_04s_submission_delivery_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_submission_delivery_checklist.md) — Operational delivery, follow-up, and team handoff checklist.
