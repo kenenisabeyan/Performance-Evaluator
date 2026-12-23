@@ -31,7 +31,7 @@
 | [workstream_04s_owner_authorization_package.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_authorization_package.md) | `FFD1F887081B2C4DDF47D032BCA5196153896F3E2936EACB96E0C4A08510B063` | Primary decision & authorization instrument submitted to `SH-08` |
 | [workstream_04s_institutional_handoff_package.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_institutional_handoff_package.md) | `D8E8DD5341521D2C7970F49524072F202A601630EDB050DE67F96B62B9EDD735` | Companion ICT (`Track B`), DBA (`Track C`), and Engineering (`Track E`) execution specs |
 | [workstream_04s_execution_report.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_execution_report.md) | `FC24CAC2F0D826E6E0AE3DAF1F1D853F8740EFDAE74F07B7754A07057E9527F1` | Readiness summary at `0bd40a0` |
-| [workstream_04s_decision_and_assignment_register.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_decision_and_assignment_register.md) | `0193E72D845F50EFA654259E9CCA150A9D9A4000E17A403A596DE5A0CBE8295E` *(baseline snapshot)* | Initial `0bd40a0` register (subsequently updated with links to this submission log & verification gate) |
+| [workstream_04s_decision_and_assignment_register.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_decision_and_assignment_register.md) | `616D25D99EF2B584CEB827E0E89FD46C002FCAD22BC693370981A458F79A2DD2` *(`6e2addf` reconciled)* | Active 25-blocker register (`SBR-E4` reconciled; `0bd40a0` base was `0193E72D...95E`) |
 
 ---
 
@@ -71,7 +71,25 @@
 
 ---
 
-## 3. Staging Execution Boundary (`Workstream 04T` Strictly Held)
+## 3. Independent Decision & Lead Response Tracking (`Workstream 05A`)
+
+Allowed tracking states per item: `NOT SUBMITTED` | `SUBMITTED` | `RESPONSE RECEIVED` | `VERIFIED` | `APPROVED` | `REJECTED` | `NEEDS CLARIFICATION`
+
+| Decision / Appointment Item | Current Lifecycle State | Responsible Authority | Target Evidence Required Before Advancement |
+|---|---|---|---|
+| **Decision A — Synthetic Staging Authz (`SBR-A1`)** | **`NOT SUBMITTED`** | `SH-08` Project Owner (`UNASSIGNED`) | Confirmed transmission receipt + signed Decision Sheet `Decision A` |
+| **Decision B — Scope, Limits & Rollback (`SBR-A1`)** | **`NOT SUBMITTED`** | `SH-08` Project Owner (`UNASSIGNED`) | Signed boundaries, synthetic-only clause, exclusions, & rollback authority |
+| **Decision C — `WS04-003`/`008` (`MediaAsset` vs POSIX)** | **`NOT SUBMITTED`** | `SH-08` Owner + ICT (`UNASSIGNED`) | Signed `Decision C` option incl. WS04T.4 RS CAS / rollback conditions |
+| **Decision D — `WS04-004` (Redis Limiter Scope)** | **`NOT SUBMITTED`** | `SH-08` Owner + Eng (`UNASSIGNED`) | Signed `Decision D` option incl. `lua_eval`/`v7` probe & fail-closed reqs |
+| **Decision E — `WS04-005` (S3 Endpoint Grammar)** | **`NOT SUBMITTED`** | `SH-08` Owner + Eng (`UNASSIGNED`) | Signed `Decision E` option (`pre-URL` check + sanitized error PR vs preflight) |
+| **Decision F1 — Named Engineering Lead (`SBR-A2`)** | **`NOT SUBMITTED`** | `SH-08` (`UNASSIGNED`) | Written name + role acceptance |
+| **Decision F2 — Named Campus ICT Lead (`SBR-A2`)** | **`NOT SUBMITTED`** | `SH-07` / `SH-08` (`UNASSIGNED`) | Written name + role acceptance |
+| **Decision F3 — Named DBA Lead (`SBR-A2`)** | **`NOT SUBMITTED`** | `SH-07` (`UNASSIGNED`) | Written name + role acceptance |
+| **Decision F4 — Named SecOps Lead (`SBR-A2`)** | **`NOT SUBMITTED`** | `SH-07` / `SH-08` (`UNASSIGNED`) | Written name + role acceptance |
+
+---
+
+## 4. Staging Execution Boundary (`Workstream 04T` Strictly Held)
 
 Even after a verified `APPROVED` Owner response arrives, **staging provisioning does NOT auto-start**. Each operational step below remains a gated Workstream 04T activity requiring verified Owner authorization, confirmed named leads, and prerequisite evidence:
 - Creating/modifying staging compute, VPC, S3, AV, Redis REST, SMTP, proxy, or monitoring resources;
