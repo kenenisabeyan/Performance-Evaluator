@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
-import connectDB from '@/lib/mongodb';
+import connectDB, { withTransaction } from '@/lib/mongodb';
 import User from '@/models/User';
 import Department from '@/models/Department';
 import Team from '@/models/Team';
 import { apiError, assertSelfOrRoles, handleApiError, requireAuth } from '@/lib/authz';
 import { getCorrelationId, recordAudit } from '@/lib/audit';
+import { retireProfileAssetInTransaction, sweepMediaAssets } from '@/lib/upload';
 import {
   isValidObjectId,
   sanitizeString,
@@ -270,26 +271,57 @@ export async function DELETE(request, { params }) {
 
     await connectDB();
 
-    const deletedUser = await User.findByIdAndDelete(id);
-    if (!deletedUser) {
+    const txResult = await withTransaction(
+      async (session) => {
+        const deletedUser = await User.findByIdAndDelete(id, { session });
+        if (!deletedUser) {
+          return { notFound: true };
+        }
+
+        if (deletedUser.department) {
+          await Department.findByIdAndUpdate(
+            deletedUser.department,
+            { $pull: { employees: deletedUser._id } },
+            { session }
+          );
+        }
+        if (deletedUser.team) {
+          await Team.findByIdAndUpdate(
+            deletedUser.team,
+            { $pull: { members: deletedUser._id } },
+            { session }
+          );
+        }
+
+        const retired = await retireProfileAssetInTransaction({
+          previousRoutePath: deletedUser.profileImage,
+          ownerUserId: deletedUser._id,
+          session,
+          now: new Date(),
+        });
+
+        await recordAudit({
+          actor: auth.user,
+          action: 'USER_STATUS_CHANGED',
+          targetEntity: 'User',
+          targetId: deletedUser._id,
+          summary: `Deleted user record ${deletedUser.employeeId || deletedUser._id}`,
+          correlationId: getCorrelationId(request),
+          session,
+        });
+
+        return { notFound: false, retired };
+      },
+      { requireTransaction: true }
+    );
+
+    if (txResult.notFound) {
       return apiError(404, 'User not found');
     }
 
-    if (deletedUser.department) {
-      await Department.findByIdAndUpdate(deletedUser.department, { $pull: { employees: deletedUser._id } });
+    if (txResult.retired?._id) {
+      await sweepMediaAssets({ targetAssetId: txResult.retired._id }).catch(() => {});
     }
-    if (deletedUser.team) {
-      await Team.findByIdAndUpdate(deletedUser.team, { $pull: { members: deletedUser._id } });
-    }
-
-    await recordAudit({
-      actor: auth.user,
-      action: 'USER_STATUS_CHANGED',
-      targetEntity: 'User',
-      targetId: deletedUser._id,
-      summary: `Deleted user record ${deletedUser.employeeId || deletedUser._id}`,
-      correlationId: getCorrelationId(request),
-    });
 
     return NextResponse.json({
       success: true,
