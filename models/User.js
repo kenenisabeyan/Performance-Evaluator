@@ -252,5 +252,6 @@ userSchema.index({ department: 1, isActive: 1 });
 userSchema.index({ supervisor: 1 });
 userSchema.index({ approvalStatus: 1 });
 userSchema.index({ employeeCategory: 1, employmentStatus: 1 });
+userSchema.index({ profileImage: 1 }, { sparse: true });
 
 export default mongoose.models.User || mongoose.model('User', userSchema);
