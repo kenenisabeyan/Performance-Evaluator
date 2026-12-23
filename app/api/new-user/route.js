@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
+import mongoose from 'mongoose';
 import connectDB, { withTransaction } from '@/lib/mongodb';
 import User from '@/models/User';
 import Department from '@/models/Department';
@@ -7,7 +8,13 @@ import Team from '@/models/Team';
 import EmploymentAssignment from '@/models/EmploymentAssignment';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
 import { getCorrelationId, recordAudit } from '@/lib/audit';
-import { saveProfileImage, UploadValidationError } from '@/lib/upload';
+import {
+  markStagedAssetPendingDelete,
+  promoteStagedProfileAsset,
+  stageProfileAsset,
+  sweepMediaAssets,
+  UploadValidationError,
+} from '@/lib/upload';
 import {
   escapeRegex,
   getDefaultPermissionsForRole,
@@ -158,9 +165,15 @@ export async function POST(request) {
 
     const isActiveFlag = formData.get('isActive') === 'true';
     const photo = formData.get('photo');
+    const allocatedUserId = new mongoose.Types.ObjectId();
+    let stagedResult = null;
     let profileImagePath;
     if (photo && typeof photo === 'object' && photo.size > 0) {
-      profileImagePath = await saveProfileImage(photo);
+      stagedResult = await stageProfileAsset({
+        file: photo,
+        ownerUserId: allocatedUserId,
+      });
+      profileImagePath = stagedResult.asset.publicRoutePath;
     }
     const permissions = getDefaultPermissionsForRole(role);
     const hireDate = hireDateRaw && !Number.isNaN(new Date(hireDateRaw).getTime()) ? new Date(hireDateRaw) : undefined;
@@ -183,103 +196,129 @@ export async function POST(request) {
 
     const correlationId = getCorrelationId(request);
 
-    const newUser = await withTransaction(async (session) => {
-      const opts = session ? { session } : {};
-      let created = null;
+    let newUser;
+    try {
+      newUser = await withTransaction(
+        async (session) => {
+          const opts = session ? { session } : {};
+          const now = new Date();
+          let created = null;
 
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const employeeId = customEmployeeId || (await generateUniqueEmployeeId());
-        try {
-          const candidate = new User({
-            firstName,
-            lastName,
-            email,
-            password, // Hashed exactly once by User pre('save')
-            role,
-            position,
-            phone,
-            address: addressInput || `${country} ${region}`.trim(),
-            profileImage: profileImagePath || undefined,
-            employeeId,
-            employeeCategory,
-            employmentType,
-            employmentStatus: employmentStatus || (isActiveFlag ? 'active' : 'inactive'),
-            hireDate,
-            supervisor: supervisorId,
-            academicRank,
-            specialization,
-            experience,
-            qualifications,
-            emergencyContact,
-            administrativeMetadata,
-            isActive: isActiveFlag,
-            approvalStatus: isActiveFlag ? 'approved' : 'pending',
-            approvedBy: isActiveFlag ? auth.user._id : undefined,
-            approvedAt: isActiveFlag ? new Date() : undefined,
-            permissions,
-            department: resolvedDepartment?._id,
-            team: resolvedTeam?._id,
-          });
-          created = await candidate.save(opts);
-          break;
-        } catch (err) {
-          if (err?.code === 11000 && !customEmployeeId && err?.keyPattern?.employeeId && attempt < 2) {
-            continue;
+          if (stagedResult) {
+            await promoteStagedProfileAsset({
+              assetId: stagedResult.asset._id,
+              ownerUserId: allocatedUserId,
+              session,
+              now,
+            });
           }
-          throw err;
-        }
-      }
 
-      if (resolvedDepartment) {
-        await Department.findByIdAndUpdate(
-          resolvedDepartment._id,
-          { $addToSet: { employees: created._id } },
-          opts
-        );
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const employeeId = customEmployeeId || (await generateUniqueEmployeeId());
+            try {
+              const candidate = new User({
+                _id: allocatedUserId,
+                firstName,
+                lastName,
+                email,
+                password, // Hashed exactly once by User pre('save')
+                role,
+                position,
+                phone,
+                address: addressInput || `${country} ${region}`.trim(),
+                profileImage: profileImagePath || undefined,
+                employeeId,
+                employeeCategory,
+                employmentType,
+                employmentStatus: employmentStatus || (isActiveFlag ? 'active' : 'inactive'),
+                hireDate,
+                supervisor: supervisorId,
+                academicRank,
+                specialization,
+                experience,
+                qualifications,
+                emergencyContact,
+                administrativeMetadata,
+                isActive: isActiveFlag,
+                approvalStatus: isActiveFlag ? 'approved' : 'pending',
+                approvedBy: isActiveFlag ? auth.user._id : undefined,
+                approvedAt: isActiveFlag ? new Date() : undefined,
+                permissions,
+                department: resolvedDepartment?._id,
+                team: resolvedTeam?._id,
+              });
+              created = await candidate.save(opts);
+              break;
+            } catch (err) {
+              if (err?.code === 11000 && !customEmployeeId && err?.keyPattern?.employeeId && attempt < 2) {
+                continue;
+              }
+              throw err;
+            }
+          }
 
-        const initialAssignment = new EmploymentAssignment({
-          employee: created._id,
-          department: resolvedDepartment._id,
-          team: resolvedTeam?._id || null,
-          position,
-          supervisor: supervisorId || null,
-          employeeCategory,
-          employmentType,
-          changeType: 'initial',
-          effectiveDate: hireDate || new Date(),
-          isCurrent: true,
-          reason: 'Initial onboarding assignment',
-          changedBy: auth.user._id,
-        });
-        await initialAssignment.save(opts);
-      }
+          if (resolvedDepartment) {
+            await Department.findByIdAndUpdate(
+              resolvedDepartment._id,
+              { $addToSet: { employees: created._id } },
+              opts
+            );
 
-      if (resolvedTeam) {
-        await Team.findByIdAndUpdate(
-          resolvedTeam._id,
-          { $addToSet: { members: created._id } },
-          opts
-        );
-      }
+            const initialAssignment = new EmploymentAssignment({
+              employee: created._id,
+              department: resolvedDepartment._id,
+              team: resolvedTeam?._id || null,
+              position,
+              supervisor: supervisorId || null,
+              employeeCategory,
+              employmentType,
+              changeType: 'initial',
+              effectiveDate: hireDate || new Date(),
+              isCurrent: true,
+              reason: 'Initial onboarding assignment',
+              changedBy: auth.user._id,
+            });
+            await initialAssignment.save(opts);
+          }
 
-      await recordAudit({
-        actor: auth.user,
-        action: 'USER_CREATED',
-        targetEntity: 'User',
-        targetId: created._id,
-        summary: `Admin onboarded user ${created.employeeId} (${created.role})`,
-        changes: {
-          employeeId: created.employeeId,
-          role: created.role,
-          department: resolvedDepartment?._id?.toString() || null,
-          team: resolvedTeam?._id?.toString() || null,
+          if (resolvedTeam) {
+            await Team.findByIdAndUpdate(
+              resolvedTeam._id,
+              { $addToSet: { members: created._id } },
+              opts
+            );
+          }
+
+          await recordAudit({
+            actor: auth.user,
+            action: 'USER_CREATED',
+            targetEntity: 'User',
+            targetId: created._id,
+            summary: `Admin onboarded user ${created.employeeId} (${created.role})`,
+            changes: {
+              employeeId: created.employeeId,
+              role: created.role,
+              department: resolvedDepartment?._id?.toString() || null,
+              team: resolvedTeam?._id?.toString() || null,
+            },
+            correlationId,
+            session,
+          });
+
+          return created;
         },
-        correlationId,
-        session,
-      });
-
-      return created;
-    });
+        { requireTransaction: Boolean(stagedResult) }
+      );
+    } catch (txError) {
+      if (stagedResult?.asset?._id) {
+        await markStagedAssetPendingDelete(stagedResult.asset._id, txError?.message);
+        await sweepMediaAssets({
+          targetAssetId: stagedResult.asset._id,
+          providerResolver: () => stagedResult.provider,
+        }).catch(() => {});
+      }
+      throw txError;
+    }
 
     return NextResponse.json(
       {

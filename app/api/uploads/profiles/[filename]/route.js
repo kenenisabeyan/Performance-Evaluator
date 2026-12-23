@@ -1,7 +1,6 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { NextResponse } from 'next/server';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { readProfileImage } from '@/lib/upload';
 
 const UUID_FILE_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/i;
 
@@ -22,29 +21,21 @@ export async function GET(request, { params }) {
     }
 
     const ext = filename.split('.').pop().toLowerCase();
-    const contentType = MIME_BY_EXT[ext];
-    if (!contentType) {
+    const expectedMime = MIME_BY_EXT[ext];
+    if (!expectedMime) {
       return apiError(400, 'Unsupported image type');
     }
 
-    const uploadRoot = path.resolve(process.cwd(), 'public', 'uploads', 'profiles');
-    const resolvedPath = path.resolve(uploadRoot, filename);
-    if (!resolvedPath.startsWith(`${uploadRoot}${path.sep}`)) {
-      return apiError(403, 'Invalid file path');
-    }
-
-    let fileBuffer;
-    try {
-      fileBuffer = await fs.readFile(resolvedPath);
-    } catch {
+    const result = await readProfileImage({ filename });
+    if (!result || !result.buffer) {
       return apiError(404, 'Image not found');
     }
 
-    return new NextResponse(fileBuffer, {
+    return new NextResponse(result.buffer, {
       status: 200,
       headers: {
-        'Content-Type': contentType,
-        'Content-Length': String(fileBuffer.length),
+        'Content-Type': result.mimeType || expectedMime,
+        'Content-Length': String(result.buffer.length),
         'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'private, max-age=3600',
       },
