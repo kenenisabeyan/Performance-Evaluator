@@ -92,3 +92,93 @@ Local POSIX writes (`fs.writeFile`) and S3 `PUT` calls execute outside MongoDB's
 - **Relevance & Runtime Defect Check:** Inspected [lib/authOptions.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/authOptions.js#L1-L16) (`CredentialsProvider` only; `EmailProvider` is unused) and [lib/notifications/emailAdapter.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/notifications/emailAdapter.js#L1-L47) (`nodemailer.createTransport`). **Zero runtime defect exists.**
 - **Change Decision:** Downgrading `nodemailer` to `7.x` to silence `npm ls` is **rejected** (reintroduces patched `nodemailer` CVEs); removing `next-auth` or `nodemailer` is **rejected** (breaks authentication and password-reset delivery). Keep `package.json` & `package-lock.json` unchanged unless a connected `npm audit --omit=dev` reveals an actual vulnerability.
 - **Connected Registry Audit Specification (`WS04T-009`):** Because offline audit failed (`ENOTFOUND registry.npmjs.org`), live status **is NOT claimed**. On the connected ICT staging CI/build runner (before staging promotion), execute `npm ci --ignore-scripts && npm audit --omit=dev` cleanly against frozen `package-lock.json`, archiving full JSON/text audit output proving `0` Critical/High production advisories.
+
+
+---
+
+## 7. Independent Red-Team Review (`Workstream 04T.2` — Repository HEAD `7e960de`)
+
+**Independent Verdict:** **`C — SIGNIFICANT DESIGN WEAKNESSES IDENTIFIED`**  
+*(Zero implementation, dependency, or database changes were performed during this review. The findings below expose material distributed-systems, security, test, and rollback flaws in the Workstream 04T.1 design that **must** be corrected before formal implementation authorization.)*
+
+### 7.1 Review 1 — Profile Storage Distributed Consistency (`WS04-003` + `WS04T-008`)
+
+- **Why WS04T.1's Proposal Fails Under Distributed Failure Modes:**
+  1. **MongoDB commit succeeds, object upload fails:** Putting upload *before* DB commit avoids dead pointers on initial fail, **except** any failure of `S3 PUT` must deterministically abort prior to `User` commit; doing `S3 PUT` post-commit would strand `User.profileImage` on `404`.
+  2. **Object upload succeeds, MongoDB tx fails / process crashes mid-flight / `catch` cleanup fails (`#2`, `#3`, `#4`):** In-memory `catch` handlers are non-durable (`SIGTERM`, OOM, or transient S3 error leaks objects forever).
+  3. **Old avatar deletion / user deletion fails post-commit (`#5`, `#6`):** Best-effort inline `deleteObject()` drops deletion jobs on any transient `5xx` or restart.
+  4. **Concurrent profile replacements (`#7`) — Missing Concurrency Control:** [PUT /api/employee/profile](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/app/api/employee/profile/route.js#L255-L261) executes `User.findByIdAndUpdate(auth.user._id, { $set: updateData })` without checking `__v` or prior `profileImage` CAS (`models/User.js` has no `optimisticConcurrency: true`). Two concurrent uploads `key1` & `key2` can interleave out of order (`key1` wins DB after `key2` committed, or both attempt cleanup/miss `key2`).
+  5. **Fatal Flaw in `24h` Grace Sweep (`#8`, `#9`):** A timestamp-only `24h` sweep reading `User.distinct('profileImage')` at `T=0` has an unguarded **TOCTOU race**: (a) a paused/slow upload or clock skew between app node and S3 can leave an object with `LastModified < now - 24h` or missed by stale DB snapshot (`Req1` commits `key1` at `T=1` after Sweep snapshot `T=0`), causing the sweep to delete a blob **referenced by a valid profile (`404`)**; (b) duplicate cleanup cron instances (`#9`) have no distributed claim lock; (c) S3 unavailability (`#10`) blocks onboarding (`POST /api/new-user`) or self-service updates unless handled explicitly.
+- **Required Architectural Redesign (Durable Outbox + CAS Lease Invariant):**
+  - Replace blind timestamp sweeps with a **`MediaAsset` MongoDB Outbox / Lease collection** (`storageKey`, `ownerUserId`, `status: 'staging' | 'active' | 'pending_delete' | 'reclaimed'`, `leaseExpiresAt`, `attempts`, `claimedUntil`):
+    1. *Before S3 `PUT`:* Insert `MediaAsset { status: 'staging', leaseExpiresAt: now + 15m }`.
+    2. *`S3 PUT`:* Upload object (`profiles/<uuid>.<ext>`). On failure, transition `MediaAsset` to `pending_delete` (or delete staging doc if `PUT` confirmed not sent) and return `503`.
+    3. *Atomic `withTransaction` + CAS:* Inside a Replica Set transaction, atomically CAS-promote `MediaAsset` **only if `status === 'staging'`** to `'active'` (if the sweeper already reclaimed an expired lease -> `'reclaimed'`, the transaction **aborts cleanly**, guaranteeing a reclaimed/deleted key can NEVER be attached to `User`!), update `User.profileImage` with optimistic CAS (`profileImage: expectedPrev` / `__v`), and transition prior `MediaAsset` (if any) to `'pending_delete'`.
+    4. *Idempotent Outbox Sweeper:* Claims expired `'staging'` (`leaseExpiresAt < now`, flipping `'staging'` -> `'reclaimed'` atomically first via `findOneAndUpdate` **before** calling S3 `deleteObject`) or `'pending_delete'` rows using `claimedUntil` lease locking, confirms `!(await User.exists({ profileImage: url }))`, executes idempotent `deleteObject` (`204`/`404` -> remove/archive outbox row), and uses exponential backoff on S3 errors (`#10`).
+
+### 7.2 Review 2 — Redis Atomicity (`WS04-004` / `lib/rateLimit.js`)
+
+- **Confirmed Defects in Existing `lib/rateLimit.js` (`L85-127`):**
+  1. **HTTP Batching ≠ Atomicity:** Upstash `/pipeline` (`INCR` + `PEXPIRE NX` + `PTTL`) is pipelined over HTTP, **not** atomic (`MULTI/EXEC` or `EVAL`). Other clients can interleave between commands.
+  2. **Redis `<7.0` Compatibility Break:** `PEXPIRE key ms NX` requires Redis `7.0+`; Redis `6.x` or older REST proxies reject `NX` with `ERR syntax error` / `ERR wrong number of arguments`.
+  3. **CRITICAL BUG — Silent Subcommand Error Ignored -> Permanent Lockout (`PTTL = -1`):** Upstash `/pipeline` returns **HTTP `200 OK`** with per-command error entries `{ error: "ERR ..." }`. Lines `105-107` read `results?.[0]?.result` and `results?.[2]?.result` **without inspecting `results[i].error`!** If `INCR` succeeds (`results[0]`) and `PEXPIRE NX` errors (`results[1]`), `PTTL` returns `-1` (no expiry!), `pttl > 0` falls back silently to `windowMs`, and **the rate-limit key remains permanently in Redis with `TTL = -1`, locking out that IP/user forever!**
+  4. **Missing HTTP Request Timeout (`L91`):** `fetchImpl(...)` has no `AbortSignal.timeout(...)`. A blackholed Redis TCP connection stalls every auth route up to proxy `60s` timeout instead of fast fail-closed `429`.
+  5. **Retry Hazard:** Any transport retry on `INCR` double-counts clients. Never auto-retry `INCR`.
+- **Proven Atomic Algorithm (Required Correction):**
+  - Execute a single **atomic Lua `EVAL` script** via REST (compatible with Redis 5/6/7+ & Upstash):
+    ```lua
+    local c = redis.call('INCR', KEYS[1])
+    if c == 1 or redis.call('PTTL', KEYS[1]) < 0 then
+      redis.call('PEXPIRE', KEYS[1], ARGV[1])
+    end
+    return {c, redis.call('PTTL', KEYS[1])}
+    ```
+    Self-heals any `PTTL < 0` key atomically inside Redis's single-threaded Lua execution, executes zero interleaved commands, and works across all Redis versions. If a restricted proxy forbids `EVAL`, inspect **every** element `results.some(r => r?.error)` -> throw immediately, and repair `pttl < 0` explicitly. Add mandatory `AbortSignal.timeout(Number(env.REDIS_TIMEOUT_MS || 2000))` with zero `INCR` retries.
+
+### 7.3 Review 3 — Rate-Limiting Policy & Abuse Analysis
+
+- **Campus NAT Lockout Risk:** ASTU staff/students behind shared campus NAT IPs share single public IPs. Applying a low per-IP threshold (`10`/`15m`) on `/register` or `/login` (`TRUST_PROXY=true`) risks locking out an entire university subnet under normal peak load.
+- **Email Enumeration & Generic Responses:** `POST /api/auth/register` (`L67-68`) already returns `409 User with this email already exists`. Account-keyed throttling on `/register` must throttle `SHA-256(email)` (`auth:register:acct:<hash>`) + NAT-sized IP budget (`AUTH_REGISTER_IP_MAX`), returning generic `429` **prior** to DB lookup; `/forgot-password` must strictly retain `OPAQUE_RESPONSE` (`200`), and `/callback/credentials` must avoid differing responses on locked accounts.
+- **Targeted Account DoS & Unbounded Redis Keys:** Low account thresholds (`5/15m`) let an attacker lock out a specific executive email on `/login`/`/forgot-password` for `15m`; keep TTL strictly bounded (`15m`, never permanent!), hash all identifiers (`SHA-256`) so zero PII enters Redis, enforce strict `TTL` via the Lua script above, and mandate Redis `maxmemory-policy volatile-lru` (`SBR-B7`) so randomized fake-email floods cannot OOM Redis into global fail-closed auth failure.
+- **`/change-password` Ordering:** Run `requireAuth()` first, then throttle by authenticated `userId` (`SHA-256`) + IP before `User.findById` / `bcrypt.comparePassword` so unauthenticated floods never hit DB or bcrypt.
+
+### 7.4 Review 4 — S3 Endpoint Security (`WS04-005` Empirical Findings)
+
+- **Tested Against `validateAndParseS3Endpoint()` (`lib/storage/s3ObjectStorage.js` `L24-69` via Node at `7e960de`):**
+  - `https://s3.local/bad%ZZ` -> Confirmed **`URIError: URI malformed`** (`L58` `decodeURIComponent(seg)` lacks `try/catch`).
+  - `https://s3.local/%2e%2e/x` -> **CONFIRMED DESIGN GAP:** `new URL(...)` collapsed `/%2e%2e/x` silently into `pathname = "/x"` **before** `rawPath.includes('..')` ran (`PASS` returning `basePath: "/x"` instead of rejecting traversal!).
+  - `https://s3.local/a%5cb` & `https://s3.local/a%2fb` -> **CONFIRMED DESIGN GAP:** `%5c` (`\`) and `%2f` (`/`) bypassed `rawPath.includes('\\')` (`L50`) and re-encoded into `"/a%5Cb"` and `"/a%2Fb"`, risking path-confusion against downstream S3 proxies.
+  - `https://s3.local/%252e%252e/x` -> Passes raw check (`%25` double-encoding preserved).
+- **Required Validation Fix:**
+  1. Scan the **raw input pathname string BEFORE `new URL(...)` dot-segment normalization** for `..`, `\`, `%2e`, `%2f`, `%5c`, and `%25` (case-insensitive) to reject encoded separators, dot segments, and double-encoding unambiguously.
+  2. Keep `new URL(...)`, HTTPS / credential / query / hash bans (`L34-47`), wrap `decodeURIComponent(seg)` in `try/catch` throwing static non-secret `Error`, and verify valid endpoints (`https://s3.astu.edu.et:9000/minio/epms/`, `%20` base segments) still normalize cleanly to `/minio/epms`.
+
+### 7.5 Review 5 — Dependency Compatibility (`WS04-007`)
+
+- Verified `next-auth@4.24.15` (`optional: true` `nodemailer@^7.0.7`) vs `nodemailer@10.6.7` is a package-manager peer warning (`ELSPROBLEMS`) with **zero runtime defect** because [lib/authOptions.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/authOptions.js) uses `CredentialsProvider` only (`EmailProvider` unused). Live `npm audit --omit=dev` **must** run in connected staging CI before acceptance (`WS04T-009`).
+
+### 7.6 Review 6 — Required Negative, Concurrency & Replica-Set Test Matrix
+
+| Defect / Area | Concrete Adversarial & Concurrency Test Scenarios Required | DB Topology Required |
+|---|---|---|
+| **`WS04-003` + `WS04T-008`** | (1) `S3 putObject` HTTP `500`/network error aborts onboarding/profile save with `User` unchanged; (2) DB transaction abort after `S3 putObject` triggers durable `staging` lease cleanup (and survives simulated process crash between `PUT` and DB commit); (3) **Two concurrent `PUT /api/employee/profile` photo updates (`Promise.all`)** validate CAS loser gets `409` or ordered swap without deleting winner's image; (4) `DELETE /api/users/[id]` + failed initial S3 `deleteObject` retries idempotently via outbox worker; (5) Simulated expired-lease race proves CAS rejects commit after sweep claims lease (`0` active profiles pointing to deleted blob). | **Replica Set (`--replSet rs0`) Mandatory** *(tests tx abort rollback & CAS race)* |
+| **`WS04-004`** | (1) **Concurrent burst (`20` parallel `Promise.all` requests)** against `/register`, `/change-password`, `/login`, `/forgot-password`; (2) **Partial pipeline / `{ error }` subcommand failure** in mock Redis HTTP 200 payload triggers fail-closed `429` rather than `PTTL = -1` permanent lockout; (3) **Redis TCP stall > timeout (`AbortSignal.timeout`)** fails closed cleanly under `2.5s`; (4) Multi-instance simulated counters share Redis state; (5) Left-injected `X-Forwarded-For` spoof bypass test (`TRUST_PROXY=true` / `false`). | Standalone / Mock HTTP REST sufficient |
+| **`WS04-005`** | Adversarial URL matrix: `/bad%ZZ`, `/%2e%2e/x`, `/tenant/%2e%2e/admin`, `/a%2fb`, `/a%5cb`, `/%252e%252e/x`, embedded `user:secret@host` redaction check, plus positive `https://s3.astu.edu.et:9000/minio/epms/` preservation. | Pure unit test (no DB) |
+
+### 7.7 Review 7 — Rollback & Recovery (Correcting WS04T.1's `git revert` Claim)
+
+A single `git revert` is **unsafe and insufficient** for `WS04-003` (S3 avatar storage) and mixed-version deployments:
+- **Why `git revert` Breaks Data Availability:** Reverting `WS04-003` routes `GET /api/uploads/profiles/[filename]` back to `<cwd>/public/uploads/profiles/` — causing immediate **`404` outages for every avatar uploaded to S3**. Mixed blue/green pods during rollback split uploads across local disk vs S3, and stale `TTL = -1` Redis keys from broken pipeline commands survive code rollbacks indefinitely.
+- **Required Separated Rollback Protocol:**
+  1. **Application Rollback (Zero-Data-Loss Guard):** Require **dual-read compatibility** in `/api/uploads/profiles/[filename]` during transition windows (read local POSIX if present, else stream S3 if configured; freeze outbox deletion sweeps during rollback via feature flag `MEDIA_SWEEP_ENABLED=false`).
+  2. **Storage & Redis Data Recovery:** Retain S3 `profiles/` objects untouched on code rollback; optionally sync S3 objects down to shared POSIX (`SBR-B5`) before switching reads back; scan & purge any `TTL == -1` keys (`SCAN 0 MATCH astu_rl:*`) on Redis during rollback.
+
+---
+
+### 7.8 Consolidated Review Verdict Summary
+
+- **Confirmed Design Strengths:** Preserved frozen `6696093` baseline; `autoIndex: false` + `withTransaction()` RS support; timing-safe `/api/health`; existing private `S3ObjectStorageAdapter` SigV4 signing; SHA-256 hashed account rate keys; `next-auth`/`nodemailer` CVE preservation.
+- **Design Defects Identified:** (1) `24h` blind sweep TOCTOU & missing CAS/outbox on `WS04-003` (`404` broken profile risk + concurrent overwrite); (2) `INCR + PEXPIRE NX + PTTL` pipeline non-atomic, fails on Redis `<7`, ignores HTTP 200 `{ error }` -> permanent `TTL = -1` lockouts, and lacks `fetch` timeout; (3) campus NAT lockout / `409` enumeration interaction on `/register`; (4) `%2e%2e` pre-normalization & `%5c`/`%2f` bypasses in `validateAndParseS3Endpoint()`; (5) `git revert` breaking live S3-backed profile images.
+- **Required Corrections:** Implement `MediaAsset` DB outbox/lease + RS transaction CAS (`optimisticConcurrency`/expected prev key); replace Redis REST pipeline with atomic Lua `EVAL` + `AbortSignal.timeout` + subcommand error check + NAT-safe policy & Redis `volatile-lru`; add pre-URL raw-path dot/separator validation before `new URL()` in `s3ObjectStorage.js`; design dual-read rollback & Replica-Set concurrency tests.
+- **Unresolved Assumptions:** Staging Redis REST server version/Lua `EVAL` support (`SBR-B7`); campus NAT concurrency density; S3 provider path-style compatibility (`SBR-B4`); connected `npm audit --omit=dev` output (`WS04T-009`).
+- **Final Implementation Prerequisites:** All corrections above incorporated into approved change specs + Workstream 04S Decisions **A–F** (`6/6` verified) + confirmed named ICT, DBA, SecOps, and Engineering leads (`UNASSIGNED` resolved).
