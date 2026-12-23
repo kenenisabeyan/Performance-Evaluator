@@ -3,12 +3,12 @@
 **Document ID:** `ASTU-EPMS-WS02-INDEXES`  
 **Version:** `v1.0`  
 **Date:** 2026-12-19  
-**Source Baseline:** Direct programmatic inspection of all `14` Mongoose models under `models/*.js` at commit `6696093`.  
+**Source Baseline:** Direct programmatic inspection of all `15` Mongoose models under `models/*.js` (`WS04-003` + `6696093`).  
 **Critical Governance Warning:** Because `lib/mongodb.js` sets `autoIndex: false` in production (`NODE_ENV=production`), **NONE of these indexes are automatically created on deployment**. Existing deployment status on Atlas is **`NOT VERIFIED`** (`BLOCKED BY NETWORK ACCESS`). **Never run blind `Model.syncIndexes()`** before `DEC-02` inspection completes, as `syncIndexes()` drops any legacy production indexes absent from Mongoose schemas.
 
 ---
 
-## 1. Complete Schema Index Inventory (`14` Collections, `69` Declared Indexes)
+## 1. Complete Schema Index Inventory (`15` Collections, `75` Declared Indexes)
 
 | Model / Collection | Key Definition | Options / Index Name | Integrity or Query Purpose | Prod Status | Duplicate-Data Risk & Additive Deployment Procedure |
 |---|---|---|---|---|---|
@@ -30,6 +30,8 @@
 | `EvaluationEvidence` (`evaluationevidences`) | `{ cycle: 1 }`, `{ evaluationAssignment: 1 }`, `{ evaluation: 1 }`, `{ evaluationAssignment: 1, evaluation: 1, isActive: 1 }` | Non-unique | Evidence dossier listing & submission verification | `NOT VERIFIED` | Zero duplicate risk; additive build. |
 | `EvaluationTemplate` (`evaluationtemplates`) | `{ templateKey: 1, version: 1 }` | `unique: true` | Enforce immutable template versioning | `NOT VERIFIED` *(Phase 04B collection)* | Scan `{ templateKey, version }` uniqueness before build. |
 | `EvaluationTemplate` (`evaluationtemplates`) | `{ status: 1 }`, `{ status: 1, isActive: 1 }`, `{ applicableCategories: 1, status: 1 }` | Non-unique | Published template lookup & cycle launch binding | `NOT VERIFIED` | Zero duplicate risk; additive build. |
+| `MediaAsset` (`mediaassets`) | `{ storageKey: 1 }`, `{ publicRoutePath: 1 }` | `unique: true` | **Critical Integrity (`WS04-003`):** Prevent profile storageKey & route collisions | `NOT VERIFIED` *(WS04-003 additive collection)* | New collection; create unique indexes additively before enabling S3 profile writes. |
+| `MediaAsset` (`mediaassets`) | `{ status: 1, leaseExpiresAt: 1 }`, `{ status: 1, nextRetryAt: 1, claimedUntil: 1 }`, `{ ownerUserId: 1, status: 1 }` | Non-unique | Fenced sweeper reclamation, backoff retry, & ownership queries | `NOT VERIFIED` *(WS04-003 additive collection)* | Zero duplicate risk; additive build. |
 | `Notification` (`notifications`) | `{ recipient: 1 }`, `{ recipient: 1, readAt: 1, createdAt: -1 }` | Non-unique | Unread notification count & user inbox pagination | `NOT VERIFIED` | Zero duplicate risk; additive build. |
 | `PasswordResetToken` (`passwordresettokens`) | `{ tokenHash: 1 }` | `unique: true` | Single-use SHA-256 token uniqueness | `NOT VERIFIED` *(Phase 04E collection)* | Required for atomic `findOneAndUpdate` token claiming. |
 | `PasswordResetToken` (`passwordresettokens`) | `{ expiresAt: 1 }` | **`expireAfterSeconds: 0` (TTL Index)** | **Critical Security:** Automatic expiration & purge of 15-min password reset tokens | `NOT VERIFIED` *(Phase 04E collection)* | **High Operational Impact:** With `autoIndex: false`, expired tokens accumulate indefinitely unless DBA builds this TTL index explicitly. Verify `ttl` flag on `getIndexes()`. |
@@ -40,6 +42,7 @@
 | `User` (`users`) | `{ email: 1 }` | `unique: true` | Authentication identity uniqueness | `NOT VERIFIED` *(Legacy collection exists)* | Scan case-folded `email` duplicates prior to build. |
 | `User` (`users`) | `{ employeeId: 1 }` | `unique: true, sparse: true` | Unique institutional employee ID while allowing null legacy entries | `NOT VERIFIED` *(Legacy collection exists)* | Scan non-null `employeeId` duplicates (`sparse: true` skips absent field, NOT explicit `null`!). Check for duplicate explicit `null`s in legacy data before creating! |
 | `User` (`users`) | `{ role: 1, isActive: 1 }`, `{ team: 1, isActive: 1 }`, `{ department: 1, isActive: 1 }`, `{ supervisor: 1 }`, `{ approvalStatus: 1 }`, `{ employeeCategory: 1, employmentStatus: 1 }` | Non-unique | Directory filtering, pending approvals, eligibility evaluation queries | `NOT VERIFIED` | Zero duplicate risk; additive build. |
+| `User` (`users`) | `{ profileImage: 1 }` | `sparse: true` | Fast exact-reference check before `MediaAsset` sweeper object deletion (`WS04-003`) | `NOT VERIFIED` *(WS04-003 additive index)* | Non-unique sparse index; zero duplicate-key risk; create additively prior to enabling sweeper. |
 
 ---
 
