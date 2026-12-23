@@ -161,8 +161,8 @@ describe('WS04-003 + WS04T-008: MediaAsset Profile Storage & Replica-Set Lifecyc
       User.deleteMany({}),
       Department.deleteMany({}),
       Team.deleteMany({}),
-      AuditLog.deleteMany({}),
-      EmploymentAssignment.deleteMany({}),
+      mongoose.connection.collection('auditlogs').deleteMany({}),
+      mongoose.connection.collection('employmentassignments').deleteMany({}),
       MediaAsset.deleteMany({}),
     ]);
 
