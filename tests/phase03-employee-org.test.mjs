@@ -8,7 +8,8 @@ import mongoose from 'mongoose';
 
 const MONGOD_PATH = 'C:\\Program Files\\MongoDB\\Server\\8.0\\bin\\mongod.exe';
 const TEST_PORT = 27030;
-const TEST_URI = `mongodb://127.0.0.1:${TEST_PORT}/astu_phase03_integration`;
+const DIRECT_URI = `mongodb://127.0.0.1:${TEST_PORT}/admin?directConnection=true`;
+const TEST_URI = `mongodb://127.0.0.1:${TEST_PORT}/astu_phase03_integration?replicaSet=rs0`;
 
 let mongodProc = null;
 let tempDbDir = null;
@@ -22,6 +23,7 @@ const { default: Department } = await import('@/models/Department');
 const { default: Team } = await import('@/models/Team');
 const { default: EmploymentAssignment } = await import('@/models/EmploymentAssignment');
 const { default: AuditLog } = await import('@/models/AuditLog');
+const { default: MediaAsset } = await import('@/models/MediaAsset');
 const { authOptions } = await import('@/lib/authOptions');
 const { saveProfileImage, UploadValidationError } = await import('@/lib/upload');
 
@@ -97,10 +99,31 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
 
   before(async () => {
     tempDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'astu_phase03_db_'));
-    mongodProc = spawn(MONGOD_PATH, ['--dbpath', tempDbDir, '--port', String(TEST_PORT), '--bind_ip', '127.0.0.1'], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    mongodProc = spawn(
+      MONGOD_PATH,
+      ['--replSet', 'rs0', '--dbpath', tempDbDir, '--port', String(TEST_PORT), '--bind_ip', '127.0.0.1'],
+      { stdio: ['ignore', 'pipe', 'pipe'] }
+    );
     await waitForPort(mongodProc);
+
+    const { MongoClient } = mongoose.mongo;
+    const initClient = await MongoClient.connect(DIRECT_URI);
+    try {
+      await initClient.db('admin').command({
+        replSetInitiate: {
+          _id: 'rs0',
+          members: [{ _id: 0, host: `127.0.0.1:${TEST_PORT}` }],
+        },
+      });
+      const deadline = Date.now() + 15000;
+      while (Date.now() < deadline) {
+        const rsStatus = await initClient.db('admin').command({ replSetGetStatus: 1 });
+        if (rsStatus?.myState === 1) break;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    } finally {
+      await initClient.close();
+    }
 
     global.mongoose = { conn: null, promise: null };
     await connectDB();
@@ -110,6 +133,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
       Team.syncIndexes(),
       EmploymentAssignment.syncIndexes(),
       AuditLog.syncIndexes(),
+      MediaAsset.syncIndexes(),
     ]);
   });
 
@@ -137,6 +161,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
       User.deleteMany({}),
       Department.deleteMany({}),
       Team.deleteMany({}),
+      MediaAsset.deleteMany({}),
       mongoose.connection.collection('employmentassignments').deleteMany({}),
       mongoose.connection.collection('auditlogs').deleteMany({}),
     ]);
