@@ -316,3 +316,50 @@ Allowed transitions ONLY (zero backward edges from `pending_delete` / `reclaimed
 3. **Redis Scoped Cleanup (`WS04-004`):**
    - **Rollback Trigger:** High `429` false positives, Lua `EVAL` unsupported errors, or stalled auth latency.
    - **Recovery Procedure:** Roll back `REDIS_ATOMIC_MODE` / code cleanly; run a read-only `SCAN 0 MATCH "astu_rl:*" COUNT 500` pass inspecting **`PTTL` only** and deleting **solely** keys under `astu_rl:*` where `PTTL === -1` (never run `FLUSHDB` / `FLUSHALL` or broad pattern deletes so shared cache/session keys remain untouched!). Verify `0` `PTTL === -1` keys under `astu_rl:*` post-cleanup.
+
+
+---
+
+## 9. Workstream 04T.4 Independent Red-Team Verification (`Baseline 1953ff4` / Frozen App `6696093`)
+
+**Workstream 04T.4 Verdict:** **`B — DESIGNS VERIFIED WITH LIMITED CORRECTIONS REQUIRED`**  
+*(Repository verified at `main` HEAD `1953ff4a036e7c27d165d24756332227283795f3`; frozen code `6696093` untouched. Recursive source audit across `models/**`, `lib/**`, and `app/**` confirmed `User.profileImage` (`models/User.js:146`) is the sole persistent DB reference for avatar URLs, while `lib/authOptions.js` mirrors `User.profileImage` cleanly into session JWT tokens.)*
+
+---
+
+### 9.1 Verification Area A — `MediaAsset` Lifecycle Invariants
+
+| Invariant / Sub-Check | Classification | Verified Evidence & Red-Team Correction Required |
+|---|---|---|
+| **A1. Active profile cannot reference a deletable asset (`reclaimed`/`pending_delete` never -> `active`)** | **`Verified`** *(within Replica Set)* | Monotonic state machine has zero reverse edges from `pending_delete` / `reclaimed` / `deleted` to `active`, UUID keys are single-use, and `withTransaction` CAS (`status: 'staging'`, `leaseExpiresAt > now`) aborts if lease expired/reclaimed. |
+| **A2. Exact reference check vs. `User.exists({ profileImage })`** | **`Verified with correction`** | **Defect caught:** `models/User.js:146` has **no index** on `profileImage` (`COLLSCAN` on sweep!), and running `User.exists()` outside a tx only checks `User` once. **Required Correction:** (1) Declare non-unique sparse index `{ profileImage: 1 }` (`sparse: true`) on `User` in the `MediaAsset` schema PR (increasing total declared indexes cleanly via DBA rollout); (2) Check both `User.exists({ profileImage: asset.publicRoutePath })` AND assert `MediaAsset` status is strictly in `['reclaimed', 'pending_delete']` with matching `claimToken` (`claimedUntil > now`). *(Verified via recursive search: no `AuditLog`, `Task`, or `EvaluationAssignment` field stores avatar image URLs today; if future snapshots ever copy `profileImage`, those collections must be added to the reference predicate.)* |
+| **A3. Concurrent profile updates & CAS protection** | **`Verified with correction`** | **Defect caught:** `PUT /api/employee/profile` (`L255-261`) currently runs outside `withTransaction()` without CAS, AND `lib/mongodb.js` `withTransaction()` silently falls back to `{ isTransactional: false }` on standalone MongoDB! **Required Correction:** (1) Require `opts.isTransactional === true` cleanly (abort with `503` in prod/staging if topology is standalone — never run `MediaAsset` promotions non-transactionally in prod); (2) Bind CAS match `{ _id: auth.user._id, profileImage: expectedPrevImage }` AND ownership check `{ _id: prevAsset._id, ownerUserId: auth.user._id, status: 'active' }`. |
+| **A4. Late S3 `PUT` completing AFTER `15m` lease reclamation** | **`Verified with correction`** | **CRITICAL EDGE CASE CAUGHT IN 04T.3:** If `S3 PUT` hangs in flight for `>15m`, sweeper flips `staging -> reclaimed`, sends `S3 DELETE` (`404 Not Found`), and marks `deleted` — then the late TCP `PUT` lands at `T=16m` leaving an unmanaged S3 blob! **Required Correction:** (1) Enforce strict client `AbortSignal.timeout(30_000)` (`S3ObjectStorageAdapter.putObject` currently has zero request timeout!) << `staging.leaseExpiresAt` (`15m`); (2) Delay S3 final sweep on expired `staging` rows until **`now >= leaseExpiresAt + 2m`** (post-PUT-timeout settling window) so late in-flight `PUT`s have already settled or aborted cleanly before final `DELETE` + `deleted`. |
+| **A5. Process termination, S3 timeout, ambiguous `DELETE`, retries & DB outages** | **`Verified`** | Durable MongoDB `MediaAsset` outbox retains every cleanup obligation across `SIGTERM`, worker crash, DB outage (`claimToken` lease expires in `5m`), and `S3 DELETE` timeouts (`nextRetryAt` exponential backoff + idempotent `404 -> deleted`). |
+
+---
+
+### 9.2 Verification Area B — Redis Rate-Limit Atomicity & Provider Compatibility
+
+| Check / Mode | Classification | Findings & Mandatory Constraints |
+|---|---|---|
+| **B1. Existing `lib/rateLimit.js` HTTP `/pipeline`** | **`Rejected design`** | Confirmed non-atomic HTTP batching, ignores HTTP `200` subcommand `{ error }` (`PTTL = -1` permanent lockout), lacks `AbortSignal.timeout`, and `PEXPIRE NX` breaks on Redis `<7.0`. |
+| **B2. Proposed `lua_eval` (`EVAL` script)** | **`Verified`** *(code design)* / **`Unresolved`** *(live campus provider `SBR-B7`)* | Single-threaded Lua `EVAL` (`INCR` + `if c == 1 or PTTL < 0 then PEXPIRE`) mathematically prevents concurrent separation of increment and TTL initialization across Redis `5/6/7+`. **Unresolved External Prerequisite:** Live campus Redis REST (`SBR-B7`) is not provisioned; must pass `IAT-06` live `EVAL` capability check (`test` subcommand, not inferred from Upstash branding). |
+| **B3. Proposed `multi_exec_v7`** | **`Verified with correction`** / **`Unresolved`** *(provider)* | Inside real Redis `>= 7.0` `MULTI/EXEC`, `INCR + PEXPIRE NX + PTTL` is atomic, **EXCEPT** unlike Lua `EVAL`, it cannot run a conditional `if PTTL < 0` repair branch cleanly inside one `EXEC`! **Required Correction:** Enforce startup/`IAT-06` capability check verifying Redis `>= 7.0` + `/multi-exec` support; inspect **every** result element for `{ error }` and fail closed if `PTTL < 0` is ever returned; explicitly reject bare `/pipeline` fallback. |
+| **B4. Outage, timeouts, retries, NAT & privacy (`SHA-256`, `volatile-lru`)** | **`Verified`** *(design)* / **`Unresolved`** *(staging `volatile-lru` config)* | `AbortSignal.timeout(REDIS_TIMEOUT_MS || 2000)`, zero `INCR` retries, `REDIS_STRICT_MODE=true` fast `429`, `SHA-256` account hashes, `/change-password` `requireAuth()`-before-throttle, `/register` throttle-before-`User.findOne`, and NAT-split limits are sound. `volatile-lru` eviction policy on campus Redis remains an unverified `SBR-B7` ICT prerequisite. |
+
+---
+
+### 9.3 Verification Area C — Six-Stage Rollback Compatibility Architecture
+
+*(Corrects 04T.3: dual-read in new releases gives **ZERO** protection if an operator reverts code to `6696093` `v0`!)*
+
+| Deployment Stage / Rollback Transition | Behavior & Risk Analysis | Classification | Mandatory Guardrail / Recovery Steps |
+|---|---|---|---|
+| **1. `v0` (`6696093` Original POSIX-only)** | Reads/writes `<cwd>/public/uploads/profiles/` only; zero `MediaAsset` or S3 awareness. | **`Verified`** | Frozen baseline today. |
+| **2. `v0` -> `v1-compat` (Compatibility Release)** | Deploys `MediaAsset` schema + `GET /api/uploads/profiles/[filename]` **dual-read** (`MediaAsset`/S3 + POSIX fallback) while keeping new writes on local POSIX (`PROFILE_STORAGE_PROVIDER=local_private`, `MEDIA_SWEEP_ENABLED=false`). | **`Verified`** | Safe forward transition; `v1-compat -> v0` rollback is **lossless**. |
+| **3. `v1-compat` -> `v2-s3` (S3 Activation)** | DBA deploys additive indexes; switches writes to `S3ObjectStorageAdapter` (`MediaAsset` outbox active); retains dual-read for legacy POSIX avatars. | **`Verified`** | **`v2-s3` write activation is the One-Way `v0` Rollback Boundary!** After this point, S3-only objects exist outside POSIX. |
+| **4. Database & Storage Backfill Migration** | Copies legacy `public/uploads/profiles/*` -> S3 `profiles/*` + creates `active` `MediaAsset` rows (`zero` deletion of POSIX files yet!). | **`Verified`** | Keep original POSIX files intact throughout initial production soak (`MEDIA_SWEEP_ENABLED=false` for legacy cleanup). |
+| **5. `v2-s3` -> `v3-clean` (Post-Soak Cutover)** | Retires local POSIX writes; enables fenced `MediaAsset` sweeper (`MEDIA_SWEEP_ENABLED=true`). | **`Verified`** | Enable only after 100% backfill parity + zero rollback window confirmed. |
+| **6a. Rollback `v2-s3` / `v3-clean` -> `v1-compat`** | `v1-compat` contains dual-read S3 + POSIX logic (`User.profileImage` untouched, `MediaAsset` rows remain valid). | **`Verified`** | **Recommended Safe Application Rollback Target:** Toggle `MEDIA_SWEEP_ENABLED=false`, revert write flag or deploy `v1-compat` (`0` broken avatars). |
+| **6b. Rollback `v2-s3` / `v3-clean` -> `v0` (`6696093`)** | **`6696093` CANNOT read S3 or `MediaAsset`!** Reverting straight to `v0` causes **`404` outages** for all S3-created avatars. | **`Rejected design`** *(as code-only rollback)* | **Mandatory Boundary & Recovery Procedure:** Code-only rollback to `v0` is **PROHIBITED** once S3 writes start. If emergency revert to `v0` is ever forced: (1) freeze `MEDIA_SWEEP_ENABLED=false`; (2) run `aws s3 sync` (S3 `profiles/` -> shared POSIX `public/uploads/profiles/`, `SBR-B5`); (3) verify sample `200` reads before routing traffic to `v0`. |

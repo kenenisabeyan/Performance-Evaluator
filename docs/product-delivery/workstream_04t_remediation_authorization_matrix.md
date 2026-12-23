@@ -152,3 +152,33 @@ Execute **strictly in order** once Workstream 04S Decisions **A–F** and named 
 - **Remaining Technical Defects in Current Frozen `6696093` Code:** `WS04-003`/`WS04T-008`, `WS04-004`, and `WS04-005` remain present in frozen code until scoped PRs are authorized and implemented; `WS04-006` remains open pending doc approval.
 - **Provider-Dependent Assumptions Retained Explicitly:** Whether campus Redis REST supports Lua `EVAL` or requires Redis `7.0+` `/multi-exec` (`SBR-B7`), actual campus NAT IP concurrency density, third-party S3 path-style compatibility (`SBR-B4`), and live npm registry audit output (`WS04T-009`).
 - **Governance State Unchanged:** Workstream 04S Decisions **A–F** remain **`NOT PROVIDED`**, named ICT/DBA/SecOps/Engineering leads remain **`UNASSIGNED`**, and **zero implementation, provisioning, migration, or deployment has started**.
+
+
+---
+
+## 6. Workstream 04T.4 Final Red-Team Verification & Implementation-Readiness Gate (`Verdict: B`)
+
+### 6.1 Executable Verification & Provider Acceptance Matrix
+
+| Scenario Required | Verification Type | Pass / Acceptance Criteria | Status Today |
+|---|---|---|---|
+| **Concurrent avatar updates (`PUT` race)** | Automated (`--replSet rs0` + S3 mock) | Parallel `Promise.all` of 2 photo replacements yields `1 x 200` + `1 x 409` CAS rejection; `User.profileImage` resolves cleanly (`200`), loser + replaced `MediaAsset` become `deleted` | **Specified — Pending Gate B Authz** |
+| **Late S3 `PUT` after lease expiry** | Automated (`--replSet rs0` + delayed S3 stream) | `putObject` uses `AbortSignal.timeout(30s)`; simulated slow `PUT` past `leaseExpiresAt` + `2m` settling window is purged cleanly (`deleted`) and aborted from DB activation (`0` dangling objects, `0` `404` profiles) | **Corrected in 04T.4 — Pending Gate B Authz** |
+| **Worker crash pre- & post-DB commit / failed delete** | Automated (`--replSet rs0` + fault inject) | Crash after `S3 PUT` reclaims expired `staging` lease cleanly; DB fail after `S3 DELETE` expires `claimedUntil` (`5m`) and next pass finishes `404 -> deleted` | **Specified — Pending Gate B Authz** |
+| **Sweeper race with profile update (`claimToken` fence)** | Automated (`--replSet rs0`) | Stale worker with expired `claimToken` fails `{ _id, claimToken }` completion write; `User.exists()` indexed check prevents live blob deletion | **Corrected in 04T.4 — Pending Gate B Authz** |
+| **S3 `PUT`/`DELETE` timeout & idempotent cleanup** | Automated (Unit/RS + mock timeout) | `PUT` timeout aborts cleanly (`503`, `User` unchanged); `DELETE` timeout increments `deleteAttempts` & retries via `nextRetryAt` backoff | **Specified — Pending Gate B Authz** |
+| **Redis atomicity under burst (`lua_eval` / `multi_exec_v7`)** | **Provider-Dependent Staging (`IAT-06`)** + Unit | `20` parallel calls against `max=5` across 2 app instances return exact `5 x allow` + `15 x 429`, single key with `0 < PTTL <= windowMs`, capability probe passed (`EVAL` or Redis `>=7` `/multi-exec`), bare `/pipeline` rejected | **Unresolved (`SBR-B7` Unprovisioned)** |
+| **Redis command-level HTTP 200 error, timeout & incompatibility** | Automated (`phase04e-infra-security.test.mjs`) | HTTP `200` `{ error: "ERR..." }` -> fail-closed `429` (`0` permanent `-1` keys); TCP stall > `REDIS_TIMEOUT_MS` -> fail-closed `429` with `fetch` called once (`0` retries); missing `EVAL`/Redis 6 `/multi-exec` fails probe | **Corrected in 04T.4 — Pending Gate C Authz** |
+| **6-stage Avatar Rollback (`v2-s3` -> `v1-compat` vs `v0`)** | Automated + Staging (`IAT-04`) | `v2-s3 -> v1-compat` serves both legacy POSIX and S3 avatars (`200`); `v2-s3 -> v0` blocked cleanly unless S3->POSIX sync completes first | **Corrected in 04T.4 — Pending Gate B Authz** |
+
+### 6.2 Final Implementation-Readiness Gate Table (`Scope-by-Scope`)
+
+| Engineering Scope | Current Status (`WS04T.4`) | Readiness Decision | Required Corrections / Blocking Dependencies Before Implementation | Approver(s) Required (`Workstream 04S`) |
+|---|---|---|---|---|
+| **`WS04-006`** (`DBA-11` `62 -> 69` index doc fix) | **`Verified`** | **READY FOR DOC APPROVAL** | Zero blockers; decoupled from staging infra & `MediaAsset` index addition (note: if `MediaAsset` + `User.profileImage` index are added later in Gate B, inventory becomes `15` models / `75` indexes at PR close) | Documentation / Engineering + DBA Signoff |
+| **`WS04-005`** (S3 endpoint pre-URL grammar & `%ZZ` guard) | **`Verified`** | **READY FOR SCOPED CODING AUTHZ** | Implement pre-`new URL()` dot/separator/double-encoding guard + `decodeURIComponent` `try/catch` + adversarial tests | Owner Decision E (`SH-08`) + Engineering |
+| **`WS04-003` + `WS04T-008`** (`MediaAsset` outbox, RS CAS, dual-read, rollback) | **`Verified with correction`** | **READY ONCE 04T.4 CORRECTIONS INCLUDED** *(Runtime S3 unverified)* | Incorporate `User.profileImage` sparse index, strict RS-only assertion (reject non-tx standalone in prod), `S3 PUT` `30s` timeout + `2m` settle window, `v1-compat` safe rollback rule; live S3 test awaits `SBR-B4` | Owner Decision C (`SH-08`) + ICT + Engineering |
+| **`WS04-004`** (Redis `lua_eval` / verified `v7` limiter) | **`Verified with correction`** / **Provider `Unresolved`** | **READY FOR SCOPED CODING WITH `IAT-06` PROBE** *(Staging Blocked on `SBR-B7`)* | Reject bare `/pipeline`; implement startup/`IAT-06` capability probe (`EVAL` vs `v7 /multi-exec`), `AbortSignal.timeout`, zero `INCR` retries, NAT IP split, `PTTL < 0` fail-closed; live staging requires `SBR-B7` (`volatile-lru`) | Owner Decision D (`SH-08`) + Engineering + SecOps |
+| **`WS04-007` + `WS04T-009`** (Dependency peer & live audit) | **`Verified`** *(runtime)* / **Audit `Unresolved`** | **AUDIT GATE SPECIFIED — BLOCKED ON CONNECTED CI** | Keep `nodemailer@10.6.7` locked; run live connected `npm audit --omit=dev` cleanly during staging build (`WS04T-009`) | Engineering + SecOps (`SH-07`) |
+
+*(All Workstream 04S Owner Decisions **A–F** remain `NOT PROVIDED`, all named leads remain `UNASSIGNED`, and frozen baseline `6696093` remains untouched.)*
