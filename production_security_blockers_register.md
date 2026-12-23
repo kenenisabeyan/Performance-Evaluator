@@ -23,3 +23,11 @@
 3. **Unverified campus S3 compatibility:** Actual third-party S3 provider compatibility remains unverified until ASTU ICT provisions target S3 storage (`G-08`).
 4. **Reverse proxy forwarding headers:** Setting `TRUST_PROXY=true`, `TRUSTED_PROXY_COUNT`, and overwriting client forwarding headers in Nginx/LB remain ICT deployment responsibilities (`G-10`/`G-11`).
 5. **Pre-existing non-blocking lint warning:** `react-hooks/exhaustive-deps` warning remains documented in [components/ui/select.jsx](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/components/ui/select.jsx#L10).
+
+---
+
+## Workstream 04R Consolidated Staging Execution Cross-Reference (`2026-12-23`)
+To transition from Workstream 04's **`C — BLOCKED — INFRASTRUCTURE OR AUTHORIZATION NOT READY`** verdict to authorized staging verification without touching production MongoDB Atlas (`DEC-02` / `BLK-03`), all `25` actionable staging & institutional blockers (`SBR-A1` through `SBR-E5`, spanning Owner Authz, Campus ICT, Staging DBA, HR Policies, and Application Engineering caveats `WS04-003`–`007`) are mapped with unassigned office ownership, prerequisite sequence, and mandatory closure evidence in:
+- [workstream_04r_staging_blocker_resolution_plan.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04r_staging_blocker_resolution_plan.md)
+- [staging_institutional_execution_matrix.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/staging_institutional_execution_matrix.md)
+- [workstream_04r_execution_report.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04r_execution_report.md)
