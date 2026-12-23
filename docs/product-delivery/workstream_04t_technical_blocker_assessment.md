@@ -182,3 +182,137 @@ A single `git revert` is **unsafe and insufficient** for `WS04-003` (S3 avatar s
 - **Required Corrections:** Implement `MediaAsset` DB outbox/lease + RS transaction CAS (`optimisticConcurrency`/expected prev key); replace Redis REST pipeline with atomic Lua `EVAL` + `AbortSignal.timeout` + subcommand error check + NAT-safe policy & Redis `volatile-lru`; add pre-URL raw-path dot/separator validation before `new URL()` in `s3ObjectStorage.js`; design dual-read rollback & Replica-Set concurrency tests.
 - **Unresolved Assumptions:** Staging Redis REST server version/Lua `EVAL` support (`SBR-B7`); campus NAT concurrency density; S3 provider path-style compatibility (`SBR-B4`); connected `npm audit --omit=dev` output (`WS04T-009`).
 - **Final Implementation Prerequisites:** All corrections above incorporated into approved change specs + Workstream 04S Decisions **A–F** (`6/6` verified) + confirmed named ICT, DBA, SecOps, and Engineering leads (`UNASSIGNED` resolved).
+
+
+---
+
+## 8. Final Corrected Remediation Specifications (`Workstream 04T.3` — Baseline `76a7791` / Code `6696093`)
+
+**Workstream 04T.3 Gate Verdict:** **`A — ALL REMEDIATION DESIGNS READY FOR SCOPED AUTHORIZATION`**  
+*(Zero application source code, tests, dependencies, schemas, or databases were altered. Designs are ready for scoped engineering authorization strictly subject to Workstream 04S Owner Decisions A–F, named lead confirmations, and verified staging provider capabilities retained below.)*
+
+---
+
+### 8.1 `WS04-003` + `WS04T-008` — Complete `MediaAsset` Lifecycle Specification
+
+#### A. Proposed `MediaAsset` Collection Schema (`models/MediaAsset.js` — Additive; Requires `autoIndex: false` DBA Rollout)
+- `storageProvider`: `String`, enum `['object_storage', 'local_private']`, required.
+- `storageKey`: `String`, required, `unique: true` (format: `profiles/<uuid>.<ext>`).
+- `publicRoutePath`: `String`, required, `unique: true` (format: `/api/uploads/profiles/<uuid>.<ext>`).
+- `ownerUserId`: `ObjectId`, ref `'User'`, required.
+- `entityType`: `String`, enum `['user_profile']`, default `'user_profile'`.
+- `mimeType`: `String`, enum `['image/jpeg', 'image/png', 'image/webp']`, required.
+- `ext`: `String`, enum `['jpg', 'png', 'webp']`, required.
+- `sizeBytes`: `Number`, required (`1..2097152`).
+- `sha256`: `String`, required (64-hex digest).
+- `status`: `String`, enum `['staging', 'active', 'pending_delete', 'reclaimed', 'deleted']`, required, default `'staging'`.
+- `leaseExpiresAt`: `Date` (`null` once `active`; set to `now + 15 * 60_000` on `staging`).
+- `claimToken`: `String` (UUIDv4 fencing token held by active sweeper pass, default `null`).
+- `claimedUntil`: `Date` (sweeper claim expiration `now + 5 * 60_000`, default `null`).
+- `deleteAttempts`: `Number`, default `0`.
+- `nextRetryAt`: `Date`, default `null`.
+- `lastError`: `String` (sanitized max 300 chars, no secrets).
+- `activatedAt`, `deleteRequestedAt`, `deletedAt`: `Date`, default `null`.
+- `timestamps: true` (`createdAt`, `updatedAt`).
+- **Declared Indexes:** `{ storageKey: 1 }` (`unique`), `{ publicRoutePath: 1 }` (`unique`), `{ status: 1, leaseExpiresAt: 1 }`, `{ status: 1, nextRetryAt: 1, claimedUntil: 1 }`, `{ ownerUserId: 1, status: 1 }`.
+
+#### B. Monotonic State Machine & Critical Safety Invariant
+Allowed transitions ONLY (zero backward edges from `pending_delete` / `reclaimed` / `deleted` to `active`!):
+```text
+(create) ──► staging ──(RS Tx + Lease Check)──► active ──(RS Tx Replace / User Delete)──► pending_delete ──(Sweeper Fenced Delete)──► deleted
+                │                                                                                                     ▲
+                └──(Expired Lease: status='staging' & leaseExpiresAt<=now)──► reclaimed ──(Sweeper Fenced Delete)───┘
+```
+**Safety Invariant Proof:**
+1. **MongoDB + S3 do NOT form one ACID transaction.** Consistency rests on **staging lease pre-registration + Replica-Set CAS + monotonic non-reusable UUID keys**.
+2. **Pre-Upload Registration:** Create `MediaAsset` (`status: 'staging'`, `leaseExpiresAt: now + 15m`) *before* calling S3 `PUT`.
+3. **S3 `PUT` Outcome:** If `PUT` fails/times out, return `503` without modifying `User`; leave `staging` lease to expire or transition `staging -> reclaimed` cleanly on catch if confirmed absent/aborted.
+4. **Activation + CAS inside `withTransaction(session)` (`POST /api/new-user`, `PUT /api/employee/profile`):**
+   - Step 4a: Atomically CAS-promote `MediaAsset` **only if** `{ _id: newAsset._id, status: 'staging', leaseExpiresAt: { $gt: now } }` -> `{ status: 'active', activatedAt: now, leaseExpiresAt: null }`. If the sweeper already flipped an expired lease to `'reclaimed'`, `findOneAndUpdate` returns `null` and aborts the transaction **before** updating `User.profileImage`!
+   - Step 4b: On `PUT /api/employee/profile`, CAS-update `User` matching `{ _id: auth.user._id, profileImage: expectedPrevImage }`. Concurrent `Req2` fails CAS (`null` -> HTTP `409 Conflict` or clean retry rejection), aborts tx, and leaves `Req1`'s image intact while `Req2`'s `staging` row expires cleanly to `reclaimed`.
+   - Step 4c: If `expectedPrevImage` was `/api/uploads/profiles/<uuid>.<ext>` (or inside `DELETE /api/users/[id]`), transition the old `MediaAsset` inside the **same** transaction via `{ publicRoutePath: expectedPrevImage, status: 'active' } -> { status: 'pending_delete', deleteRequestedAt: now }`. Old asset becomes eligible for deletion **only after** `User.profileImage` reference removal commits in MongoDB!
+5. **Transaction Abort Recovery:** If MongoDB tx aborts, neither `User.profileImage` nor `MediaAsset.status = 'active'` commits; `catch` attempts immediate `staging -> reclaimed` cleanup, or if process crashes (`SIGTERM`/OOM) or DB blips, `staging.leaseExpiresAt` (`15m`) expires safely into sweeper reclamation.
+
+#### C. Fenced Idempotent Sweeper & Failure Reconciliation
+- **Claiming Work (`claimToken` Fencing):** Sweeper claims one batch record at a time via atomic `findOneAndUpdate`:
+  - Either `status === 'staging' && leaseExpiresAt <= now` (atomically transition `status` **from `'staging'` to `'reclaimed'` right inside the claim update!** + set `claimToken`, `claimedUntil = now + 5m`)
+  - Or `status in ['reclaimed', 'pending_delete'] && (nextRetryAt === null || nextRetryAt <= now) && (claimedUntil === null || claimedUntil <= now)` (set fresh `claimToken`, `claimedUntil = now + 5m`).
+- **Stale Worker & Race Protection:** Because `staging -> reclaimed` commits atomically in MongoDB *before* S3 deletion begins, no concurrent `withTransaction` (`staging -> active`) can ever promote that asset afterward. Before calling S3 `DELETE`, sweeper additionally asserts `!(await User.exists({ profileImage: doc.publicRoutePath }))`. Final DB completion matches `{ _id: doc._id, claimToken: myToken }` (`status -> 'deleted'`, `deletedAt: now`). A paused worker whose `claimedUntil` expired cannot overwrite a newer worker's `claimToken`.
+- **S3 Failure / Timeout / DB Outage Matrix:**
+  - `S3 DELETE` succeeds (`204`/`404`) -> DB write fails: `claimedUntil` expires in `5m`; next worker retries `S3 DELETE` idempotently (`404` -> success) and completes `deleted`.
+  - `S3 DELETE` times out (unknown outcome): Increment `deleteAttempts`, release `claimToken: null`, set `nextRetryAt = now + min(24h, 60s * 2^attempts)`; next pass retries idempotently.
+  - DB outage during sweep: Worker aborts pass cleanly without touching S3; existing `claimToken` expires safely.
+  - Unregistered legacy disk/S3 reconciliation: Out-of-band operator audit compares `MediaAsset` active/deleted registry against `User.distinct('profileImage')` and bucket/POSIX listings without relying on blind `24h` S3 timestamps.
+
+#### D. Legacy Local POSIX Coexistence
+- `GET /api/uploads/profiles/[filename]` keeps existing `/api/uploads/profiles/<uuid>.<ext>` URL contract:
+  1. Look up `MediaAsset.findOne({ publicRoutePath })`: if found and `status !== 'active'`, return `404` (never serve `staging`/`reclaimed`/`pending_delete`/`deleted`); if `active`, stream from `asset.storageProvider` (`S3ObjectStorageAdapter` or local POSIX).
+  2. If no `MediaAsset` exists (legacy Phase 03 uploads pre-feature), dual-read checks local `public/uploads/profiles/<filename>` (if `MEDIA_POSIX_READ_FALLBACK !== 'false'`), preserving `/image/astuLogo.png` defaults.
+
+---
+
+### 8.2 `WS04-004` — Exact Distributed Redis Rate-Limiting Contract
+
+- **Provider Capability Constraint:** Target campus Redis REST provider (`SBR-B7`) is unprovisioned and unverified. Implementation **MUST NOT** assume Lua `EVAL` works silently without `IAT-06` verification, and **MUST NEVER** silently fall back to bare non-atomic `/pipeline`!
+- **Explicit Atomic Modes (`REDIS_ATOMIC_MODE=lua_eval | multi_exec_v7`):**
+  1. **Mode A (`lua_eval` — Primary Verified Design):** Single REST `POST ${REDIS_REST_URL}` executing:
+     ```lua
+     local c = redis.call('INCR', KEYS[1])
+     if c == 1 or redis.call('PTTL', KEYS[1]) < 0 then
+       redis.call('PEXPIRE', KEYS[1], ARGV[1])
+     end
+     return {c, redis.call('PTTL', KEYS[1])}
+     ```
+     Handles newly created keys (`c == 1`), existing valid keys (`PTTL > 0`), and self-heals pre-existing `-1` keys atomically inside Redis's single-threaded Lua VM.
+  2. **Mode B (`multi_exec_v7` — Only If Provider Disables Lua `EVAL`):** Requires Redis **`>= 7.0`** verified at `IAT-06` and Upstash `/multi-exec` REST endpoint running `[["INCR", key], ["PEXPIRE", key, ms, "NX"], ["PTTL", key]]` inside `MULTI/EXEC`. If `/multi-exec` or Redis `7.0` is absent, **boot/health fail-closed** in `REDIS_STRICT_MODE=true`.
+- **Response Parsing, Timeout & Retry Guardrails:**
+  - Validate HTTP `res.ok`, inspect JSON response for top-level `error` OR any element `r?.error` (rejects HTTP `200 OK` partial errors!). If `pttl < 0` is ever observed outside Lua mode, throw immediately rather than returning a passing decision on an unexpiring key.
+  - Enforce `AbortSignal.timeout(Number(env.REDIS_TIMEOUT_MS || 2000))` on `fetchImpl`.
+  - **Zero automatic retries** on timeout or `5xx` (since `INCR` is non-idempotent).
+  - Under outage when `REDIS_STRICT_MODE=true` and `NODE_ENV=production`, return `{ allowed: false, remaining: 0, retryAfterSeconds: Math.ceil(windowMs / 1000), backend: 'redis_unavailable' }` (`429`) within `<= 2s` without exhausting Node workers or touching MongoDB/`bcrypt`.
+- **Route Ordering, Key Derivation, NAT Policy & Memory (`volatile-lru`):**
+  - Identifiers: IP via `extractTrustedClientIp(request)` (`TRUST_PROXY` + `TRUSTED_PROXY_COUNT`) + Account via `SHA-256(trim().toLowerCase())` (`getAccountRateLimitKey`) — zero raw emails stored in Redis.
+  - **Campus NAT-Safe Split:** Separate low per-account limits (`AUTH_*_ACCOUNT_MAX`, e.g., `5–10/15m`) from higher campus-NAT IP limits (`AUTH_LOGIN_IP_MAX`, `AUTH_REGISTER_IP_MAX`, configurable per ICT NAT concurrency) so one host/NAT does not lock out a whole campus while blocking credential stuffing.
+  - **`POST /api/auth/register`:** Validate & normalize email first -> enforce `checkDistributedRateLimit` (account SHA-256 key + NAT IP key, returning opaque `429`) **before** `User.findOne({ email })`.
+  - **`POST /api/auth/change-password`:** Enforce `await requireAuth()` **first** (validates JWT + `tokenVersion`), then run `checkDistributedRateLimit` (`auth:chgpw:uid:<sha256(userId)>` + IP) **before** `User.findById` / `comparePassword`.
+  - **Staging Redis Memory Prerequisite (`SBR-B7`):** Configure `maxmemory` + `maxmemory-policy volatile-lru` on staging/prod Redis so randomized fake-email key floods expire/evict under memory pressure rather than OOMing Redis writes.
+
+---
+
+### 8.3 `WS04-005` — Exact S3 Endpoint Validation Grammar & Regression Matrix
+
+- **Accepted Endpoint Grammar (`validateAndParseS3Endpoint`):**
+  - `endpoint`: trimmed non-empty string -> `scheme "://" host [":" port] [normalizedBasePath] ["/"]`
+  - `scheme`: `https` strictly (`http` permitted ONLY if host is `localhost` / `127.0.0.1` / `::1` / `[::1]` or `allowInsecureHttp` / `S3_ALLOW_INSECURE_HTTP === 'true'`).
+  - `userinfo` / `query` / `fragment`: **forbidden** (`user:pass@`, `?`, `#`).
+  - **Pre-`new URL()` Raw Inspection (Mandatory Fix for `/%2e%2e/x` Collapse):** Extract raw substring after `scheme://authority` **before** calling `new URL(...)` (so Node's WHATWG URL parser cannot silently resolve `/%2e%2e/x` -> `/x` first!). Reject if raw path contains:
+    - Literal `..` or `\`
+    - Encoded dots (`/%2e/i`), encoded separators (`/%2f/i`, `/%5c/i`), double-encoding (`/%25/i`), or malformed percent sequences (`/%(?![0-9a-fA-F]{2})/`)
+  - **Normalized Base Path Preservation:** Split raw pathname on `/`, verify zero `.` or `..` segments after `decodeURIComponent` inside `try/catch`, and re-encode via `encodeRfc3986` (`basePath = ''` or `'/seg1/seg2'`, no trailing slash). Preserves valid SigV4 `canonicalUri = ${basePath}/${encodeRfc3986(bucket)}/${encodedKeyPath}` and uses static non-secret `Error` strings across every throw.
+
+| Input Case | Expected Result | Canonical `basePath` / Error Message |
+|---|---|---|
+| `https://s3.astu.edu.et:9000/minio/epms/` | **PASS** | `basePath: "/minio/epms"` (port `9000`, trailing `/` stripped) |
+| `https://s3.local/tenant%20one/s3` | **PASS** | `basePath: "/tenant%20one/s3"` |
+| `https://s3.local` | **PASS** | `basePath: ""` |
+| `https://s3.local/bad%ZZ` | **REJECT (`Error`)** | `S3 endpoint base path contains invalid percent-encoding` *(no raw URL echoed)* |
+| `https://s3.local/tenant/../admin` | **REJECT (`Error`)** | `S3 endpoint base path contains invalid traversal segments` |
+| `https://s3.local/%2e%2e/x` | **REJECT (`Error`)** | `S3 endpoint base path contains invalid traversal segments` *(caught pre-`new URL`)* |
+| `https://s3.local/a%2fb` or `/a%5cb` | **REJECT (`Error`)** | `S3 endpoint base path contains invalid encoded separators` |
+| `https://s3.local/%252e%252e/x` | **REJECT (`Error`)** | `S3 endpoint base path contains prohibited double-encoding` |
+| `https://user:secret@s3.local/epms` | **REJECT (`Error`)** | `S3 endpoint must not contain embedded credentials` *(secret redacted)* |
+| `https://s3.local/epms?x=1` or `#frag` | **REJECT (`Error`)** | `S3 endpoint must not contain query parameters or fragments` |
+
+---
+
+### 8.4 Separated Rollback & Migration Architecture (`git revert` Is Insufficient)
+
+`git revert` alone reverts route code without reversing external S3 objects, active `MediaAsset` pointers, or Redis rate-limit keys — causing broken `404` avatars or stuck Redis keys. Execute strictly via **4 separated tracks**:
+
+1. **Avatar Migration & Rollback (`WS04-003`):**
+   - *Forward Migration Order:* (a) Deploy code supporting `MediaAsset` schema + **dual-read** (`MediaAsset` lookup -> S3/POSIX fallback) with `PROFILE_STORAGE_PROVIDER=local_private` & `MEDIA_SWEEP_ENABLED=false`; (b) DBA builds `5` `MediaAsset` indexes additively (`autoIndex: false`); (c) verify `IAT-04`; (d) switch new writes to `object_storage`; (e) run non-destructive backfill copying legacy `public/uploads/profiles/*` into S3 `profiles/*` + inserting `active` `MediaAsset` rows without deleting local copies; (f) enable `MEDIA_SWEEP_ENABLED=true` **only after** migration parity verified.
+   - *Mixed-Version & Rollback Procedure:* Keep **dual-read** in both N and N+1 app versions (`GET /api/uploads/profiles/[filename]` checks S3 + local POSIX); **rollback trigger** = elevated `503`/`404` on `/api/uploads/profiles/*` or failed `MediaAsset` tx -> set `MEDIA_SWEEP_ENABLED=false` -> switch `PROFILE_STORAGE_PROVIDER=local_private` (if RWX POSIX active) OR keep S3 read-fallback env active while reverting UI/route changes; **never purge S3 `profiles/` during rollback**. Verify `GET` parity on sample legacy + newly uploaded avatars.
+2. **Database Rollback:** `MediaAsset` is a purely additive collection; code rollback leaves `User.profileImage` intact cleanly and keeps `MediaAsset` rows dormant (`zero` destructive `dropCollection` during incident rollback).
+3. **Redis Scoped Cleanup (`WS04-004`):**
+   - **Rollback Trigger:** High `429` false positives, Lua `EVAL` unsupported errors, or stalled auth latency.
+   - **Recovery Procedure:** Roll back `REDIS_ATOMIC_MODE` / code cleanly; run a read-only `SCAN 0 MATCH "astu_rl:*" COUNT 500` pass inspecting **`PTTL` only** and deleting **solely** keys under `astu_rl:*` where `PTTL === -1` (never run `FLUSHDB` / `FLUSHALL` or broad pattern deletes so shared cache/session keys remain untouched!). Verify `0` `PTTL === -1` keys under `astu_rl:*` post-cleanup.
