@@ -43,6 +43,10 @@ yarn-error.log*
 # isolated dev private evidence storage (DEC-04)
 /storage
 
+# generated local profile uploads and test artifacts
+/public/uploads/profiles/*
+!/public/uploads/profiles/.gitkeep
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
