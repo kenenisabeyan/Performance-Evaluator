@@ -3,21 +3,49 @@ import User from '@/models/User';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
 import { getCorrelationId, recordAudit } from '@/lib/audit';
 import { validatePasswordStrength } from '@/lib/validation';
-import { checkRateLimit, getClientKey } from '@/lib/rateLimit';
+import {
+  checkDistributedRateLimit,
+  getAccountRateLimitKey,
+  getClientKey,
+  resolveRateLimitMax,
+} from '@/lib/rateLimit';
+
+const CHANGE_PASSWORD_WINDOW_MS = 15 * 60 * 1000;
 
 export async function POST(request) {
   try {
     const auth = await requireAuth();
     if (!auth.ok) return auth.response;
 
-    const rate = checkRateLimit(getClientKey(request, `chgpw:${auth.user._id}`), {
-      windowMs: 60_000,
-      max: 5,
+    const ipRate = await checkDistributedRateLimit(getClientKey(request, 'auth:chgpw'), {
+      windowMs: CHANGE_PASSWORD_WINDOW_MS,
+      max: resolveRateLimitMax(
+        process.env.AUTH_CHGPW_IP_MAX_ATTEMPTS ?? process.env.AUTH_CHGPW_MAX_ATTEMPTS,
+        30
+      ),
     });
-    if (!rate.allowed) {
+    if (!ipRate.allowed) {
       return NextResponse.json(
         { error: 'Too many password change attempts. Please try again later.' },
-        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+        { status: 429, headers: { 'Retry-After': String(ipRate.retryAfterSeconds) } }
+      );
+    }
+
+    const accountIdentifier = auth.user.email || String(auth.user._id);
+    const accountRate = await checkDistributedRateLimit(
+      getAccountRateLimitKey('auth:chgpw', accountIdentifier),
+      {
+        windowMs: CHANGE_PASSWORD_WINDOW_MS,
+        max: resolveRateLimitMax(
+          process.env.AUTH_CHGPW_ACCOUNT_MAX_ATTEMPTS ?? process.env.AUTH_CHGPW_MAX_ATTEMPTS,
+          5
+        ),
+      }
+    );
+    if (!accountRate.allowed) {
+      return NextResponse.json(
+        { error: 'Too many password change attempts. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(accountRate.retryAfterSeconds) } }
       );
     }
 

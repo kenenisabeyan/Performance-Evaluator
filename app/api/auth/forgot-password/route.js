@@ -9,6 +9,7 @@ import {
   extractTrustedClientIp,
   getAccountRateLimitKey,
   getClientKey,
+  resolveRateLimitMax,
 } from '@/lib/rateLimit';
 import { isValidEmail } from '@/lib/validation';
 import { sendPasswordResetEmail } from '@/lib/notifications/emailAdapter';
@@ -24,7 +25,10 @@ export async function POST(request) {
   try {
     const rl = await checkDistributedRateLimit(getClientKey(request, 'auth:forgot'), {
       windowMs: 15 * 60 * 1000,
-      max: Number(process.env.AUTH_FORGOT_MAX_ATTEMPTS || 10),
+      max: resolveRateLimitMax(
+        process.env.AUTH_FORGOT_IP_MAX_ATTEMPTS ?? process.env.AUTH_FORGOT_MAX_ATTEMPTS,
+        30
+      ),
     });
     if (!rl.allowed) {
       return NextResponse.json(
@@ -47,10 +51,9 @@ export async function POST(request) {
       getAccountRateLimitKey('auth:forgot', email),
       {
         windowMs: 15 * 60 * 1000,
-        max: Number(
-          process.env.AUTH_FORGOT_ACCOUNT_MAX_ATTEMPTS ||
-            process.env.AUTH_FORGOT_MAX_ATTEMPTS ||
-            5
+        max: resolveRateLimitMax(
+          process.env.AUTH_FORGOT_ACCOUNT_MAX_ATTEMPTS ?? process.env.AUTH_FORGOT_MAX_ATTEMPTS,
+          5
         ),
       }
     );

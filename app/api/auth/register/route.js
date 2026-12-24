@@ -9,7 +9,14 @@ import {
   sanitizeString,
   validatePasswordStrength,
 } from '@/lib/validation';
-import { checkRateLimit, getClientKey } from '@/lib/rateLimit';
+import {
+  checkDistributedRateLimit,
+  getAccountRateLimitKey,
+  getClientKey,
+  resolveRateLimitMax,
+} from '@/lib/rateLimit';
+
+const REGISTER_WINDOW_MS = 15 * 60 * 1000;
 
 async function generateUniqueEmployeeId() {
   const count = await User.countDocuments();
@@ -23,11 +30,17 @@ async function generateUniqueEmployeeId() {
 
 export async function POST(request) {
   try {
-    const rate = checkRateLimit(getClientKey(request, 'register'), { windowMs: 60_000, max: 10 });
-    if (!rate.allowed) {
+    const ipRate = await checkDistributedRateLimit(getClientKey(request, 'auth:register'), {
+      windowMs: REGISTER_WINDOW_MS,
+      max: resolveRateLimitMax(
+        process.env.AUTH_REGISTER_IP_MAX_ATTEMPTS ?? process.env.AUTH_REGISTER_MAX_ATTEMPTS,
+        30
+      ),
+    });
+    if (!ipRate.allowed) {
       return NextResponse.json(
         { error: 'Too many registration attempts. Please try again later.' },
-        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+        { status: 429, headers: { 'Retry-After': String(ipRate.retryAfterSeconds) } }
       );
     }
 
@@ -50,6 +63,24 @@ export async function POST(request) {
 
     if (!isValidEmail(email)) {
       return apiError(422, 'Invalid email format');
+    }
+
+    // Apply SHA-256 normalized-email throttle before role/DB checks to preserve anti-enumeration
+    const accountRate = await checkDistributedRateLimit(
+      getAccountRateLimitKey('auth:register', email),
+      {
+        windowMs: REGISTER_WINDOW_MS,
+        max: resolveRateLimitMax(
+          process.env.AUTH_REGISTER_ACCOUNT_MAX_ATTEMPTS ?? process.env.AUTH_REGISTER_MAX_ATTEMPTS,
+          5
+        ),
+      }
+    );
+    if (!accountRate.allowed) {
+      return NextResponse.json(
+        { error: 'Too many registration attempts. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(accountRate.retryAfterSeconds) } }
+      );
     }
 
     if (requestedRole !== undefined && requestedRole !== null && requestedRole !== 'employee') {

@@ -548,11 +548,16 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
 
     let redisCounter = 0;
     const fakeRedisFetch = async (url, init) => {
-      assert.ok(url.endsWith('/pipeline'));
+      assert.ok(!url.endsWith('/pipeline'), 'Must never use non-atomic /pipeline');
+      assert.equal(url, 'https://redis.internal');
       assert.equal(init.headers.Authorization, 'Bearer secret-redis-token');
+      const cmd = JSON.parse(init.body);
+      assert.equal(cmd[0], 'EVAL');
+      assert.equal(cmd[2], 1);
+      assert.equal(cmd[3], 'astu_rl:test:key');
       redisCounter += 1;
       return new Response(
-        JSON.stringify([{ result: redisCounter }, { result: 1 }, { result: 45000 }]),
+        JSON.stringify({ result: [redisCounter, 45000] }),
         { status: 200 }
       );
     };

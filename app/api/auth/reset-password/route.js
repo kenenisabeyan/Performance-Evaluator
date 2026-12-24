@@ -4,14 +4,17 @@ import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
 import PasswordResetToken from '@/models/PasswordResetToken';
 import { recordAudit, getCorrelationId } from '@/lib/audit';
-import { checkDistributedRateLimit, getClientKey } from '@/lib/rateLimit';
+import { checkDistributedRateLimit, getClientKey, resolveRateLimitMax } from '@/lib/rateLimit';
 import { validatePasswordStrength } from '@/lib/validation';
 
 export async function POST(request) {
   try {
     const rl = await checkDistributedRateLimit(getClientKey(request, 'auth:reset'), {
       windowMs: 15 * 60 * 1000,
-      max: Number(process.env.AUTH_RESET_MAX_ATTEMPTS || 15),
+      max: resolveRateLimitMax(
+        process.env.AUTH_RESET_IP_MAX_ATTEMPTS ?? process.env.AUTH_RESET_MAX_ATTEMPTS,
+        30
+      ),
     });
     if (!rl.allowed) {
       return NextResponse.json(

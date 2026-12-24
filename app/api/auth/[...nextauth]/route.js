@@ -5,6 +5,7 @@ import {
   checkDistributedRateLimit,
   getAccountRateLimitKey,
   getClientKey,
+  resolveRateLimitMax,
 } from '@/lib/rateLimit';
 
 const handler = NextAuth(authOptions);
@@ -48,7 +49,10 @@ export async function POST(request, context) {
     const ipKey = getClientKey(request, 'auth:login');
     const ipRl = await checkDistributedRateLimit(ipKey, {
       windowMs: 15 * 60 * 1000,
-      max: Number(process.env.AUTH_LOGIN_MAX_ATTEMPTS || 20),
+      max: resolveRateLimitMax(
+        process.env.AUTH_LOGIN_IP_MAX_ATTEMPTS ?? process.env.AUTH_LOGIN_MAX_ATTEMPTS,
+        60
+      ),
     });
 
     let acctRl = null;
@@ -57,10 +61,9 @@ export async function POST(request, context) {
       const accountKey = getAccountRateLimitKey('auth:login', normalizedEmail);
       acctRl = await checkDistributedRateLimit(accountKey, {
         windowMs: 15 * 60 * 1000,
-        max: Number(
-          process.env.AUTH_LOGIN_ACCOUNT_MAX_ATTEMPTS ||
-            process.env.AUTH_LOGIN_MAX_ATTEMPTS ||
-            10
+        max: resolveRateLimitMax(
+          process.env.AUTH_LOGIN_ACCOUNT_MAX_ATTEMPTS ?? process.env.AUTH_LOGIN_MAX_ATTEMPTS,
+          10
         ),
       });
     }
