@@ -23,6 +23,7 @@
 # misc
 .DS_Store
 *.pem
+*.key
 
 # debug
 npm-debug.log*
@@ -33,6 +34,9 @@ yarn-error.log*
 # env files - securely ignored
 .env
 .env.local
+.env.staging
+.env.staging.local
+.env.production
 .env.development.local
 .env.test.local
 .env.production.local
