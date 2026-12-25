@@ -24,8 +24,9 @@ export async function GET() {
     const hasManagedScope = Boolean(
       orgScope.isAdmin ||
         auth.user.role === 'team-leader' ||
-        orgScope.managedDeptIds.length > 0 ||
-        orgScope.effectiveTeamIds.length > 0
+        (orgScope.managedDepartmentIds?.length || 0) > 0 ||
+        (orgScope.managedTreeDeptIds?.length || 0) > 0 ||
+        (orgScope.effectiveTeamIds?.length || 0) > 0
     );
 
     return NextResponse.json({
