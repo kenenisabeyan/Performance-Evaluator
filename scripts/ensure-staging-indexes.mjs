@@ -9,15 +9,20 @@
  * - Refuses `mongodb+srv://` / `.mongodb.net` URIs unless `STAGING_INDEX_ALLOW_ATLAS=true`
  *   is also explicitly set.
  */
+import { register } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
-import {
-  deployDeclaredIndexesAdditively,
-  isLikelyProductionAtlasUri,
-} from '../lib/db/indexDeployment.js';
 
 dotenv.config({ path: '.env.local' });
 dotenv.config({ path: '.env' });
+
+function isLikelyAtlas(uriValue) {
+  const raw = String(uriValue || '').trim().toLowerCase();
+  if (!raw) return false;
+  return raw.startsWith('mongodb+srv://') || raw.includes('.mongodb.net');
+}
 
 const args = new Set(process.argv.slice(2));
 const applyMode = args.has('--apply') && !args.has('--dry-run');
@@ -28,7 +33,7 @@ if (!uri) {
   process.exit(2);
 }
 
-if (isLikelyProductionAtlasUri(uri) && process.env.STAGING_INDEX_ALLOW_ATLAS !== 'true') {
+if (isLikelyAtlas(uri) && process.env.STAGING_INDEX_ALLOW_ATLAS !== 'true') {
   console.error(
     'BLOCKED: Target URI resembles a MongoDB Atlas cluster. Production Atlas is excluded from staging index deployment.'
   );
@@ -41,6 +46,28 @@ if (applyMode && process.env.STAGING_INDEX_DEPLOY_CONFIRMED !== 'true') {
   );
   process.exit(2);
 }
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const rootHref = pathToFileURL(rootDir + path.sep).href;
+const aliasHookSource = `
+import fs from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+const rootHref = ${JSON.stringify(rootHref)};
+export async function resolve(specifier, context, nextResolve) {
+  if (specifier.startsWith('@/')) {
+    const base = fileURLToPath(new URL(specifier.slice(2), rootHref));
+    for (const c of [base, base + '.js', base + '.mjs']) {
+      if (fs.existsSync(c) && fs.statSync(c).isFile()) {
+        return { shortCircuit: true, url: pathToFileURL(c).href };
+      }
+    }
+  }
+  return nextResolve(specifier, context);
+}
+`;
+register(`data:text/javascript,${encodeURIComponent(aliasHookSource)}`);
+
+const { deployDeclaredIndexesAdditively } = await import('../lib/db/indexDeployment.js');
 
 try {
   await mongoose.connect(uri, {

@@ -4,8 +4,11 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import mongoose from 'mongoose';
+
+const execFileAsync = promisify(execFile);
 
 const MONGOD_PATH = 'C:\\Program Files\\MongoDB\\Server\\8.0\\bin\\mongod.exe';
 const TEST_PORT = 27041;
@@ -154,5 +157,58 @@ describe('Workstream 06 Pre-Staging: Additive 75-Index Deployment & Parity Verif
     const inspectAfter = await inspectDatabaseIndexes(db, ALL_SCHEMA_MODELS);
     assert.equal(inspectAfter.totalModels, 15);
     assert.equal(inspectAfter.totalPresent, 75);
+  });
+
+  it('3. Standalone ensure-staging-indexes CLI verifies parity, blocks Atlas, and requires confirmation for --apply', async () => {
+    const cliPath = path.resolve(process.cwd(), 'scripts', 'ensure-staging-indexes.mjs');
+
+    // Atlas URI is blocked cleanly (exit code 2)
+    await assert.rejects(
+      () =>
+        execFileAsync(process.execPath, [cliPath], {
+          env: {
+            ...process.env,
+            STAGING_MONGODB_URI: 'mongodb+srv://user:pass@cluster0.example.mongodb.net/epms',
+          },
+        }),
+      (err) => err.code === 2 && /Production Atlas is excluded/i.test(err.stderr)
+    );
+
+    // --apply without STAGING_INDEX_DEPLOY_CONFIRMED=true is blocked cleanly (exit code 2)
+    await assert.rejects(
+      () =>
+        execFileAsync(process.execPath, [cliPath, '--apply'], {
+          env: {
+            ...process.env,
+            STAGING_MONGODB_URI: TEST_URI,
+            STAGING_INDEX_DEPLOY_CONFIRMED: 'false',
+          },
+        }),
+      (err) => err.code === 2 && /STAGING_INDEX_DEPLOY_CONFIRMED=true/i.test(err.stderr)
+    );
+
+    // Dry-run and confirmed --apply against a fresh DB on the replica set reach 75/75 parity
+    const freshUri = `mongodb://127.0.0.1:${TEST_PORT}/astu_cli_fresh_test?replicaSet=rs0`;
+    const dryRes = await execFileAsync(process.execPath, [cliPath, '--dry-run'], {
+      env: { ...process.env, STAGING_MONGODB_URI: freshUri },
+    });
+    const dryJson = JSON.parse(dryRes.stdout);
+    assert.equal(dryJson.mode, 'dry_run');
+    assert.equal(dryJson.totalDeclaredIndexes, 75);
+    assert.equal(dryJson.totalMissing, 75);
+
+    const applyRes = await execFileAsync(process.execPath, [cliPath, '--apply'], {
+      env: {
+        ...process.env,
+        STAGING_MONGODB_URI: freshUri,
+        STAGING_INDEX_DEPLOY_CONFIRMED: 'true',
+      },
+    });
+    const applyJson = JSON.parse(applyRes.stdout);
+    assert.equal(applyJson.mode, 'apply_additive');
+    assert.equal(applyJson.createdCount, 75);
+    assert.equal(applyJson.totalPresent, 75);
+    assert.equal(applyJson.totalMissing, 0);
+    assert.equal(applyJson.parityVerified, true);
   });
 });
