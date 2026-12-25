@@ -89,7 +89,7 @@ export default function EvaluationReportsPage() {
 
       let unitMgmt = user.role === 'admin' || user.role === 'team-leader';
       try {
-        const scopeRes = await fetch('/api/evaluation-assignments/my?scope=managed&limit=1');
+        const scopeRes = await fetch('/api/profile');
         if (scopeRes.ok) {
           const scopeData = await scopeRes.json();
           if (scopeData?.actorScope?.hasManagedScope) unitMgmt = true;
@@ -103,7 +103,7 @@ export default function EvaluationReportsPage() {
         const cycRes = await fetch('/api/evaluation-cycles?limit=50');
         if (cycRes.ok) {
           const cycBody = await cycRes.json();
-          setCycles(cycBody.cycles || cycBody.data || []);
+          setCycles(cycBody.items || cycBody.cycles || cycBody.data || []);
         }
       } catch {
         // non-blocking

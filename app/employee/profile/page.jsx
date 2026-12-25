@@ -54,22 +54,22 @@ export default function EmployeeProfilePage() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8 py-4">
-      <div className="flex justify-between items-center border-b border-gray-200 pb-4">
-        <div>
+    <div className="max-w-6xl mx-auto space-y-8 py-4 min-w-0">
+      <div className="flex flex-wrap justify-between items-center gap-3 border-b border-gray-200 pb-4">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-gray-900">Employee Profile</h1>
           <p className="text-sm text-gray-500">Institutional identity and organizational assignment</p>
         </div>
         <Link
           href="/employee/employee_profile_edit"
-          className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition"
+          className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition shrink-0"
         >
           Edit Profile
         </Link>
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-8">
-        <div className="flex flex-col md:flex-row gap-8 items-start">
+      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:p-8">
+        <div className="flex flex-col md:flex-row gap-8 items-start min-w-0">
           <div className="flex-shrink-0 flex flex-col items-center">
             <div className="w-36 h-36 relative rounded-2xl border border-gray-200 overflow-hidden bg-gray-50">
               <Image
@@ -91,7 +91,7 @@ export default function EmployeeProfilePage() {
             </span>
           </div>
 
-          <div className="flex-1 w-full">
+          <div className="flex-1 w-full min-w-0">
             <h2 className="text-2xl font-bold text-gray-900">{user.fullName}</h2>
             <p className="text-indigo-600 font-medium mb-6">{user.position || "Staff Member"}</p>
 

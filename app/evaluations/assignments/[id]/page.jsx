@@ -48,9 +48,8 @@ export default function AssignmentDossierPage() {
     if (!silent) setLoading(true);
     setError('');
     try {
-      const [profRes, tplRes, assignRes, draftRes] = await Promise.all([
+      const [profRes, assignRes, draftRes] = await Promise.all([
         fetch('/api/profile'),
-        fetch('/api/evaluation-templates?limit=1'),
         fetch(`/api/evaluation-assignments/${assignmentId}`),
         fetch(`/api/evaluations?assignmentId=${assignmentId}&mine=true&schemaVersion=2`),
       ]);
@@ -61,7 +60,13 @@ export default function AssignmentDossierPage() {
       ]);
 
       setProfile(profData.user || null);
-      setCanManageUnit(tplRes.ok || profData.user?.role === 'admin' || profData.user?.role === 'team-leader');
+      setCanManageUnit(
+        Boolean(
+          profData?.actorScope?.hasManagedScope ||
+            profData.user?.role === 'admin' ||
+            profData.user?.role === 'team-leader'
+        )
+      );
 
       if (!assignRes.ok) {
         throw new Error(assignData?.error || 'You do not have permission to view this assignment');

@@ -21,9 +21,16 @@ import {
 
 export default function DashboardLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const pathname = usePathname();
 
-  const toggleSidebar = () => setSidebarOpen(!sidebarOpen);
+  const toggleSidebar = () => {
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setMobileDrawerOpen((prev) => !prev);
+    } else {
+      setSidebarOpen((prev) => !prev);
+    }
+  };
 
   const navLinks = [
     { name: "Profile", href: "/employee/profile", icon: User },
@@ -36,12 +43,24 @@ export default function DashboardLayout({ children }) {
   ];
 
   return (
-    <div className="flex min-h-screen bg-[#f8f9fa] font-sans text-slate-800">
+    <div className="flex min-h-screen bg-[#f8f9fa] font-sans text-slate-800 overflow-x-hidden">
+      {mobileDrawerOpen && (
+        <div
+          className="fixed inset-0 z-20 bg-black/40 md:hidden"
+          onClick={() => setMobileDrawerOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* Sidebar */}
       <aside
         className={`${
-          sidebarOpen ? "w-64" : "w-0 overflow-hidden"
-        } bg-white border-r border-gray-200 flex-shrink-0 transition-all duration-300 z-20`}
+          mobileDrawerOpen
+            ? "fixed inset-y-0 left-0 w-64 z-30 flex"
+            : "hidden"
+        } md:static md:z-20 ${
+          sidebarOpen ? "md:flex md:w-64" : "md:hidden"
+        } bg-white border-r border-gray-200 flex-shrink-0 flex-col transition-all duration-300`}
       >
         <div className="flex flex-col h-full">
           {/* Logo Area */}

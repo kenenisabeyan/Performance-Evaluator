@@ -33,9 +33,8 @@ export default function EvaluationsShell({ children }) {
     let active = true;
     async function loadNavContext() {
       try {
-        const [profRes, tplRes, ntfRes] = await Promise.all([
+        const [profRes, ntfRes] = await Promise.all([
           fetch('/api/profile'),
-          fetch('/api/evaluation-templates?limit=1'),
           fetch('/api/notifications?unreadOnly=true&limit=1'),
         ]);
         if (!active) return;
@@ -43,10 +42,7 @@ export default function EvaluationsShell({ children }) {
         if (profRes.ok) {
           const profData = await profRes.json();
           setProfile(profData.user || null);
-        }
-        // GET /api/evaluation-templates returns 200 for admin, team-leader, or delegated Department.manager/Team.leader
-        if (tplRes.ok) {
-          setHasUnitManagement(true);
+          setHasUnitManagement(Boolean(profData?.actorScope?.hasManagedScope));
         } else {
           setHasUnitManagement(false);
         }

@@ -23,6 +23,10 @@ export const metadata = {
     absolute: "ASTU Staff Performance Evaluator",
   },
   description: "ASTU Employee Management & Performance Evaluation System",
+  icons: {
+    icon: "/image/astuLogo.png",
+    shortcut: "/image/astuLogo.png",
+  },
 };
 
 export default function RootLayout({ children }) {
