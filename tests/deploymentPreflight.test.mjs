@@ -420,6 +420,7 @@ describe('Workstream 07A: Deployment Preflight & Fail-Closed Production Guards',
 
     const savedUri = process.env.MONGODB_URI;
     const savedStagingUri = process.env.STAGING_MONGODB_URI;
+    const savedNodeEnv = process.env.NODE_ENV;
     try {
       await new Promise((resolve, reject) => {
         const deadline = setTimeout(() => reject(new Error('mongod timeout')), 12000);
@@ -442,6 +443,7 @@ describe('Workstream 07A: Deployment Preflight & Fail-Closed Production Guards',
       delete globalThis.mongoose;
 
       const standaloneUri = `mongodb://127.0.0.1:${port}/astu_standalone_probe`;
+      process.env.NODE_ENV = 'production';
       process.env.MONGODB_URI = standaloneUri;
       process.env.STAGING_MONGODB_URI = standaloneUri;
 
@@ -454,16 +456,17 @@ describe('Workstream 07A: Deployment Preflight & Fail-Closed Production Guards',
         (err) => err instanceof TransactionRequiredError && err.status === 503
       );
 
-      // Verify inspectDatabaseIndexes is strictly read-only on live DB (0 indexes created)
+      // Verify inspectDatabaseIndexes is strictly read-only on live DB (0 collections/indexes created)
       const report = await inspectDatabaseIndexes(mongoose.connection.db);
       assert.equal(report.parityVerified, false);
       assert.equal(report.totalMissing, 75);
       const cols = await mongoose.connection.db.listCollections().toArray();
       assert.equal(cols.length, 0, 'Read-only probe must not create collections or indexes');
-
+    } finally {
       await mongoose.disconnect().catch(() => {});
       delete globalThis.mongoose;
-    } finally {
+      if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = savedNodeEnv;
       if (savedUri === undefined) delete process.env.MONGODB_URI;
       else process.env.MONGODB_URI = savedUri;
       if (savedStagingUri === undefined) delete process.env.STAGING_MONGODB_URI;
