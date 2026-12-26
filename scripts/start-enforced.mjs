@@ -27,12 +27,68 @@ for (const arg of rawArgs) {
   }
 }
 
+const normalizedTarget = String(target || 'auto').trim().toLowerCase();
+if (!['auto', 'staging', 'production'].includes(normalizedTarget)) {
+  console.error(
+    JSON.stringify(
+      {
+        status: 'STARTUP_BLOCKED_BY_PREFLIGHT',
+        target: normalizedTarget,
+        errors: [
+          {
+            code: 'ENV_DEPLOYMENT_TARGET_INVALID',
+            field: '--target',
+            message: 'Startup target must be "staging", "production", or "auto".',
+          },
+        ],
+        warnings: [],
+      },
+      null,
+      2
+    )
+  );
+  process.exit(1);
+}
+
+const envTargetRaw = String(process.env.DEPLOYMENT_TARGET || '').trim().toLowerCase();
+if (
+  (normalizedTarget === 'staging' || normalizedTarget === 'production') &&
+  envTargetRaw &&
+  envTargetRaw !== normalizedTarget
+) {
+  console.error(
+    JSON.stringify(
+      {
+        status: 'STARTUP_BLOCKED_BY_PREFLIGHT',
+        target: normalizedTarget,
+        errors: [
+          {
+            code: 'ENV_DEPLOYMENT_TARGET_MISMATCH',
+            field: 'DEPLOYMENT_TARGET',
+            message: `CLI --target=${normalizedTarget} conflicts with DEPLOYMENT_TARGET=${envTargetRaw}.`,
+          },
+        ],
+        warnings: [],
+      },
+      null,
+      2
+    )
+  );
+  process.exit(1);
+}
+
 const envForStart = {
   ...process.env,
   NODE_ENV: process.env.NODE_ENV || 'production',
+  ...(normalizedTarget === 'staging' || normalizedTarget === 'production'
+    ? { DEPLOYMENT_TARGET: normalizedTarget }
+    : {}),
 };
 
-const report = validateDeploymentEnvironment(envForStart, { target, requireSmtp });
+const report = validateDeploymentEnvironment(envForStart, {
+  target: normalizedTarget,
+  requireSmtp,
+});
 if (!report.ok) {
   console.error(
     JSON.stringify(

@@ -305,6 +305,17 @@ describe('Workstream 07A: Deployment Preflight & Fail-Closed Production Guards',
       }
     );
 
+    await assert.rejects(
+      () =>
+        execFileAsync(process.execPath, [startScriptPath, '--target=production'], {
+          env: {
+            PATH: process.env.PATH,
+            ...buildValidStagingEnv({ DEPLOYMENT_TARGET: 'staging' }),
+          },
+        }),
+      (err) => err.code === 1 && err.stderr.includes('ENV_DEPLOYMENT_TARGET_MISMATCH')
+    );
+
     // Direct Next.js boot bypass (NODE_ENV=production without start-enforced.mjs) must fail in instrumentation.js
     const savedEnv = { ...process.env };
     try {
