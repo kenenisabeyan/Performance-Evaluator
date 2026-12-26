@@ -5,16 +5,19 @@
  * Skipped during `next build` and `next dev` so local builds and development remain functional.
  */
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== 'nodejs') return;
-  if (process.env.NODE_ENV !== 'production') return;
-  if (process.env.NEXT_PHASE === 'phase-production-build') return;
-
-  const { validateDeploymentEnvironment } = await import('./lib/config/deploymentEnv.js');
-  const report = validateDeploymentEnvironment(process.env, { target: 'auto' });
-  if (!report.ok) {
-    const summaryCodes = report.errors.map((e) => `${e.code} (${e.field})`).join(', ');
-    throw new Error(
-      `[ASTU-EPMS Startup Gate] Blocked ${report.target} startup due to failed preflight: ${summaryCodes}`
-    );
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    if (
+      process.env.NODE_ENV === 'production' &&
+      process.env.NEXT_PHASE !== 'phase-production-build'
+    ) {
+      const { validateDeploymentEnvironment } = await import('./lib/config/deploymentEnv.js');
+      const report = validateDeploymentEnvironment(process.env, { target: 'auto' });
+      if (!report.ok) {
+        const summaryCodes = report.errors.map((e) => `${e.code} (${e.field})`).join(', ');
+        throw new Error(
+          `[ASTU-EPMS Startup Gate] Blocked ${report.target} startup due to failed preflight: ${summaryCodes}`
+        );
+      }
+    }
   }
 }
