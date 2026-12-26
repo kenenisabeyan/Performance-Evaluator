@@ -64,13 +64,21 @@ if (liveProbes && report.ok) {
     await mongoose.connect(uri, { serverSelectionTimeoutMS: 8000, autoIndex: false });
     const hello = await mongoose.connection.db.admin().command({ hello: 1 });
     const idxParity = await inspectDatabaseIndexes(mongoose.connection.db);
+    const hasReplicaSet = Boolean(hello?.setName);
+    const isWritablePrimary = Boolean(hello?.isWritablePrimary);
     probeResults.mongodb = {
-      ok: Boolean(hello?.setName && idxParity.parityVerified),
-      replicaSet: Boolean(hello?.setName),
+      ok: hasReplicaSet && isWritablePrimary && idxParity.parityVerified,
+      replicaSet: hasReplicaSet,
+      isWritablePrimary,
       totalPresentIndexes: idxParity.totalPresent,
       totalMissingIndexes: idxParity.totalMissing,
+      totalMismatchedIndexes: idxParity.totalMismatched,
+      totalExtraLegacyIndexes: idxParity.totalExtraLegacy,
       parityVerified: idxParity.parityVerified,
     };
+    if (!probeResults.mongodb.ok) {
+      output.ok = false;
+    }
   } catch (err) {
     probeResults.mongodb = { ok: false, error: err?.name || 'MongoError' };
     output.ok = false;

@@ -5,8 +5,12 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
-    "start": "next start",
-    "lint": "eslint app components lib models scripts next.config.mjs middleware.js",
+    "start": "node scripts/start-enforced.mjs",
+    "start:staging": "node scripts/start-enforced.mjs --target=staging",
+    "start:production": "node scripts/start-enforced.mjs --target=production",
+    "preflight:staging": "node scripts/staging-preflight.mjs --target=staging",
+    "preflight:production": "node scripts/staging-preflight.mjs --target=production",
+    "lint": "eslint app components lib models scripts next.config.mjs middleware.js instrumentation.js",
     "test": "node --import ./tests/register-alias.mjs --test tests/*.test.mjs",
     "migrate:phase02": "node --import ./tests/register-alias.mjs scripts/migrate-phase02.mjs"
   },

@@ -11,10 +11,14 @@ const { validateDeploymentEnvironment } = await import('@/lib/config/deploymentE
 const { getEvidenceStorageProvider, EvidenceValidationError } = await import('@/lib/storage/evidenceStorage');
 const { S3ObjectStorageAdapter } = await import('@/lib/storage/s3ObjectStorage');
 const { getEmailConfigStatus, sendTransactionalEmail } = await import('@/lib/notifications/emailAdapter');
+const { probeRedisRateLimitCapability } = await import('@/lib/rateLimit');
+const { register: runInstrumentationRegister } = await import('@/instrumentation');
 
 function buildValidStagingEnv(overrides = {}) {
   return {
     NODE_ENV: 'production',
+    STAGING_DEPLOYMENT_AUTHORIZED: 'true',
+    STAGING_AUTHORIZATION_REF: 'AUTH-04S-SIGNED-2026-12',
     STAGING_MONGODB_URI: 'mongodb://stgUser:stgPass@10.20.30.40:27017/astu_staging?replicaSet=rs0',
     NEXTAUTH_SECRET: 'StagingSuperRandomSecretValue32CharsMinimum!!',
     NEXTAUTH_URL: 'https://epms-staging.astu.edu.et',
@@ -194,5 +198,279 @@ describe('Workstream 07A: Deployment Preflight & Fail-Closed Production Guards',
         }),
       (err) => err.code === 1 && JSON.parse(err.stdout).ok === false
     );
+  });
+
+  it('7. Enforces written staging authorization, replica-set URI, low-entropy secrets, profile/AV/Redis HTTPS rules, and optional-vs-enabled SMTP', () => {
+    // Missing written staging authorization
+    const unauth = validateDeploymentEnvironment(
+      buildValidStagingEnv({
+        STAGING_DEPLOYMENT_AUTHORIZED: 'false',
+        STAGING_AUTHORIZATION_REF: '',
+      }),
+      { target: 'staging' }
+    );
+    assert.equal(unauth.ok, false);
+    assert.ok(unauth.errors.some((e) => e.code === 'ENV_STAGING_AUTHORIZATION_REQUIRED'));
+
+    // Placeholder authorization ref also rejected
+    const placeholderAuth = validateDeploymentEnvironment(
+      buildValidStagingEnv({
+        STAGING_DEPLOYMENT_AUTHORIZED: 'true',
+        STAGING_AUTHORIZATION_REF: 'TBD-replace-me',
+      }),
+      { target: 'staging' }
+    );
+    assert.equal(placeholderAuth.ok, false);
+    assert.ok(placeholderAuth.errors.some((e) => e.code === 'ENV_STAGING_AUTHORIZATION_REQUIRED'));
+
+    // Missing replicaSet= in non-SRV URI, repeated-char secrets, insecure Redis/AV webhook, ALLOW_LOCAL_PROFILE_STORAGE_IN_PROD
+    const badSecurity = validateDeploymentEnvironment(
+      buildValidStagingEnv({
+        STAGING_MONGODB_URI: 'mongodb://stgUser:stgPass@10.20.30.40:27017/astu_staging',
+        NEXTAUTH_SECRET: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        HEALTH_CHECK_TOKEN: 'bbbbbbbbbbbbbbbbbbbbbbbb',
+        ALLOW_LOCAL_PROFILE_STORAGE_IN_PROD: 'true',
+        REDIS_REST_URL: 'http://redis-staging.internal.astu.edu.et',
+        EVIDENCE_AV_MODE: 'http_webhook',
+        EVIDENCE_AV_WEBHOOK_URL: 'http://av.internal.astu.edu.et/scan',
+      }),
+      { target: 'staging' }
+    );
+    assert.equal(badSecurity.ok, false);
+    const badCodes = new Set(badSecurity.errors.map((e) => e.code));
+    assert.ok(badCodes.has('ENV_MONGODB_REPLICASET_REQUIRED'));
+    assert.ok(badCodes.has('ENV_WEAK_NEXTAUTH_SECRET'));
+    assert.ok(badCodes.has('ENV_WEAK_HEALTH_CHECK_TOKEN'));
+    assert.ok(badCodes.has('ENV_REDIS_URL_INSECURE'));
+    assert.ok(badCodes.has('ENV_AV_WEBHOOK_INSECURE'));
+    assert.ok(badCodes.has('ENV_UNSAFE_LOCAL_PROFILE_OVERRIDE'));
+
+    // SMTP disabled passes with warning when requireSmtp is false, fails when requireSmtp is true
+    const smtpDisabled = validateDeploymentEnvironment(
+      buildValidStagingEnv({
+        ENABLE_EMAIL_DELIVERY: 'false',
+        SMTP_HOST: '',
+        SMTP_PORT: '',
+        SMTP_FROM: '',
+      }),
+      { target: 'staging', requireSmtp: false }
+    );
+    assert.equal(smtpDisabled.ok, true);
+    assert.ok(smtpDisabled.warnings.some((w) => w.code === 'ENV_SMTP_DISABLED'));
+
+    const smtpRequired = validateDeploymentEnvironment(
+      buildValidStagingEnv({
+        ENABLE_EMAIL_DELIVERY: 'false',
+        SMTP_HOST: '',
+        SMTP_PORT: '',
+        SMTP_FROM: '',
+      }),
+      { target: 'staging', requireSmtp: true }
+    );
+    assert.equal(smtpRequired.ok, false);
+
+    // SMTP enabled with invalid port/from fails
+    const smtpBadConfig = validateDeploymentEnvironment(
+      buildValidStagingEnv({
+        ENABLE_EMAIL_DELIVERY: 'true',
+        SMTP_PORT: 'not-a-port',
+        SMTP_FROM: 'invalid-address',
+      }),
+      { target: 'staging' }
+    );
+    assert.equal(smtpBadConfig.ok, false);
+    assert.ok(smtpBadConfig.errors.some((e) => e.code === 'ENV_SMTP_INCOMPLETE'));
+  });
+
+  it('8. Enforces startup gate via scripts/start-enforced.mjs and instrumentation.js without blocking builds or leaking secrets', async () => {
+    const startScriptPath = path.resolve(process.cwd(), 'scripts', 'start-enforced.mjs');
+    const badEnv = buildValidStagingEnv({
+      STAGING_DEPLOYMENT_AUTHORIZED: 'false',
+      NEXTAUTH_SECRET: 'SuperSecretLeakCanaryValueNeverPrint12345!',
+    });
+
+    await assert.rejects(
+      () =>
+        execFileAsync(process.execPath, [startScriptPath, '--target=staging'], {
+          env: { PATH: process.env.PATH, ...badEnv },
+        }),
+      (err) => {
+        assert.equal(err.code, 1);
+        const combined = `${err.stdout || ''}\n${err.stderr || ''}`;
+        assert.ok(combined.includes('ENV_STAGING_AUTHORIZATION_REQUIRED'));
+        assert.ok(!combined.includes('SuperSecretLeakCanaryValueNeverPrint12345!'));
+        assert.ok(!combined.includes(badEnv.S3_SECRET_ACCESS_KEY));
+        assert.ok(!combined.includes(badEnv.REDIS_REST_TOKEN));
+        return true;
+      }
+    );
+
+    // Direct Next.js boot bypass (NODE_ENV=production without start-enforced.mjs) must fail in instrumentation.js
+    const savedEnv = { ...process.env };
+    try {
+      for (const key of Object.keys(process.env)) {
+        if (key !== 'PATH') delete process.env[key];
+      }
+
+      // 1) next build phase must stay allowed without staging credentials
+      process.env.NEXT_RUNTIME = 'nodejs';
+      process.env.NODE_ENV = 'production';
+      process.env.NEXT_PHASE = 'phase-production-build';
+      await runInstrumentationRegister();
+
+      // 2) development runtime must stay allowed
+      process.env.NEXT_PHASE = '';
+      process.env.NODE_ENV = 'development';
+      await runInstrumentationRegister();
+
+      // 3) production runtime missing authorization/config must throw without secret values
+      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, badEnv);
+      await assert.rejects(
+        () => runInstrumentationRegister(),
+        (err) => {
+          assert.ok(err.message.includes('[ASTU-EPMS Startup Gate]'));
+          assert.ok(err.message.includes('ENV_STAGING_AUTHORIZATION_REQUIRED'));
+          assert.ok(!err.message.includes('SuperSecretLeakCanaryValueNeverPrint12345!'));
+          return true;
+        }
+      );
+
+      // 4) authorized valid production/staging runtime passes cleanly
+      Object.assign(process.env, buildValidStagingEnv());
+      await runInstrumentationRegister();
+    } finally {
+      for (const key of Object.keys(process.env)) {
+        if (!(key in savedEnv)) delete process.env[key];
+      }
+      Object.assign(process.env, savedEnv);
+    }
+  });
+
+  it('9. Redis capability probe fails closed on HTTP 200 subcommand errors and request timeouts', async () => {
+    const cmdErrorRes = await probeRedisRateLimitCapability({
+      env: buildValidStagingEnv({ REDIS_ATOMIC_MODE: 'lua_eval' }),
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ error: 'ERR unknown command EVAL' }), { status: 200 }),
+      timeoutMs: 500,
+    });
+    assert.equal(cmdErrorRes.ok, false);
+    assert.equal(cmdErrorRes.reason, 'lua_eval_command_error');
+
+    const multiExecErrRes = await probeRedisRateLimitCapability({
+      env: buildValidStagingEnv({ REDIS_ATOMIC_MODE: 'multi_exec_v7' }),
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify([{ result: 'OK' }, { error: 'ERR syntax error' }, { result: 5000 }, { result: 1 }]),
+          { status: 200 }
+        ),
+      timeoutMs: 500,
+    });
+    assert.equal(multiExecErrRes.ok, false);
+    assert.equal(multiExecErrRes.reason, 'multi_exec_command_error');
+
+    const http = await import('node:http');
+    const server = http.createServer((_req, res) => {
+      // Intentionally delay longer than timeoutMs, cleaned up cleanly once aborted or timed out
+      const hold = setTimeout(() => {
+        if (!res.writableEnded) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ result: 'PONG' }));
+        }
+      }, 300);
+      _req.on('close', () => clearTimeout(hold));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const addr = server.address();
+      const timeoutRes = await probeRedisRateLimitCapability({
+        env: buildValidStagingEnv({
+          REDIS_REST_URL: `http://127.0.0.1:${addr.port}`,
+          REDIS_ATOMIC_MODE: 'lua_eval',
+        }),
+        timeoutMs: 50,
+      });
+      assert.equal(timeoutRes.ok, false);
+      assert.equal(timeoutRes.reason, 'REDIS_TIMEOUT');
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('10. Standalone MongoDB rejects requireTransaction and read-only preflight probe creates zero indexes', async (t) => {
+    const MONGOD_PATH = 'C:\\Program Files\\MongoDB\\Server\\8.0\\bin\\mongod.exe';
+    if (!fs.existsSync(MONGOD_PATH)) {
+      t.skip('Local mongod binary unavailable');
+      return;
+    }
+
+    const net = await import('node:net');
+    const os = await import('node:os');
+    const { spawn } = await import('node:child_process');
+    const mongoose = (await import('mongoose')).default;
+    const { inspectDatabaseIndexes } = await import('@/lib/db/indexDeployment');
+
+    const port = 27044;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'astu-preflight-standalone-'));
+    const proc = spawn(
+      MONGOD_PATH,
+      ['--port', String(port), '--dbpath', tempDir, '--bind_ip', '127.0.0.1'],
+      { stdio: 'ignore' }
+    );
+
+    const savedUri = process.env.MONGODB_URI;
+    const savedStagingUri = process.env.STAGING_MONGODB_URI;
+    try {
+      await new Promise((resolve, reject) => {
+        const deadline = setTimeout(() => reject(new Error('mongod timeout')), 12000);
+        const tryConn = () => {
+          const s = net.connect(port, '127.0.0.1');
+          s.on('connect', () => {
+            s.destroy();
+            clearTimeout(deadline);
+            resolve();
+          });
+          s.on('error', () => {
+            s.destroy();
+            setTimeout(tryConn, 150);
+          });
+        };
+        tryConn();
+      });
+
+      await mongoose.disconnect().catch(() => {});
+      delete globalThis.mongoose;
+
+      const standaloneUri = `mongodb://127.0.0.1:${port}/astu_standalone_probe`;
+      process.env.MONGODB_URI = standaloneUri;
+      process.env.STAGING_MONGODB_URI = standaloneUri;
+
+      // Fresh import after setting MONGODB_URI so lib/mongodb.js binds to standaloneUri
+      const mongoModUrl = new URL(`../lib/mongodb.js?standalonePort=${port}`, import.meta.url).href;
+      const { withTransaction, TransactionRequiredError } = await import(mongoModUrl);
+
+      await assert.rejects(
+        () => withTransaction(async () => 'never', { requireTransaction: true }),
+        (err) => err instanceof TransactionRequiredError && err.status === 503
+      );
+
+      // Verify inspectDatabaseIndexes is strictly read-only on live DB (0 indexes created)
+      const report = await inspectDatabaseIndexes(mongoose.connection.db);
+      assert.equal(report.parityVerified, false);
+      assert.equal(report.totalMissing, 75);
+      const cols = await mongoose.connection.db.listCollections().toArray();
+      assert.equal(cols.length, 0, 'Read-only probe must not create collections or indexes');
+
+      await mongoose.disconnect().catch(() => {});
+      delete globalThis.mongoose;
+    } finally {
+      if (savedUri === undefined) delete process.env.MONGODB_URI;
+      else process.env.MONGODB_URI = savedUri;
+      if (savedStagingUri === undefined) delete process.env.STAGING_MONGODB_URI;
+      else process.env.STAGING_MONGODB_URI = savedStagingUri;
+      proc.kill('SIGTERM');
+      await new Promise((r) => setTimeout(r, 600));
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 });
