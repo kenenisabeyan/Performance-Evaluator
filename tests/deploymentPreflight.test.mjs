@@ -456,12 +456,40 @@ describe('Workstream 07A: Deployment Preflight & Fail-Closed Production Guards',
         (err) => err instanceof TransactionRequiredError && err.status === 503
       );
 
-      // Verify inspectDatabaseIndexes is strictly read-only on live DB (0 collections/indexes created)
-      const report = await inspectDatabaseIndexes(mongoose.connection.db);
+      // Verify inspectDatabaseIndexes (and staging-preflight autoIndex:false, autoCreate:false) is strictly read-only
+      await mongoose.disconnect().catch(() => {});
+      delete globalThis.mongoose;
+      const readonlyUri = `mongodb://127.0.0.1:${port}/astu_readonly_probe`;
+      const roConn = await mongoose.connect(readonlyUri, {
+        serverSelectionTimeoutMS: 5000,
+        autoIndex: false,
+        autoCreate: false,
+      });
+      const report = await inspectDatabaseIndexes(roConn.connection.db);
       assert.equal(report.parityVerified, false);
       assert.equal(report.totalMissing, 75);
-      const cols = await mongoose.connection.db.listCollections().toArray();
+      const cols = await roConn.connection.db.listCollections().toArray();
       assert.equal(cols.length, 0, 'Read-only probe must not create collections or indexes');
+
+      // Verify staging-preflight CLI --live-probes fails safely even if standalone URI spoofs ?replicaSet=rs0
+      const cliPath = path.resolve(process.cwd(), 'scripts', 'staging-preflight.mjs');
+      const spoofedEnv = buildValidStagingEnv({
+        STAGING_MONGODB_URI: `mongodb://127.0.0.1:${port}/astu_readonly_probe?replicaSet=rs0`,
+        MONGODB_URI: `mongodb://127.0.0.1:${port}/astu_readonly_probe?replicaSet=rs0`,
+      });
+      await assert.rejects(
+        () =>
+          execFileAsync(process.execPath, [cliPath, '--target=staging', '--live-probes'], {
+            env: { PATH: process.env.PATH, ...spoofedEnv },
+            timeout: 20000,
+          }),
+        (err) => {
+          const parsed = JSON.parse(err.stdout);
+          return err.code === 1 && parsed.ok === false && parsed.liveProbes?.mongodb?.ok === false;
+        }
+      );
+      const colsAfterCli = await roConn.connection.db.listCollections().toArray();
+      assert.equal(colsAfterCli.length, 0, 'CLI live probe must not mutate DB');
     } finally {
       await mongoose.disconnect().catch(() => {});
       delete globalThis.mongoose;

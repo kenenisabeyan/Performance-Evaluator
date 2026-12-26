@@ -61,7 +61,11 @@ if (liveProbes && report.ok) {
     target === 'staging' ? process.env.STAGING_MONGODB_URI || process.env.MONGODB_URI : process.env.MONGODB_URI
   ).trim();
   try {
-    await mongoose.connect(uri, { serverSelectionTimeoutMS: 8000, autoIndex: false });
+    await mongoose.connect(uri, {
+      serverSelectionTimeoutMS: 8000,
+      autoIndex: false,
+      autoCreate: false,
+    });
     const hello = await mongoose.connection.db.admin().command({ hello: 1 });
     const idxParity = await inspectDatabaseIndexes(mongoose.connection.db);
     const hasReplicaSet = Boolean(hello?.setName);
