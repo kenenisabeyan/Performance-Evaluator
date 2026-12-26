@@ -12,7 +12,7 @@ const { getEvidenceStorageProvider, EvidenceValidationError } = await import('@/
 const { S3ObjectStorageAdapter } = await import('@/lib/storage/s3ObjectStorage');
 const { getEmailConfigStatus, sendTransactionalEmail } = await import('@/lib/notifications/emailAdapter');
 const { probeRedisRateLimitCapability } = await import('@/lib/rateLimit');
-const { register: runInstrumentationRegister } = await import('@/instrumentation');
+const { enforceStartupGate } = await import('@/instrumentation');
 
 function buildValidStagingEnv(overrides = {}) {
   return {
@@ -316,18 +316,18 @@ describe('Workstream 07A: Deployment Preflight & Fail-Closed Production Guards',
       process.env.NEXT_RUNTIME = 'nodejs';
       process.env.NODE_ENV = 'production';
       process.env.NEXT_PHASE = 'phase-production-build';
-      await runInstrumentationRegister();
+      await enforceStartupGate(process.env, { exitOnFailure: false });
 
       // 2) development runtime must stay allowed
       process.env.NEXT_PHASE = '';
       process.env.NODE_ENV = 'development';
-      await runInstrumentationRegister();
+      await enforceStartupGate(process.env, { exitOnFailure: false });
 
-      // 3) production runtime missing authorization/config must throw without secret values
+      // 3) production runtime missing authorization/config must fail closed without secret values
       process.env.NODE_ENV = 'production';
       Object.assign(process.env, badEnv);
       await assert.rejects(
-        () => runInstrumentationRegister(),
+        () => enforceStartupGate(process.env, { exitOnFailure: false }),
         (err) => {
           assert.ok(err.message.includes('[ASTU-EPMS Startup Gate]'));
           assert.ok(err.message.includes('ENV_STAGING_AUTHORIZATION_REQUIRED'));
@@ -338,7 +338,7 @@ describe('Workstream 07A: Deployment Preflight & Fail-Closed Production Guards',
 
       // 4) authorized valid production/staging runtime passes cleanly
       Object.assign(process.env, buildValidStagingEnv());
-      await runInstrumentationRegister();
+      await enforceStartupGate(process.env, { exitOnFailure: false });
     } finally {
       for (const key of Object.keys(process.env)) {
         if (!(key in savedEnv)) delete process.env[key];
