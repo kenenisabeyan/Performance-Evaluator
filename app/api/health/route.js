@@ -81,6 +81,7 @@ export async function GET(request) {
   const rateLimitStatus = getRateLimitBackendStatus();
 
   const storageProvider = process.env.EVIDENCE_STORAGE_PROVIDER || 'local_private';
+  const profileStorageProvider = process.env.PROFILE_STORAGE_PROVIDER || 'local_private';
   const avMode = process.env.EVIDENCE_AV_MODE || 'unconfigured_dev_stub';
 
   const payload = {
@@ -90,13 +91,19 @@ export async function GET(request) {
       state: dbStatus,
       pingOk,
       replicaSet,
+      autoIndexDisabled:
+        process.env.NODE_ENV === 'production' || process.env.MONGOOSE_AUTO_INDEX === 'false',
     },
     infrastructure: {
+      deploymentTarget: process.env.DEPLOYMENT_TARGET || null,
       evidenceStorageProvider: storageProvider,
+      profileStorageProvider,
       objectStorageConfigured: s3Status.configured,
       avMode,
       emailDelivery: emailStatus.mode,
       rateLimiter: rateLimitStatus.mode,
+      redisStrictMode: rateLimitStatus.strictMode,
+      redisAtomicMode: rateLimitStatus.atomicMode,
       hstsEnabled: String(process.env.ENABLE_HSTS || '').toLowerCase() === 'true',
     },
   };
