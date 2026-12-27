@@ -74,10 +74,11 @@ const requiredIgnorePatterns = [
 const missingIgnorePatterns = requiredIgnorePatterns.filter((p) => !gitignoreText.includes(p));
 
 const requiredFonts = [
-  'assets/fonts/NotoSans-Regular.ttf',
-  'assets/fonts/NotoSans-Bold.ttf',
-  'assets/fonts/NotoSansEthiopic-Regular.ttf',
-  'assets/fonts/NotoSansEthiopic-Bold.ttf',
+  'assets/fonts/NotoSans_400Regular.ttf',
+  'assets/fonts/NotoSans_700Bold.ttf',
+  'assets/fonts/NotoSansEthiopic_400Regular.ttf',
+  'assets/fonts/NotoSansEthiopic_700Bold.ttf',
+  'assets/fonts/OFL-1.1.txt',
 ];
 const missingFonts = requiredFonts.filter((rel) => {
   const p = path.join(rootDir, rel);
