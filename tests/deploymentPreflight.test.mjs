@@ -515,4 +515,60 @@ describe('Workstream 07A: Deployment Preflight & Fail-Closed Production Guards',
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
+
+  it('11. Phase G enforces separate production authorization, rejects reused staging approval, requires DB access & scopes, and enforces HSTS', () => {
+    const validProdEnv = buildValidStagingEnv({
+      STAGING_MONGODB_URI: '',
+      STAGING_DEPLOYMENT_AUTHORIZED: '',
+      STAGING_AUTHORIZATION_REF: '',
+      MONGODB_URI: 'mongodb+srv://prodApp:ProdPassWordSecret12@cluster0.example.mongodb.net/astu_prod?retryWrites=true&w=majority',
+      NEXTAUTH_URL: 'https://epms.astu.edu.et',
+      PRODUCTION_DEPLOYMENT_AUTHORIZED: 'true',
+      PRODUCTION_AUTHORIZATION_REF: 'ASTU-PROD-AUTH-2027-01',
+      PRODUCTION_DB_ACCESS_APPROVED: 'true',
+      PRODUCTION_MIGRATION_SCOPE: 'additive_indexes_only',
+      PRODUCTION_LAUNCH_SCOPE: 'pilot_cohort_v1',
+      ENABLE_HSTS: 'true',
+    });
+
+    const prodPass = validateDeploymentEnvironment(validProdEnv, { target: 'production', requireSmtp: true });
+    assert.equal(prodPass.ok, true);
+    assert.equal(prodPass.target, 'production');
+    assert.equal(prodPass.errors.length, 0);
+
+    // Missing separate prod auth, missing DB approval, missing scopes, and HSTS disabled must fail closed
+    const prodBlocked = validateDeploymentEnvironment(
+      {
+        ...validProdEnv,
+        PRODUCTION_DEPLOYMENT_AUTHORIZED: 'false',
+        PRODUCTION_AUTHORIZATION_REF: 'TBD-prod',
+        PRODUCTION_DB_ACCESS_APPROVED: 'false',
+        PRODUCTION_MIGRATION_SCOPE: '',
+        PRODUCTION_LAUNCH_SCOPE: '',
+        ENABLE_HSTS: 'false',
+      },
+      { target: 'production' }
+    );
+    assert.equal(prodBlocked.ok, false);
+    const prodErrCodes = new Set(prodBlocked.errors.map((e) => e.code));
+    assert.ok(prodErrCodes.has('ENV_PRODUCTION_AUTHORIZATION_REQUIRED'));
+    assert.ok(prodErrCodes.has('ENV_PRODUCTION_DB_ACCESS_UNAPPROVED'));
+    assert.ok(prodErrCodes.has('ENV_PRODUCTION_SCOPE_REQUIRED'));
+    assert.ok(prodErrCodes.has('ENV_HSTS_REQUIRED_IN_PROD'));
+
+    // Reusing staging authorization ref must never authorize production
+    const reusedStagingAuth = validateDeploymentEnvironment(
+      {
+        ...validProdEnv,
+        STAGING_DEPLOYMENT_AUTHORIZED: 'true',
+        STAGING_AUTHORIZATION_REF: 'AUTH-SHARED-REF-01',
+        PRODUCTION_AUTHORIZATION_REF: 'AUTH-SHARED-REF-01',
+      },
+      { target: 'production' }
+    );
+    assert.equal(reusedStagingAuth.ok, false);
+    assert.ok(
+      reusedStagingAuth.errors.some((e) => e.code === 'ENV_STAGING_AUTH_CANNOT_AUTHORIZE_PROD')
+    );
+  });
 });

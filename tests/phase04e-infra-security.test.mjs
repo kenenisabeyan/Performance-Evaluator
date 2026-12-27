@@ -205,7 +205,11 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
       const adminBody = await adminDetail.json();
       assert.equal(adminBody.database.state, 'connected');
       assert.equal(adminBody.database.pingOk, true);
+      assert.equal(typeof adminBody.database.autoIndexDisabled, 'boolean');
       assert.equal(adminBody.infrastructure.evidenceStorageProvider, 'local_private');
+      assert.equal(typeof adminBody.infrastructure.profileStorageProvider, 'string');
+      assert.equal(typeof adminBody.infrastructure.redisStrictMode, 'boolean');
+      assert.equal(typeof adminBody.infrastructure.redisAtomicMode, 'string');
 
       // Internal x-health-token allowed 200 without user session
       globalThis.__TEST_SESSION__ = null;

@@ -211,4 +211,72 @@ describe('Workstream 06 Pre-Staging: Additive 75-Index Deployment & Parity Verif
     assert.equal(applyJson.totalMissing, 0);
     assert.equal(applyJson.parityVerified, true);
   });
+
+  it('4. Production ensure-production-indexes CLI enforces separate production auth, DB approval, RS topology, and additive 75/75 parity', async () => {
+    const prodCliPath = path.resolve(process.cwd(), 'scripts', 'ensure-production-indexes.mjs');
+    const prodTestUri = `mongodb://127.0.0.1:${TEST_PORT}/astu_prod_cli_test?replicaSet=rs0`;
+
+    // Dry-run executes zero writes and inspects parity cleanly
+    const dryRes = await execFileAsync(process.execPath, [prodCliPath, '--dry-run'], {
+      env: { ...process.env, MONGODB_URI: prodTestUri },
+    });
+    const dryJson = JSON.parse(dryRes.stdout);
+    assert.equal(dryJson.mode, 'dry_run_production');
+    assert.equal(dryJson.replicaSet, true);
+    assert.equal(dryJson.isWritablePrimary, true);
+    assert.equal(dryJson.totalMissing, 75);
+
+    // --apply without full production authorizations fails closed (exit 2)
+    await assert.rejects(
+      () =>
+        execFileAsync(process.execPath, [prodCliPath, '--apply'], {
+          env: {
+            ...process.env,
+            MONGODB_URI: prodTestUri,
+            PRODUCTION_INDEX_DEPLOY_CONFIRMED: 'true',
+            PRODUCTION_DEPLOYMENT_AUTHORIZED: 'false',
+            PRODUCTION_DB_ACCESS_APPROVED: 'true',
+            PRODUCTION_AUTHORIZATION_REF: 'ASTU-PROD-AUTH-01',
+          },
+        }),
+      (err) => err.code === 2 && err.stderr.includes('PROD_INDEX_DEPLOY_NOT_AUTHORIZED')
+    );
+
+    // --apply reusing staging authorization ref fails closed (exit 2)
+    await assert.rejects(
+      () =>
+        execFileAsync(process.execPath, [prodCliPath, '--apply'], {
+          env: {
+            ...process.env,
+            MONGODB_URI: prodTestUri,
+            PRODUCTION_INDEX_DEPLOY_CONFIRMED: 'true',
+            PRODUCTION_DEPLOYMENT_AUTHORIZED: 'true',
+            PRODUCTION_DB_ACCESS_APPROVED: 'true',
+            STAGING_AUTHORIZATION_REF: 'SHARED-REF-1234',
+            PRODUCTION_AUTHORIZATION_REF: 'SHARED-REF-1234',
+          },
+        }),
+      (err) => err.code === 2 && err.stderr.includes('PROD_INDEX_DEPLOY_NOT_AUTHORIZED')
+    );
+
+    // --apply with distinct valid production auth reaches 75/75 additive parity cleanly
+    const applyRes = await execFileAsync(process.execPath, [prodCliPath, '--apply'], {
+      env: {
+        ...process.env,
+        MONGODB_URI: prodTestUri,
+        PRODUCTION_INDEX_DEPLOY_CONFIRMED: 'true',
+        PRODUCTION_DEPLOYMENT_AUTHORIZED: 'true',
+        PRODUCTION_DB_ACCESS_APPROVED: 'true',
+        STAGING_AUTHORIZATION_REF: 'ASTU-STG-REF-001',
+        PRODUCTION_AUTHORIZATION_REF: 'ASTU-PROD-REF-999',
+      },
+    });
+    const applyJson = JSON.parse(applyRes.stdout);
+    assert.equal(applyJson.ok, true);
+    assert.equal(applyJson.mode, 'apply_additive_production');
+    assert.equal(applyJson.createdCount, 75);
+    assert.equal(applyJson.totalPresent, 75);
+    assert.equal(applyJson.totalMissing, 0);
+    assert.equal(applyJson.parityVerified, true);
+  });
 });
