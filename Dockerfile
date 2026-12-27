@@ -10,13 +10,13 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # 1. Production-only dependency layer (no devDependencies, scripts disabled)
 FROM base AS prod-deps
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts \
+RUN npm ci --omit=dev --ignore-scripts --legacy-peer-deps \
   && npm cache clean --force
 
 # 2. Clean build stage (installs full deps cleanly solely to compile Next.js)
 FROM base AS builder
 COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts
+RUN npm ci --ignore-scripts --legacy-peer-deps
 COPY next.config.mjs postcss.config.mjs jsconfig.json components.json middleware.js instrumentation.js ./
 COPY app ./app
 COPY components ./components
