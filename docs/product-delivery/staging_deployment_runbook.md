@@ -38,3 +38,40 @@
    - Never run `dropCollection`, `dropIndex`, or `syncIndexes()` during an emergency rollback; `MediaAsset` and the `75` additive indexes are backward-compatible and non-destructive.
 3. **Redis Scoped Cleanup (`WS04-004`):**
    - Never run `FLUSHDB` or `FLUSHALL` on shared Redis. If rollback is triggered by malformed/unexpiring keys, scan only `astu_rl:*` keys (`SCAN 0 MATCH "astu_rl:*" COUNT 500`) and delete solely entries where `PTTL === -1`.
+
+---
+
+## Complete Production Launch Programme (Phases F–J)
+
+> **Governance Rule:** Staging approval (`STAGING_DEPLOYMENT_AUTHORIZED` / `STAGING_AUTHORIZATION_REF`) **never** authorizes production. Production operations require separate signed authorization (`PRODUCTION_DEPLOYMENT_AUTHORIZED=true`, distinct `PRODUCTION_AUTHORIZATION_REF`, `PRODUCTION_DB_ACCESS_APPROVED=true`, non-placeholder `PRODUCTION_MIGRATION_SCOPE`, `PRODUCTION_LAUNCH_SCOPE`, and `ENABLE_HSTS=true`).
+
+### Phase G — Separate Production Authorization Gate (All Required Before Phase H)
+1. **Written Production Authorization:** Signed Owner Decision approving production deployment (`PRODUCTION_DEPLOYMENT_AUTHORIZED=true` + distinct `PRODUCTION_AUTHORIZATION_REF`, never reused from staging).
+2. **Approved Production Database Access (`DEC-02`):** Signed DBA/Owner approval (`PRODUCTION_DB_ACCESS_APPROVED=true`) after passing `inspect-atlas-readonly.mjs` + isolated backup restoration (`G-04`, `G-05`).
+3. **Approved Data Migration Scope (`PRODUCTION_MIGRATION_SCOPE`):** Explicit scope limited to additive schema indexes unless separate versioned migration approval exists.
+4. **Approved User Population & Launch Scope (`PRODUCTION_LAUNCH_SCOPE`):** Written cohort definition (e.g., pilot unit(s) or full ASTU campus) + confirmed `REQ-01`–`REQ-17` policies (`HR-DEC-01`–`17`, `DEC-08`).
+5. **Approved Operational Support & Rollback Authority:** Named Service Continuity, Primary DBA, SecOps Responder, and Application Lead with halt/revoke/rollback powers.
+6. **Final Institutional Acceptance:** Signed Pilot Exit (`G-12`) / Pre-Launch UAT + HR sign-off on bilingual `REQ-14` transcript layout (`G-12`).
+
+### Phase H — Executable 15-Step Production Deployment Sequence
+| Step | Exact Action / Command | Pass Criteria | Explicit **STOP** Condition |
+|---|---|---|---|
+| **1** | Freeze approved release tag & confirm commit (`git rev-parse HEAD`). | Exact approved release SHA checked out. | **STOP** if unapproved commit or local diff. |
+| **2** | Verify source integrity & clean tree (`git status --short`). | Empty working tree; zero untracked build/secret files. | **STOP** if dirty tree or modified lockfile/config. |
+| **3** | Clean install & connected security audit (`npm ci --ignore-scripts && npm audit --omit=dev`). | `0` unmitigated Critical/High vulnerabilities. | **STOP** on offline failure or unmitigated Critical/High CVEs. |
+| **4** | Validate production env contract (`npm run preflight:production -- --require-smtp`). | Exit `0` (`"ok": true`), `ENV_PRODUCTION_AUTHORIZATION_REQUIRED` / `ENV_HSTS_REQUIRED_IN_PROD` satisfied. | **STOP** on exit `1`, staging ref reuse, or missing scope. |
+| **5** | Verify production infrastructure (HTTPS proxy/TLS, S3 private bucket, Redis `>=7`/Lua, AV daemon, SMTP relay, PITR backup). | All Phase F components verified live with private/TLS endpoints. | **STOP** if any service is local/stub/unencrypted/shared with staging. |
+| **6** | Verify fresh pre-deploy DB backup & PITR status (`IAT-03` / `G-05`). | Fresh pre-change snapshot ID + tested isolated restore proof recorded. | **STOP** if backup/restore proof is missing or stale. |
+| **7** | Inspect production DB indexes read-only (`node scripts/ensure-production-indexes.mjs --dry-run`). | Clean JSON: `replicaSet: true`, `totalModels: 15`, `totalDeclaredIndexes: 75`, `totalMismatched: 0`. | **STOP** if standalone, mismatch `> 0`, or Atlas `DEC-02` unapproved. |
+| **8** | Execute authorized additive index build (`PRODUCTION_INDEX_DEPLOY_CONFIRMED=true node scripts/ensure-production-indexes.mjs --apply`). | `parityVerified: true`, `totalPresent: 75`, `totalMissing: 0`, existing legacy indexes preserved. | **STOP** on write/duplicate error; never run `syncIndexes()`. |
+| **9** | Build & deploy production host (`npm run build && npm run start:production`). | `next build` exits `0` (`86/86` routes); `start-enforced.mjs` starts server cleanly. | **STOP** if preflight blocks or build fails. |
+| **10** | Verify enforced boot guard active (`instrumentation.js` logs `0` `[ASTU-EPMS Startup Gate]` errors on start). | Server binds cleanly only after passing `validateDeploymentEnvironment`. | **STOP** if boot guard bypassed or suppressed. |
+| **11** | Verify health & monitoring (`GET /api/health?probe=live` = `200`; `/api/health?detail=full` = `401` unauth / `200` w/ `x-health-token`). | `replicaSet: true`, `autoIndexDisabled: true`, `profileStorageProvider: "object_storage"`, `redisStrictMode: true`, `hstsEnabled: true`. | **STOP** on `503`, token bypass, or false component status. |
+| **12** | Execute production smoke tests (login, logout, password reset/change, health alerts). | HTTPS login cookies `__Secure-next-auth.session-token`, clean logs without secrets. | **STOP** on HTTP `5xx`, session cookie errors, or secret log leakage. |
+| **13** | Verify all 3 role permissions & SoD (`admin`, `team-leader`, `employee`, delegated org scope). | Cross-unit IDOR & self-approval return `403`. | **STOP** on any RBAC/SoD boundary bypass. |
+| **14** | Verify live S3 (`MediaAsset` avatar + private evidence), Redis `429`, AV (`clean`/EICAR/`503`), and SMTP email delivery. | All 4 integrations pass live without error spikes. | **STOP** if public S3 URL succeeds, EICAR passes, or Redis fails open. |
+| **15** | Archive immutable deployment evidence packet (URL, SHA, preflight/index/audit JSON, backup ID, sign-offs). | Complete deployment record signed off by Engineering, ICT, DBA, SecOps, Owner. | **STOP** promotion to pilot/general rollout until archived. |
+
+### Phase I — Controlled Pilot Safeguards & Phase J — Official Launch Gates
+- **Controlled Pilot (`Phase I`):** Restricted strictly to ASTU-written authorized cohort (`[TBD by SH-01/SH-02/SH-08]`). Must define synthetic vs approved live cohort separation, onboarding/training schedule, `L1` HR + `L2/L3` ICT/Eng support SLA, fixed monitoring window, institutionally approved completion/accuracy metrics, `P0` immediate-halt / `P1` fix-before-advance severity gates, and explicit rollback triggers (`5xx` spike, SoD breach, data/index mismatch, or backup/storage outage). Zero hardcoded dates, cohorts, or thresholds may be invented.
+- **Official Production Launch (`Phase J`):** Requires signed Phase I Pilot acceptance, `0` open Critical/High defects, verified security & backup restore parity, signed `REQ-01`–`REQ-17` HR/business acceptance, ready support runbooks, tested rollback path (`v1-compat` avatar dual-read + `MEDIA_SWEEP_ENABLED=false`), and formal Owner Go-Live Authorization recording official production URL, commit SHA, launch date, scope, and named ops leads.
