@@ -333,7 +333,7 @@ export default function AssignmentDossierPage() {
               <span className="text-gray-500">Position:</span>
               <span className="font-semibold">{assignment.orgSnapshot?.position || '-'}</span>
             </div>
-            <p className="text-[11px] text-gray-400 pt-2 border-t border-gray-100">
+            <p className="text-[11px] text-slate-600 pt-2 border-t border-gray-100">
               Historical `orgSnapshot` remains immutable even if the employee transfers departments mid-cycle.
             </p>
           </CardContent>

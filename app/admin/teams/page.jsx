@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Layers, Plus, Search, Edit3, Power, AlertCircle, CheckCircle2, X } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 
@@ -28,6 +28,29 @@ export default function AdminTeamsPage() {
     members: [],
     isActive: true,
   })
+  const lastTriggerRef = useRef(null)
+  const firstInputRef = useRef(null)
+
+  const closeModal = useCallback(() => {
+    setModalOpen(false)
+    const prev = lastTriggerRef.current
+    if (prev && typeof prev.focus === 'function') {
+      requestAnimationFrame(() => prev.focus())
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!modalOpen) return undefined
+    requestAnimationFrame(() => firstInputRef.current?.focus())
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        closeModal()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [modalOpen, closeModal])
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -74,6 +97,7 @@ export default function AdminTeamsPage() {
   }, [teams, departmentFilter, search])
 
   const openCreate = () => {
+    lastTriggerRef.current = document.activeElement
     setEditingTeam(null)
     setFormState({
       name: '',
@@ -88,6 +112,7 @@ export default function AdminTeamsPage() {
   }
 
   const openEdit = (team) => {
+    lastTriggerRef.current = document.activeElement
     setEditingTeam(team)
     setFormState({
       name: team.name || '',
@@ -203,9 +228,10 @@ export default function AdminTeamsPage() {
 
       <Card className="p-4 bg-white border border-gray-200 rounded-2xl flex flex-col md:flex-row md:items-center gap-3">
         <div className="flex items-center border border-gray-300 rounded-lg px-3 py-2 bg-white flex-1">
-          <Search className="w-4 h-4 text-gray-400 mr-2" />
+          <Search className="w-4 h-4 text-gray-500 mr-2" />
           <input
             type="text"
+            aria-label="Search teams"
             placeholder="Search team name, code, or unit..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -213,6 +239,7 @@ export default function AdminTeamsPage() {
           />
         </div>
         <select
+          aria-label="Filter by organizational unit"
           value={departmentFilter}
           onChange={(e) => setDepartmentFilter(e.target.value)}
           className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
@@ -300,21 +327,33 @@ export default function AdminTeamsPage() {
       </Card>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="team-modal-title"
+        >
           <Card className="w-full max-w-2xl p-6 bg-white rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-gray-900">
+              <h2 id="team-modal-title" className="text-lg font-bold text-gray-900">
                 {editingTeam ? `Edit Team: ${editingTeam.name}` : 'Create New Team'}
               </h2>
-              <button type="button" onClick={() => setModalOpen(false)} className="p-1 text-gray-500">
+              <button
+                type="button"
+                aria-label="Close team dialog"
+                onClick={closeModal}
+                className="p-1 text-gray-600 hover:text-gray-900 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleSave} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Team Name *</label>
+                  <label htmlFor="team-name-input" className="block text-xs font-semibold text-gray-700 mb-1">Team Name *</label>
                   <input
+                    ref={firstInputRef}
+                    id="team-name-input"
                     type="text"
                     required
                     value={formState.name}
@@ -323,8 +362,9 @@ export default function AdminTeamsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Team Code</label>
+                  <label htmlFor="team-code-input" className="block text-xs font-semibold text-gray-700 mb-1">Team Code</label>
                   <input
+                    id="team-code-input"
                     type="text"
                     value={formState.code}
                     onChange={(e) => setFormState((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
@@ -332,8 +372,9 @@ export default function AdminTeamsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Organizational Unit *</label>
+                  <label htmlFor="team-dept-select" className="block text-xs font-semibold text-gray-700 mb-1">Organizational Unit *</label>
                   <select
+                    id="team-dept-select"
                     required
                     value={formState.department}
                     onChange={(e) => setFormState((p) => ({ ...p, department: e.target.value }))}
@@ -346,8 +387,9 @@ export default function AdminTeamsPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Team Leader</label>
+                  <label htmlFor="team-leader-select" className="block text-xs font-semibold text-gray-700 mb-1">Team Leader</label>
                   <select
+                    id="team-leader-select"
                     value={formState.leader}
                     onChange={(e) => setFormState((p) => ({ ...p, leader: e.target.value }))}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
@@ -363,8 +405,9 @@ export default function AdminTeamsPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Description</label>
+                <label htmlFor="team-desc-input" className="block text-xs font-semibold text-gray-700 mb-1">Description</label>
                 <textarea
+                  id="team-desc-input"
                   rows={2}
                   value={formState.description}
                   onChange={(e) => setFormState((p) => ({ ...p, description: e.target.value }))}

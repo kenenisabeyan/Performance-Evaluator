@@ -107,27 +107,30 @@ export default function Login() {
 
                 <div className="space-y-3">
                   <button
+                    type="button"
                     onClick={() => setSelectedPortal('admin')}
-                    className="w-full flex items-center justify-between p-4 bg-[#f8fafc] hover:bg-[#f1f5f9] border border-gray-100 rounded-xl transition-all hover:shadow-sm text-left group"
+                    className="w-full flex items-center justify-between p-4 bg-[#f8fafc] hover:bg-[#f1f5f9] border border-gray-100 rounded-xl transition-all hover:shadow-sm text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
                   >
                     <span className="font-semibold text-gray-800">Admin Portal</span>
-                    <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-gray-600 group-hover:translate-x-1 transition-all" />
+                    <ArrowRight className="w-5 h-5 text-gray-500 group-hover:text-gray-700 group-hover:translate-x-1 transition-all" />
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => setSelectedPortal('team-leader')}
-                    className="w-full flex items-center justify-between p-4 bg-[#f8fafc] hover:bg-[#f1f5f9] border border-gray-100 rounded-xl transition-all hover:shadow-sm text-left group"
+                    className="w-full flex items-center justify-between p-4 bg-[#f8fafc] hover:bg-[#f1f5f9] border border-gray-100 rounded-xl transition-all hover:shadow-sm text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
                   >
                     <span className="font-semibold text-gray-800">Team Leader Portal</span>
-                    <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-gray-600 group-hover:translate-x-1 transition-all" />
+                    <ArrowRight className="w-5 h-5 text-gray-500 group-hover:text-gray-700 group-hover:translate-x-1 transition-all" />
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => setSelectedPortal('employee')}
-                    className="w-full flex items-center justify-between p-4 bg-[#f8fafc] hover:bg-[#f1f5f9] border border-gray-100 rounded-xl transition-all hover:shadow-sm text-left group"
+                    className="w-full flex items-center justify-between p-4 bg-[#f8fafc] hover:bg-[#f1f5f9] border border-gray-100 rounded-xl transition-all hover:shadow-sm text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
                   >
                     <span className="font-semibold text-gray-800">Employee Portal</span>
-                    <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-gray-600 group-hover:translate-x-1 transition-all" />
+                    <ArrowRight className="w-5 h-5 text-gray-500 group-hover:text-gray-700 group-hover:translate-x-1 transition-all" />
                   </button>
                 </div>
 
@@ -142,15 +145,16 @@ export default function Login() {
               </div>
             ) : (
               <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-                <button 
+                <button
+                  type="button"
                   onClick={() => setSelectedPortal(null)}
-                  className="mb-6 flex items-center text-sm font-medium text-gray-500 hover:text-indigo-600 transition-colors"
+                  className="mb-6 flex items-center text-sm font-medium text-slate-600 hover:text-indigo-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded"
                 >
                   <ChevronLeft className="w-4 h-4 mr-1" /> Back to portals
                 </button>
                 
                 {error && (
-                  <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm mb-4">
+                  <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm mb-4" role="alert">
                     {error}
                   </div>
                 )}
@@ -158,6 +162,7 @@ export default function Login() {
                 <form className="space-y-4" onSubmit={handleSubmit}>
                   <div className="relative">
                     <Input
+                      id="login-email"
                       type="email"
                       name="email"
                       disabled={pending}
@@ -167,13 +172,17 @@ export default function Login() {
                       className="peer h-12 px-5 bg-gray-50 border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 rounded-full transition-all"
                       required
                     />
-                    <label className="absolute left-4 -top-2.5 bg-white px-1 text-gray-500 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-gray-400 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-600 peer-focus:text-sm">
+                    <label
+                      htmlFor="login-email"
+                      className="absolute left-4 -top-2.5 bg-white px-1 text-slate-600 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-slate-600 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-700 peer-focus:text-sm"
+                    >
                       Email
                     </label>
                   </div>
 
                   <div className="relative">
                     <Input
+                      id="login-password"
                       type="password"
                       name="password"
                       disabled={pending}
@@ -183,7 +192,10 @@ export default function Login() {
                       className="peer h-12 px-5 bg-gray-50 border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 rounded-full transition-all"
                       required
                     />
-                    <label className="absolute left-4 -top-2.5 bg-white px-1 text-gray-500 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-gray-400 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-600 peer-focus:text-sm">
+                    <label
+                      htmlFor="login-password"
+                      className="absolute left-4 -top-2.5 bg-white px-1 text-slate-600 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-slate-600 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-700 peer-focus:text-sm"
+                    >
                       Password
                     </label>
                   </div>

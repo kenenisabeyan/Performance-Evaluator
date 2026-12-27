@@ -72,9 +72,10 @@ export default function AdminAuditLogsPage() {
 
       <Card className="p-4 bg-white border border-gray-200 rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="flex items-center border border-gray-300 rounded-lg px-3 py-2 bg-white">
-          <Search className="w-4 h-4 text-gray-400 mr-2" />
+          <Search className="w-4 h-4 text-gray-500 mr-2" />
           <input
             type="text"
+            aria-label="Filter by audit action"
             placeholder="Filter by action (e.g. USER_UPDATED)"
             value={filters.action}
             onChange={(e) => updateFilter('action', e.target.value)}
@@ -82,6 +83,7 @@ export default function AdminAuditLogsPage() {
           />
         </div>
         <select
+          aria-label="Filter by target entity"
           value={filters.targetEntity}
           onChange={(e) => updateFilter('targetEntity', e.target.value)}
           className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
@@ -199,11 +201,24 @@ export default function AdminAuditLogsPage() {
       </Card>
 
       {selectedLog && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="audit-log-modal-title"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setSelectedLog(null)
+          }}
+        >
           <Card className="w-full max-w-2xl p-6 bg-white rounded-2xl shadow-xl max-h-[85vh] overflow-y-auto space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-gray-900 font-mono">{selectedLog.action}</h2>
-              <button type="button" onClick={() => setSelectedLog(null)} className="p-1 text-gray-500">
+              <h2 id="audit-log-modal-title" className="text-lg font-bold text-gray-900 font-mono">{selectedLog.action}</h2>
+              <button
+                type="button"
+                aria-label="Close audit log details"
+                onClick={() => setSelectedLog(null)}
+                className="p-1 text-gray-600 hover:text-gray-900 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>

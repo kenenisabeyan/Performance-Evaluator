@@ -227,7 +227,7 @@ export default function EvaluationsShell({ children }) {
           />
         )}
 
-        <main className="flex-1 p-4 sm:p-6 md:p-8 md:ml-64 w-full min-w-0">
+        <main className="flex-1 p-4 sm:p-6 md:p-8 md:ml-64 min-w-0 max-w-full overflow-x-hidden">
           {children}
         </main>
       </div>

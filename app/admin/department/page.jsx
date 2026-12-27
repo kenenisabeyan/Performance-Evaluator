@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   Building2,
@@ -75,6 +75,44 @@ export default function AdminDepartmentPage() {
   const [detailUnit, setDetailUnit] = useState(null)
   const [detailSubunits, setDetailSubunits] = useState([])
   const [loadingDetail, setLoadingDetail] = useState(false)
+  const lastTriggerRef = useRef(null)
+  const modalFirstInputRef = useRef(null)
+
+  const closeFormModal = useCallback(() => {
+    setShowFormModal(false)
+    const prev = lastTriggerRef.current
+    if (prev && typeof prev.focus === 'function') {
+      requestAnimationFrame(() => prev.focus())
+    }
+  }, [])
+
+  const closeDetailModal = useCallback(() => {
+    setDetailUnit(null)
+    setDetailSubunits([])
+    const prev = lastTriggerRef.current
+    if (prev && typeof prev.focus === 'function') {
+      requestAnimationFrame(() => prev.focus())
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!showFormModal && !detailUnit && !loadingDetail) return undefined
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        if (showFormModal) closeFormModal()
+        else closeDetailModal()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [showFormModal, detailUnit, loadingDetail, closeFormModal, closeDetailModal])
+
+  useEffect(() => {
+    if (showFormModal) {
+      requestAnimationFrame(() => modalFirstInputRef.current?.focus())
+    }
+  }, [showFormModal])
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -116,6 +154,7 @@ export default function AdminDepartmentPage() {
   const treeRoots = useMemo(() => buildTreeNodes(filteredDepartments), [filteredDepartments])
 
   const openCreate = () => {
+    lastTriggerRef.current = document.activeElement
     setEditingUnit(null)
     setFormState({
       name: '',
@@ -130,6 +169,7 @@ export default function AdminDepartmentPage() {
   }
 
   const openEdit = (unit) => {
+    lastTriggerRef.current = document.activeElement
     setEditingUnit(unit)
     setFormState({
       name: unit.name || '',
@@ -170,7 +210,7 @@ export default function AdminDepartmentPage() {
       if (!res.ok) throw new Error(data.error || 'Failed to save organizational unit')
 
       setNotice(editingUnit ? 'Organizational unit updated.' : 'Organizational unit created.')
-      setShowFormModal(false)
+      closeFormModal()
       await loadData()
     } catch (err) {
       setError(err.message || 'Failed to save organizational unit')
@@ -303,9 +343,10 @@ export default function AdminDepartmentPage() {
       <Card className="p-4 bg-white border border-gray-200 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
           <div className="flex items-center border border-gray-300 rounded-lg px-3 py-2 bg-white">
-            <Search className="w-4 h-4 text-gray-400 mr-2" />
+            <Search className="w-4 h-4 text-gray-500 mr-2" />
             <input
               type="text"
+              aria-label="Search organizational units"
               placeholder="Search name or code..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -313,6 +354,7 @@ export default function AdminDepartmentPage() {
             />
           </div>
           <select
+            aria-label="Filter by unit type"
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
             className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
@@ -323,6 +365,7 @@ export default function AdminDepartmentPage() {
             ))}
           </select>
           <select
+            aria-label="Filter by unit status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
@@ -432,21 +475,33 @@ export default function AdminDepartmentPage() {
 
       {/* Create / Edit Modal */}
       {showFormModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unit-form-modal-title"
+        >
           <Card className="w-full max-w-lg p-6 bg-white rounded-2xl shadow-xl space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-gray-900">
+              <h2 id="unit-form-modal-title" className="text-lg font-bold text-gray-900">
                 {editingUnit ? `Edit ${editingUnit.name}` : 'Create Organizational Unit'}
               </h2>
-              <button type="button" onClick={() => setShowFormModal(false)} className="p-1 text-gray-500">
+              <button
+                type="button"
+                aria-label="Close unit dialog"
+                onClick={closeFormModal}
+                className="p-1 text-gray-600 hover:text-gray-900 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleSave} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Unit Name *</label>
+                  <label htmlFor="unit-name-input" className="block text-xs font-semibold text-gray-700 mb-1">Unit Name *</label>
                   <input
+                    ref={modalFirstInputRef}
+                    id="unit-name-input"
                     type="text"
                     required
                     value={formState.name}
@@ -455,8 +510,9 @@ export default function AdminDepartmentPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Code *</label>
+                  <label htmlFor="unit-code-input" className="block text-xs font-semibold text-gray-700 mb-1">Code *</label>
                   <input
+                    id="unit-code-input"
                     type="text"
                     required
                     placeholder="e.g. CSE"
@@ -466,8 +522,9 @@ export default function AdminDepartmentPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Unit Type</label>
+                  <label htmlFor="unit-type-select" className="block text-xs font-semibold text-gray-700 mb-1">Unit Type</label>
                   <select
+                    id="unit-type-select"
                     value={formState.unitType}
                     onChange={(e) => setFormState((p) => ({ ...p, unitType: e.target.value }))}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white capitalize"
@@ -478,8 +535,9 @@ export default function AdminDepartmentPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Parent Unit</label>
+                  <label htmlFor="unit-parent-select" className="block text-xs font-semibold text-gray-700 mb-1">Parent Unit</label>
                   <select
+                    id="unit-parent-select"
                     value={formState.parentUnit}
                     onChange={(e) => setFormState((p) => ({ ...p, parentUnit: e.target.value }))}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
@@ -494,8 +552,9 @@ export default function AdminDepartmentPage() {
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Unit Manager / Head</label>
+                <label htmlFor="unit-manager-select" className="block text-xs font-semibold text-gray-700 mb-1">Unit Manager / Head</label>
                 <select
+                  id="unit-manager-select"
                   value={formState.manager}
                   onChange={(e) => setFormState((p) => ({ ...p, manager: e.target.value }))}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
@@ -509,8 +568,9 @@ export default function AdminDepartmentPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Description</label>
+                <label htmlFor="unit-description-input" className="block text-xs font-semibold text-gray-700 mb-1">Description</label>
                 <textarea
+                  id="unit-description-input"
                   rows={2}
                   value={formState.description}
                   onChange={(e) => setFormState((p) => ({ ...p, description: e.target.value }))}
@@ -528,7 +588,7 @@ export default function AdminDepartmentPage() {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowFormModal(false)}
+                  onClick={closeFormModal}
                   className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-semibold"
                 >
                   Cancel
@@ -548,19 +608,22 @@ export default function AdminDepartmentPage() {
 
       {/* Unit Detail Modal */}
       {(detailUnit || loadingDetail) && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unit-detail-modal-title"
+        >
           <Card className="w-full max-w-2xl p-6 bg-white rounded-2xl shadow-xl max-h-[85vh] overflow-y-auto space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-gray-900">
+              <h2 id="unit-detail-modal-title" className="text-lg font-bold text-gray-900">
                 {loadingDetail ? 'Loading Unit Details...' : `${detailUnit.name} (${detailUnit.code})`}
               </h2>
               <button
                 type="button"
-                onClick={() => {
-                  setDetailUnit(null)
-                  setDetailSubunits([])
-                }}
-                className="p-1 text-gray-500"
+                aria-label="Close unit details dialog"
+                onClick={closeDetailModal}
+                className="p-1 text-gray-600 hover:text-gray-900 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
               >
                 <X className="w-5 h-5" />
               </button>

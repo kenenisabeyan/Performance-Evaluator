@@ -120,6 +120,7 @@ export default function Register() {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="relative">
                     <Input
+                      id="register-first-name"
                       type="text"
                       name="firstName"
                       disabled={pending || success}
@@ -129,12 +130,16 @@ export default function Register() {
                       className="peer h-12 px-5 bg-gray-50 border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 rounded-full transition-all"
                       required
                     />
-                    <label className="absolute left-4 -top-2.5 bg-white px-1 text-gray-500 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-gray-400 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-600 peer-focus:text-sm">
+                    <label
+                      htmlFor="register-first-name"
+                      className="absolute left-4 -top-2.5 bg-white px-1 text-slate-600 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-slate-600 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-700 peer-focus:text-sm"
+                    >
                       First Name
                     </label>
                   </div>
                   <div className="relative">
                     <Input
+                      id="register-last-name"
                       type="text"
                       name="lastName"
                       disabled={pending || success}
@@ -144,7 +149,10 @@ export default function Register() {
                       className="peer h-12 px-5 bg-gray-50 border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 rounded-full transition-all"
                       required
                     />
-                    <label className="absolute left-4 -top-2.5 bg-white px-1 text-gray-500 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-gray-400 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-600 peer-focus:text-sm">
+                    <label
+                      htmlFor="register-last-name"
+                      className="absolute left-4 -top-2.5 bg-white px-1 text-slate-600 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-slate-600 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-700 peer-focus:text-sm"
+                    >
                       Last Name
                     </label>
                   </div>
@@ -152,6 +160,7 @@ export default function Register() {
 
                 <div className="relative">
                   <Input
+                    id="register-email"
                     type="email"
                     name="email"
                     disabled={pending || success}
@@ -161,13 +170,17 @@ export default function Register() {
                     className="peer h-12 px-5 bg-gray-50 border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 rounded-full transition-all"
                     required
                   />
-                  <label className="absolute left-4 -top-2.5 bg-white px-1 text-gray-500 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-gray-400 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-600 peer-focus:text-sm">
+                  <label
+                    htmlFor="register-email"
+                    className="absolute left-4 -top-2.5 bg-white px-1 text-slate-600 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-slate-600 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-700 peer-focus:text-sm"
+                  >
                     Email Address
                   </label>
                 </div>
 
                 <div className="relative">
                   <Input
+                    id="register-password"
                     type="password"
                     name="password"
                     disabled={pending || success}
@@ -177,13 +190,17 @@ export default function Register() {
                     className="peer h-12 px-5 bg-gray-50 border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 rounded-full transition-all"
                     required
                   />
-                  <label className="absolute left-4 -top-2.5 bg-white px-1 text-gray-500 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-gray-400 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-600 peer-focus:text-sm">
+                  <label
+                    htmlFor="register-password"
+                    className="absolute left-4 -top-2.5 bg-white px-1 text-slate-600 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-slate-600 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-700 peer-focus:text-sm"
+                  >
                     Password
                   </label>
                 </div>
 
                 <div className="relative">
                   <Input
+                    id="register-confirm-password"
                     type="password"
                     name="confirmPassword"
                     disabled={pending || success}
@@ -193,7 +210,10 @@ export default function Register() {
                     className="peer h-12 px-5 bg-gray-50 border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 rounded-full transition-all"
                     required
                   />
-                  <label className="absolute left-4 -top-2.5 bg-white px-1 text-gray-500 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-gray-400 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-600 peer-focus:text-sm">
+                  <label
+                    htmlFor="register-confirm-password"
+                    className="absolute left-4 -top-2.5 bg-white px-1 text-slate-600 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-slate-600 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-700 peer-focus:text-sm"
+                  >
                     Confirm Password
                   </label>
                 </div>

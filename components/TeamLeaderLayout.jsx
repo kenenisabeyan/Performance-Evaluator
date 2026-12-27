@@ -32,9 +32,11 @@ export default function TeamLeaderLayout({ children }) {
   return (
     <div className="min-h-screen bg-[#f4f7fc] font-sans flex flex-col">
       {/* Top Navbar */}
-      <header className="fixed top-0 left-0 right-0 h-16 bg-[#8D92EB] text-white z-50 flex items-center justify-between px-6 shadow-sm">
+      <header className="fixed top-0 left-0 right-0 h-16 bg-[#4338ca] text-white z-50 flex items-center justify-between px-6 shadow-sm">
         <div className="flex items-center gap-3">
-          <button 
+          <button
+            type="button"
+            aria-label="Toggle navigation drawer"
             className="md:hidden p-1 mr-2 rounded hover:bg-white/20"
             onClick={() => setMenuOpen(!menuOpen)}
           >
@@ -76,32 +78,32 @@ export default function TeamLeaderLayout({ children }) {
           } flex flex-col`}
         >
           {loading ? (
-             <div className="bg-[#8D92EB] text-white p-4 m-2 rounded text-sm font-medium">
+             <div className="bg-[#4338ca] text-white p-4 m-2 rounded text-sm font-medium">
                Loading...
              </div>
           ) : (
             <>
               {/* Profile Card inside Sidebar */}
-              <div className="bg-[#8D92EB] text-white p-4 m-2 rounded-md shadow flex flex-col items-center gap-2">
+              <div className="bg-[#4338ca] text-white p-4 m-2 rounded-md shadow flex flex-col items-center gap-2">
                 <Image src={profile.image} width={60} height={60} alt="Profile" className="rounded-full bg-white object-cover" />
                 <span className="font-semibold text-center leading-tight">{profile.name}</span>
               </div>
               
               {/* Navigation Links */}
-              <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-                <Link href="/team-leader/dashboard" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#8D92EB] transition-colors font-medium text-sm">
+              <nav aria-label="Team Leader Navigation" className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+                <Link href="/team-leader/dashboard" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#4338ca] transition-colors font-medium text-sm">
                   <Home className="w-5 h-5" /> Home
                 </Link>
-                <Link href="/team-leader/teams" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#8D92EB] transition-colors font-medium text-sm">
+                <Link href="/team-leader/teams" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#4338ca] transition-colors font-medium text-sm">
                   <Users className="w-5 h-5" /> My Teams
                 </Link>
-                <Link href="/team-leader/peer-evaluation" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#8D92EB] transition-colors font-medium text-sm">
+                <Link href="/team-leader/peer-evaluation" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#4338ca] transition-colors font-medium text-sm">
                   <ClipboardList className="w-5 h-5" /> Create Peer Tasks
                 </Link>
-                <Link href="/team-leader/self-evaluationform" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#8D92EB] transition-colors font-medium text-sm">
+                <Link href="/team-leader/self-evaluationform" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#4338ca] transition-colors font-medium text-sm">
                   <FileText className="w-5 h-5" /> Create Self Evaluation
                 </Link>
-                <Link href="/evaluations/manage" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#8D92EB] transition-colors font-medium text-sm">
+                <Link href="/evaluations/manage" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-gray-700 hover:bg-[#f0f4f8] hover:text-[#4338ca] transition-colors font-medium text-sm">
                   <ClipboardCheck className="w-5 h-5" /> Unit Evaluation Hub
                 </Link>
               </nav>

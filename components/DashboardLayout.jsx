@@ -72,7 +72,7 @@ export default function DashboardLayout({ children }) {
               </div>
             </div>
             <div className="text-center">
-              <p className="text-[#0ea5e9] text-xs font-semibold">ASTU Staff Portal</p>
+              <p className="text-[#0369a1] text-xs font-semibold">ASTU Staff Portal</p>
             </div>
           </div>
 
@@ -87,7 +87,7 @@ export default function DashboardLayout({ children }) {
                       href={link.href}
                       className={`flex items-center px-6 py-2.5 text-sm transition-colors ${
                         isActive
-                          ? "text-[#0ea5e9] bg-sky-50 font-medium border-l-4 border-[#0ea5e9]"
+                          ? "text-[#0369a1] bg-sky-50 font-medium border-l-4 border-[#0369a1]"
                           : "text-gray-600 hover:bg-gray-50 hover:text-gray-900 border-l-4 border-transparent"
                       }`}
                     >

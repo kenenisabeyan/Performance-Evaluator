@@ -89,6 +89,7 @@ export default function ForgotPassword() {
               )}
               <div className="relative">
                 <Input
+                  id="forgot-email"
                   type="email"
                   name="email"
                   disabled={pending}
@@ -98,7 +99,10 @@ export default function ForgotPassword() {
                   className="peer h-12 px-5 bg-gray-50 border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 rounded-full transition-all"
                   required
                 />
-                <label className="absolute left-4 -top-2.5 bg-white px-1 text-gray-500 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-gray-400 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-600 peer-focus:text-sm">
+                <label
+                  htmlFor="forgot-email"
+                  className="absolute left-4 -top-2.5 bg-white px-1 text-slate-600 text-sm transition-all peer-placeholder-shown:top-3 peer-placeholder-shown:text-slate-600 peer-placeholder-shown:text-base peer-focus:-top-2.5 peer-focus:text-indigo-700 peer-focus:text-sm"
+                >
                   Email
                 </label>
               </div>

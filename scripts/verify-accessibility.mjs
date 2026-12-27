@@ -553,7 +553,7 @@ async function main() {
             continue;
           }
 
-          const axe = vp.name === 'desktop' ? await runAxeOnPage(page) : { violations: [] };
+          const axe = vp.name === 'desktop' || vp.name === 'mobile' ? await runAxeOnPage(page) : { violations: [] };
           const responsive = await inspectResponsiveLayout(page);
 
           for (const v of axe.violations) {
@@ -649,46 +649,88 @@ async function main() {
       }
     }
 
-    // 2) Interactive Dialog Keyboard Test on /evaluations/admin/cycles (Escape closes & restores focus)
+    // 2) Interactive Modal Dialog Keyboard Test on /admin/department (Enter opens, Escape closes & restores focus)
     if (cookiesByRole.admin) {
       const ctx = await getContextFor('admin', STANDARD_VIEWPORTS[0]);
       const page = await ctx.newPage();
-      await page.goto(`${baseUrl}/evaluations/admin/cycles`, { waitUntil: 'networkidle' });
-      const newCycleBtn = page.locator('button:has-text("New Evaluation Cycle"), button:has-text("Create Cycle"), button:has-text("Create")').first();
-      const btnCount = await newCycleBtn.count();
-      if (btnCount > 0) {
-        await newCycleBtn.focus();
+      try {
+        await page.goto(`${baseUrl}/admin/department`, { waitUntil: 'networkidle' });
+        const triggerBtn = page.locator('button:has-text("New Organizational Unit")').first();
+        await triggerBtn.waitFor({ state: 'visible', timeout: 8000 });
+        await triggerBtn.focus();
         await page.keyboard.press('Enter');
         const dialogVisible = await page.locator('[role="dialog"]').first().isVisible().catch(() => false);
+        const dialogAxe = dialogVisible ? await runAxeOnPage(page) : { violations: [] };
+        for (const v of dialogAxe.violations) {
+          const imp = violationTotals[v.impact] !== undefined ? v.impact : 'unknown';
+          violationTotals[imp] += 1;
+        }
+        const dialogBlocking = dialogAxe.violations.filter((v) => failImpacts.has(v.impact));
         let escapeClosed = false;
-        let focusRestored = false;
+        let focusRestoredToTrigger = false;
         if (dialogVisible) {
           await page.keyboard.press('Tab');
           await page.keyboard.press('Escape');
-          await page.waitForTimeout(200);
+          await page.waitForTimeout(250);
           escapeClosed = !(await page.locator('[role="dialog"]').first().isVisible().catch(() => false));
-          focusRestored = await page.evaluate(() => {
+          focusRestoredToTrigger = await page.evaluate(() => {
             const el = document.activeElement;
-            return Boolean(el && el !== document.body && el !== document.documentElement);
+            return Boolean(el && (el.innerText || '').includes('New Organizational Unit'));
           });
         }
         keyboardResults.push({
-          id: 'cycles_dialog_escape_focus',
-          route: '/evaluations/admin/cycles',
-          status: dialogVisible && escapeClosed && focusRestored ? 'PASS' : dialogVisible ? 'FAIL' : 'SKIPPED',
+          id: 'department_modal_escape_focus',
+          route: '/admin/department',
+          status:
+            dialogVisible && escapeClosed && focusRestoredToTrigger && dialogBlocking.length === 0
+              ? 'PASS'
+              : 'FAIL',
           dialogOpened: dialogVisible,
           escapeClosed,
-          focusRestored,
+          focusRestoredToTrigger,
+          dialogAxeViolations: dialogAxe.violations,
         });
-      } else {
+      } catch (err) {
         keyboardResults.push({
-          id: 'cycles_dialog_escape_focus',
-          route: '/evaluations/admin/cycles',
-          status: 'SKIPPED',
-          reason: 'No dialog trigger button rendered cleanly on page',
+          id: 'department_modal_escape_focus',
+          route: '/admin/department',
+          status: 'FAIL',
+          error: err?.message || String(err),
         });
+      } finally {
+        await page.close();
       }
-      await page.close();
+    }
+
+    // 3) Interactive Cycle Panel Keyboard Test on /evaluations/admin/cycles
+    if (cookiesByRole.admin) {
+      const ctx = await getContextFor('admin', STANDARD_VIEWPORTS[0]);
+      const page = await ctx.newPage();
+      try {
+        await page.goto(`${baseUrl}/evaluations/admin/cycles`, { waitUntil: 'networkidle' });
+        const newCycleBtn = page.locator('button:has-text("New Cycle")').first();
+        await newCycleBtn.waitFor({ state: 'visible', timeout: 8000 });
+        await newCycleBtn.focus();
+        await page.keyboard.press('Enter');
+        const panelOpened = await page.locator('text=Create Draft Evaluation Cycle').first().isVisible().catch(() => false);
+        const kbAfterToggle = await runKeyboardChecks(page);
+        keyboardResults.push({
+          id: 'cycles_create_keyboard_toggle',
+          route: '/evaluations/admin/cycles',
+          status: panelOpened && kbAfterToggle.noKeyboardTrap ? 'PASS' : 'FAIL',
+          panelOpened,
+          noKeyboardTrap: kbAfterToggle.noKeyboardTrap,
+        });
+      } catch (err) {
+        keyboardResults.push({
+          id: 'cycles_create_keyboard_toggle',
+          route: '/evaluations/admin/cycles',
+          status: 'FAIL',
+          error: err?.message || String(err),
+        });
+      } finally {
+        await page.close();
+      }
     }
 
     for (const ctx of contextCache.values()) {

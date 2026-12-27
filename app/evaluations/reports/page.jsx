@@ -173,7 +173,7 @@ export default function EvaluationReportsPage() {
 
   return (
     <EvaluationsShell>
-      <div className="space-y-6">
+      <div className="space-y-6 min-w-0">
         <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-indigo-700">
@@ -194,7 +194,7 @@ export default function EvaluationReportsPage() {
               id="report-cycle-filter"
               value={selectedCycleId}
               onChange={(e) => handleCycleChange(e.target.value)}
-              className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 max-w-full"
             >
               <option value="">All Cycles</option>
               {cycles.map((c) => (
