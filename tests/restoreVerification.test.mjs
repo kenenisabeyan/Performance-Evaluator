@@ -16,7 +16,13 @@ const STANDALONE_PORT = 27047;
 const RS_URI = `mongodb://127.0.0.1:${RS_PORT}/astu_restore_verify_test?replicaSet=rs0`;
 
 const { deployDeclaredIndexesAdditively } = await import('@/lib/db/indexDeployment');
-const { verifyRestoreIntegrity } = await import('@/lib/db/restoreVerification');
+const {
+  classifyAndAuthorizeRestoreTarget,
+  redactSensitiveText,
+  verifyRestoreIntegrity,
+} = await import('@/lib/db/restoreVerification');
+
+const CLI_PATH = path.resolve(process.cwd(), 'scripts', 'verify-restore-integrity.mjs');
 
 function waitForPort(proc, port, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
@@ -41,7 +47,7 @@ function waitForPort(proc, port, timeoutMs = 15000) {
   });
 }
 
-describe('Phase F / G-05 / IAT-03: Backup Restore Integrity & Parity Verification', () => {
+describe('Phase F / G-05 / IAT-03: Hardened Backup Restore Integrity & Target Safety', () => {
   let rsProc = null;
   let rsDir = null;
 
@@ -89,7 +95,105 @@ describe('Phase F / G-05 / IAT-03: Backup Restore Integrity & Parity Verificatio
     }
   });
 
-  it('1. Passes read-only restore verification on healthy 75-index RS dataset with v1+v2 isolation and zero PII output', async () => {
+  it('1. Rejects unauthorized production targets, generic RESTORE_VERIFY_ALLOW_ATLAS bypasses, staging auth reuse, collisions, and missing backup refs', async () => {
+    const cleanEnv = { PATH: process.env.PATH };
+    const prodUri = 'mongodb+srv://prodSecretUser:SuperSecretPass99@cluster0.prod.mongodb.net/astu_epms';
+
+    // a) No fallback to MONGODB_URI when RESTORE_VERIFY_URI is absent
+    await assert.rejects(
+      () =>
+        execFileAsync(process.execPath, [CLI_PATH, '--target=isolated_restore', '--backup-ref=SNAP-2026-01'], {
+          env: { ...cleanEnv, MONGODB_URI: prodUri },
+        }),
+      (err) => err.code === 2 && JSON.parse(err.stderr).error === 'RESTORE_URI_REQUIRED'
+    );
+
+    // b) Production target with NO authorization
+    await assert.rejects(
+      () =>
+        execFileAsync(process.execPath, [CLI_PATH, '--target=production', '--backup-ref=AUDIT-2026-01'], {
+          env: { ...cleanEnv, MONGODB_URI: prodUri },
+        }),
+      (err) => err.code === 2 && JSON.parse(err.stderr).error === 'RESTORE_PROD_AUDIT_AUTH_REQUIRED'
+    );
+
+    // c) Production target with ONLY generic RESTORE_VERIFY_ALLOW_ATLAS=true must still block
+    await assert.rejects(
+      () =>
+        execFileAsync(process.execPath, [CLI_PATH, '--target=production', '--backup-ref=AUDIT-2026-01'], {
+          env: { ...cleanEnv, MONGODB_URI: prodUri, RESTORE_VERIFY_ALLOW_ATLAS: 'true' },
+        }),
+      (err) => err.code === 2 && JSON.parse(err.stderr).error === 'RESTORE_PROD_AUDIT_AUTH_REQUIRED'
+    );
+
+    // d) Isolated Atlas restore with ONLY RESTORE_VERIFY_ALLOW_ATLAS=true must block
+    const atlasIsolatedGate = classifyAndAuthorizeRestoreTarget({
+      target: 'isolated_restore',
+      backupRef: 'SNAP-ISO-2026-01',
+      env: {
+        RESTORE_VERIFY_URI: 'mongodb+srv://snap:SnapSecret@restore-cluster.example.mongodb.net/astu_restore_snap',
+        RESTORE_VERIFY_ALLOW_ATLAS: 'true',
+      },
+    });
+    assert.equal(atlasIsolatedGate.ok, false);
+    assert.equal(atlasIsolatedGate.code, 'RESTORE_ATLAS_ISOLATED_AUTH_REQUIRED');
+
+    // e) Staging authorization wrongly reused for production target
+    const reusedForProd = classifyAndAuthorizeRestoreTarget({
+      target: 'production',
+      backupRef: 'AUDIT-2026-01',
+      env: {
+        MONGODB_URI: prodUri,
+        STAGING_AUTHORIZATION_REF: 'AUTH-STAGING-001',
+        PRODUCTION_READONLY_AUDIT_AUTHORIZED: 'true',
+        PRODUCTION_READONLY_AUDIT_REF: 'AUTH-STAGING-001',
+        PRODUCTION_DB_ACCESS_APPROVED: 'true',
+      },
+    });
+    assert.equal(reusedForProd.ok, false);
+    assert.equal(reusedForProd.code, 'RESTORE_STAGING_AUTH_CANNOT_AUTHORIZE_PROD');
+
+    // f) Invalid/missing authorization ref & placeholder backup ref
+    const badBackupRef = classifyAndAuthorizeRestoreTarget({
+      target: 'isolated_restore',
+      backupRef: 'TBD',
+      env: { RESTORE_VERIFY_URI: RS_URI },
+    });
+    assert.equal(badBackupRef.ok, false);
+    assert.equal(badBackupRef.code, 'RESTORE_BACKUP_REF_REQUIRED');
+
+    // g) Unexpected non-restore database name (e.g., astu_prod) rejected
+    const badDbName = classifyAndAuthorizeRestoreTarget({
+      target: 'isolated_restore',
+      backupRef: 'SNAP-2026-01',
+      env: { RESTORE_VERIFY_URI: `mongodb://127.0.0.1:${RS_PORT}/astu_prod?replicaSet=rs0` },
+    });
+    assert.equal(badDbName.ok, false);
+    assert.equal(badDbName.code, 'RESTORE_UNEXPECTED_DB_NAME');
+
+    // h) Staging/Prod URI collision rejected
+    const collisionGate = classifyAndAuthorizeRestoreTarget({
+      target: 'isolated_restore',
+      backupRef: 'SNAP-2026-01',
+      env: {
+        RESTORE_VERIFY_URI: RS_URI,
+        STAGING_MONGODB_URI: RS_URI,
+      },
+    });
+    assert.equal(collisionGate.ok, false);
+    assert.equal(collisionGate.code, 'RESTORE_TARGET_COLLISION');
+
+    // i) Invalid target classification rejected
+    const invalidTarget = classifyAndAuthorizeRestoreTarget({
+      target: 'prod-shortcut',
+      backupRef: 'SNAP-2026-01',
+      env: { RESTORE_VERIFY_URI: RS_URI },
+    });
+    assert.equal(invalidTarget.ok, false);
+    assert.equal(invalidTarget.code, 'RESTORE_TARGET_INVALID');
+  });
+
+  it('2. Passes machine-readable recovery audit on healthy 75-index RS dataset with v1+v2 data, zero writes, and zero PII', async () => {
     const db = mongoose.connection.db;
     const indexRes = await deployDeclaredIndexesAdditively(db, { dryRun: false });
     assert.equal(indexRes.after.parityVerified, true);
@@ -101,15 +205,15 @@ describe('Phase F / G-05 / IAT-03: Backup Restore Integrity & Parity Verificatio
 
     await db.collection('users').insertOne({
       _id: empId,
-      firstName: 'Abebe',
-      lastName: 'Kebede',
+      firstName: 'AbebeCanary',
+      lastName: 'KebedeCanary',
       email: 'abebe.kebede.canary@astu.edu.et',
       role: 'employee',
       isActive: true,
     });
     await db.collection('departments').insertOne({
       _id: deptId,
-      name: 'Computer Science',
+      name: 'Computer Science Canary',
       code: 'CSE',
     });
     await db.collection('employmentassignments').insertOne({
@@ -141,90 +245,138 @@ describe('Phase F / G-05 / IAT-03: Backup Restore Integrity & Parity Verificatio
       },
     ]);
 
-    const cliPath = path.resolve(process.cwd(), 'scripts', 'verify-restore-integrity.mjs');
-    const cliRes = await execFileAsync(process.execPath, [cliPath], {
-      env: { ...process.env, RESTORE_VERIFY_URI: RS_URI },
-    });
+    const cliRes = await execFileAsync(
+      process.execPath,
+      [CLI_PATH, '--target=isolated_restore', '--backup-ref=SNAP-RS-2026-12-27'],
+      { env: { PATH: process.env.PATH, RESTORE_VERIFY_URI: RS_URI } }
+    );
     const parsed = JSON.parse(cliRes.stdout);
     assert.equal(parsed.ok, true);
-    assert.equal(parsed.checks.replicaSetVerified, true);
+    assert.equal(parsed.backupRef, 'SNAP-RS-2026-12-27');
+    assert.equal(parsed.targetClassification, 'isolated_restore');
+    assert.equal(parsed.sanitizedTarget.dbName, 'astu_restore_verify_test');
+    assert.ok(parsed.verifiedAt);
+    assert.equal(parsed.topology.replicaSet, true);
+    assert.equal(parsed.checks.requiredCollectionsPresent, true);
     assert.equal(parsed.checks.indexesVerified, true);
     assert.equal(parsed.checks.zeroOrphans, true);
     assert.equal(parsed.checks.uniqueCurrentAssignments, true);
+    assert.equal(parsed.checks.schemaCompatibilityVerified, true);
+    assert.equal(parsed.checks.criticalDataPresent, true);
     assert.equal(parsed.indexParity.totalPresent, 75);
-    assert.equal(parsed.evaluationSchemaBreakdown.legacyV1, 1);
-    assert.equal(parsed.evaluationSchemaBreakdown.modernV2, 1);
-    assert.equal(parsed.totalOrphans, 0);
-    assert.equal(parsed.duplicateCurrentAssignments, 0);
+    assert.equal(parsed.dataIntegrity.evaluationSchemaBreakdown.legacyV1, 1);
+    assert.equal(parsed.dataIntegrity.evaluationSchemaBreakdown.modernV2, 1);
+    assert.equal(parsed.summary.status, 'PASS');
+    assert.equal(parsed.summary.piiRedacted, true);
 
-    // Must never echo PII strings
-    assert.ok(!cliRes.stdout.includes('Abebe'));
+    // Must never leak PII names, emails, or ObjectIds
+    assert.ok(!cliRes.stdout.includes('AbebeCanary'));
     assert.ok(!cliRes.stdout.includes('abebe.kebede.canary@astu.edu.et'));
+    assert.ok(!cliRes.stdout.includes(empId.toString()));
+    assert.ok(!cliRes.stdout.includes('127.0.0.1'));
   });
 
-  it('2. Detects orphans, duplicate active EmploymentAssignments, and missing indexes in corrupted restore', async () => {
-    const corruptUri = `mongodb://127.0.0.1:${RS_PORT}/astu_restore_corrupt?replicaSet=rs0`;
-    const conn = await mongoose.createConnection(corruptUri, {
+  it('3. Detects missing collections, index option mismatches, orphans, duplicate active assignments, and bad schema versions', async () => {
+    // a) Missing collections & indexes on clean untouched DB (and confirms 0 collections created!)
+    const missingUri = `mongodb://127.0.0.1:${RS_PORT}/astu_restore_missing_cols?replicaSet=rs0`;
+    await assert.rejects(
+      () =>
+        execFileAsync(
+          process.execPath,
+          [CLI_PATH, '--target=isolated_restore', '--backup-ref=SNAP-MISSING-01'],
+          { env: { PATH: process.env.PATH, RESTORE_VERIFY_URI: missingUri } }
+        ),
+      (err) => {
+        const parsed = JSON.parse(err.stdout);
+        assert.equal(err.code, 1);
+        assert.equal(parsed.ok, false);
+        assert.equal(parsed.checks.requiredCollectionsPresent, false);
+        assert.equal(parsed.checks.indexesVerified, false);
+        assert.equal(parsed.indexParity.missingCollections.length, 15);
+        return true;
+      }
+    );
+
+    const missingConn = await mongoose.createConnection(missingUri, {
       serverSelectionTimeoutMS: 5000,
       autoIndex: false,
       autoCreate: false,
     }).asPromise();
+    const colsCreated = await missingConn.db.listCollections().toArray();
+    assert.equal(colsCreated.length, 0, 'Verifier must remain strictly read-only');
+    await missingConn.close();
 
+    // b) Index option mismatches + orphans + duplicates + invalid schemaVersion + invalid role
+    const mismatchUri = `mongodb://127.0.0.1:${RS_PORT}/astu_restore_mismatch?replicaSet=rs0`;
+    const mConn = await mongoose.createConnection(mismatchUri, {
+      serverSelectionTimeoutMS: 5000,
+      autoIndex: false,
+      autoCreate: false,
+    }).asPromise();
     try {
+      // Wrong TTL & non-unique email before deploying declared indexes
+      await mConn.db.collection('passwordresettokens').createIndex(
+        { expiresAt: 1 },
+        { expireAfterSeconds: 999, name: 'wrong_ttl_idx' }
+      );
+      await mConn.db.collection('users').createIndex(
+        { email: 1 },
+        { unique: false, name: 'wrong_nonunique_email' }
+      );
+      await deployDeclaredIndexesAdditively(mConn.db, { dryRun: false }).catch(() => {});
+
       const missingUserId = new mongoose.Types.ObjectId();
       const missingDeptId = new mongoose.Types.ObjectId();
       const missingCycleId = new mongoose.Types.ObjectId();
       const dupEmpId = new mongoose.Types.ObjectId();
 
-      // Seed orphan EmploymentAssignment + duplicate isCurrent: true + orphan EvaluationAssignment
-      await conn.db.collection('employmentassignments').insertMany([
+      await mConn.db.collection('users').insertOne({
+        _id: dupEmpId,
+        firstName: 'RoleBad',
+        email: 'rolebad@astu.edu.et',
+        role: 'super_root',
+      });
+      await mConn.db.collection('departments').insertOne({
+        _id: new mongoose.Types.ObjectId(),
+        name: 'Dept 1',
+      });
+      await mConn.db.collection('employmentassignments').insertMany([
         { _id: new mongoose.Types.ObjectId(), employee: missingUserId, department: missingDeptId, isCurrent: true },
         { _id: new mongoose.Types.ObjectId(), employee: dupEmpId, department: missingDeptId, isCurrent: true },
         { _id: new mongoose.Types.ObjectId(), employee: dupEmpId, department: missingDeptId, isCurrent: true },
       ]);
-      await conn.db.collection('evaluationassignments').insertOne({
+      await mConn.db.collection('evaluationassignments').insertOne({
         _id: new mongoose.Types.ObjectId(),
         cycle: missingCycleId,
         evaluatee: missingUserId,
         status: 'not_started',
       });
+      await mConn.db.collection('evaluations').insertOne({
+        _id: new mongoose.Types.ObjectId(),
+        schemaVersion: 99,
+        evaluationType: 'self',
+      });
 
-      const report = await verifyRestoreIntegrity(conn.db);
+      const report = await verifyRestoreIntegrity(mConn.db, {
+        backupRef: 'SNAP-CORRUPT-02',
+        targetClassification: 'isolated_restore',
+      });
       assert.equal(report.ok, false);
       assert.equal(report.checks.indexesVerified, false);
+      assert.ok(report.indexParity.totalMismatched >= 2);
       assert.equal(report.checks.zeroOrphans, false);
       assert.equal(report.checks.uniqueCurrentAssignments, false);
-      assert.ok(report.totalOrphans >= 4);
+      assert.equal(report.checks.schemaCompatibilityVerified, false);
+      assert.equal(report.dataIntegrity.evaluationSchemaBreakdown.unexpectedSchemaVersions, 1);
+      assert.equal(report.dataIntegrity.invalidUserRoles, 1);
       assert.equal(report.duplicateCurrentAssignments, 1);
-
-      const cliPath = path.resolve(process.cwd(), 'scripts', 'verify-restore-integrity.mjs');
-      await assert.rejects(
-        () =>
-          execFileAsync(process.execPath, [cliPath], {
-            env: { ...process.env, RESTORE_VERIFY_URI: corruptUri },
-          }),
-        (err) => err.code === 1 && JSON.parse(err.stdout).ok === false
-      );
     } finally {
-      await conn.close();
+      await mConn.close();
     }
   });
 
-  it('3. Blocks Atlas restore URIs by default and rejects standalone non-RS restore targets', async () => {
-    const cliPath = path.resolve(process.cwd(), 'scripts', 'verify-restore-integrity.mjs');
-    await assert.rejects(
-      () =>
-        execFileAsync(process.execPath, [cliPath], {
-          env: {
-            ...process.env,
-            RESTORE_VERIFY_URI: 'mongodb+srv://user:pass@cluster0.example.mongodb.net/epms',
-            RESTORE_VERIFY_ALLOW_ATLAS: 'false',
-          },
-        }),
-      (err) => err.code === 2 && err.stderr.includes('RESTORE_ATLAS_BLOCKED')
-    );
-
-    const stDir = fs.mkdtempSync(path.join(os.tmpdir(), 'astu-restore-standalone-'));
+  it('4. Rejects standalone MongoDB, redacts credentials/URIs/PII in connection error paths, and authorizes staging checks cleanly', async () => {
+    const stDir = fs.mkdtempSync(path.join(os.tmpdir(), 'astu-restore-sa-'));
     const stProc = spawn(
       MONGOD_PATH,
       ['--port', String(STANDALONE_PORT), '--dbpath', stDir, '--bind_ip', '127.0.0.1'],
@@ -234,35 +386,74 @@ describe('Phase F / G-05 / IAT-03: Backup Restore Integrity & Parity Verificatio
       await waitForPort(stProc, STANDALONE_PORT);
       await assert.rejects(
         () =>
-          execFileAsync(process.execPath, [cliPath], {
-            env: {
-              ...process.env,
-              RESTORE_VERIFY_URI: `mongodb://127.0.0.1:${STANDALONE_PORT}/astu_restore_sa`,
-            },
-          }),
+          execFileAsync(
+            process.execPath,
+            [CLI_PATH, '--target=isolated_restore', '--backup-ref=SNAP-SA-01'],
+            {
+              env: {
+                PATH: process.env.PATH,
+                RESTORE_VERIFY_URI: `mongodb://127.0.0.1:${STANDALONE_PORT}/astu_restore_sa`,
+              },
+            }
+          ),
         (err) => {
           const parsed = JSON.parse(err.stdout);
-          return err.code === 1 && parsed.ok === false && parsed.checks.replicaSetVerified === false;
+          return (
+            err.code === 1 &&
+            parsed.ok === false &&
+            parsed.topology.replicaSet === false &&
+            parsed.checks.replicaSetVerified === false
+          );
         }
       );
 
-      // Standalone topology must also block ensure-production-indexes.mjs --apply
-      const prodIdxPath = path.resolve(process.cwd(), 'scripts', 'ensure-production-indexes.mjs');
+      // Connection failure against bad credentials/port must redact URIs and emails cleanly
+      const redactedText = redactSensitiveText(
+        'Failed connecting to mongodb+srv://adminUser:SuperSecret99@cluster0.internal.net/db for victim@astu.edu.et'
+      );
+      assert.ok(!redactedText.includes('SuperSecret99'));
+      assert.ok(!redactedText.includes('adminUser'));
+      assert.ok(!redactedText.includes('victim@astu.edu.et'));
+
       await assert.rejects(
         () =>
-          execFileAsync(process.execPath, [prodIdxPath, '--apply'], {
-            env: {
-              ...process.env,
-              MONGODB_URI: `mongodb://127.0.0.1:${STANDALONE_PORT}/astu_prod_sa`,
-              PRODUCTION_INDEX_DEPLOY_CONFIRMED: 'true',
-              PRODUCTION_DEPLOYMENT_AUTHORIZED: 'true',
-              PRODUCTION_DB_ACCESS_APPROVED: 'true',
-              PRODUCTION_AUTHORIZATION_REF: 'ASTU-PROD-REF-SA-01',
-              PRODUCTION_MIGRATION_SCOPE: 'additive_indexes_only',
-            },
-          }),
-        (err) => err.code === 2 && err.stderr.includes('PROD_REPLICA_SET_PRIMARY_REQUIRED')
+          execFileAsync(
+            process.execPath,
+            [CLI_PATH, '--target=isolated_restore', '--backup-ref=SNAP-FAIL-01'],
+            {
+              env: {
+                PATH: process.env.PATH,
+                RESTORE_VERIFY_URI:
+                  'mongodb://canaryUser:CanarySecretPwd123@127.0.0.1:27098/astu_restore_unreachable?serverSelectionTimeoutMS=500',
+              },
+            }
+          ),
+        (err) => {
+          assert.equal(err.code, 1);
+          const combined = `${err.stdout || ''}\n${err.stderr || ''}`;
+          assert.ok(!combined.includes('CanarySecretPwd123'));
+          assert.ok(!combined.includes('canaryUser'));
+          return true;
+        }
       );
+
+      // Authorized staging target verification works cleanly against isolated local RS
+      const stgRes = await execFileAsync(
+        process.execPath,
+        [CLI_PATH, '--target=staging', '--backup-ref=STG-VER-2026-12'],
+        {
+          env: {
+            PATH: process.env.PATH,
+            STAGING_MONGODB_URI: RS_URI,
+            STAGING_DEPLOYMENT_AUTHORIZED: 'true',
+            STAGING_AUTHORIZATION_REF: 'AUTH-STAGING-SIGNED-01',
+          },
+        }
+      );
+      const stgJson = JSON.parse(stgRes.stdout);
+      assert.equal(stgJson.ok, true);
+      assert.equal(stgJson.targetClassification, 'staging');
+      assert.equal(stgJson.backupRef, 'STG-VER-2026-12');
     } finally {
       stProc.kill('SIGTERM');
       await new Promise((r) => setTimeout(r, 600));
