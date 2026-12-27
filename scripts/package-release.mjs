@@ -122,26 +122,26 @@ function main() {
       execFileSync('tar', ['-xf', archiveTmp, '-C', buildDir]);
       fs.unlinkSync(archiveTmp);
     } else {
+      const topExcluded = new Set([
+        '.git',
+        'node_modules',
+        '.next',
+        'out',
+        'dist',
+        'releases',
+        'storage',
+        'tests',
+        'docs',
+        'coverage',
+      ]);
       copyTreeFiltered(rootDir, buildDir, (name, fullPath) => {
-        if (
-          [
-            '.git',
-            'node_modules',
-            '.next',
-            'out',
-            'dist',
-            'releases',
-            'storage',
-            'tests',
-            'docs',
-            'coverage',
-          ].includes(name)
-        ) {
-          return false;
-        }
+        const rel = path.relative(rootDir, fullPath).replace(/\\/g, '/');
+        const firstSeg = rel.split('/')[0];
+        if (topExcluded.has(firstSeg) && !rel.includes('/')) return false;
+        if (topExcluded.has(firstSeg)) return false;
         if (/^\.env/i.test(name) && !/\.example$/i.test(name)) return false;
         if (name === 'env.local' || name.endsWith('.pem') || name.endsWith('.key')) return false;
-        if (fullPath.includes(`${path.sep}public${path.sep}uploads${path.sep}profiles${path.sep}`) && name !== '.gitkeep') {
+        if (rel.startsWith('public/uploads/profiles/') && name !== '.gitkeep') {
           return false;
         }
         return true;
