@@ -13,6 +13,7 @@
     "indexes:staging": "node scripts/ensure-staging-indexes.mjs",
     "indexes:production": "node scripts/ensure-production-indexes.mjs",
     "verify:restore": "node scripts/verify-restore-integrity.mjs",
+    "verify:deployment": "node scripts/verify-deployment-smoke.mjs",
     "lint": "eslint app components lib models scripts next.config.mjs middleware.js instrumentation.js",
     "test": "node --import ./tests/register-alias.mjs --test tests/*.test.mjs",
     "migrate:phase02": "node --import ./tests/register-alias.mjs scripts/migrate-phase02.mjs"

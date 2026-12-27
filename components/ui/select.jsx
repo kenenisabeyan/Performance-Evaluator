@@ -7,16 +7,19 @@ const SelectContext = createContext(null)
 export function Select({ value, onValueChange, children, className = '' }) {
   const [open, setOpen] = useState(false)
 
-  const items = []
-  React.Children.forEach(children, (child) => {
-    if (child && child.type && child.type.displayName === 'SelectContent') {
-      React.Children.forEach(child.props.children, (item) => {
-        if (item && item.type && item.type.displayName === 'SelectItem') {
-          items.push({ value: item.props.value, label: item.props.children })
-        }
-      })
-    }
-  })
+  const items = useMemo(() => {
+    const collected = []
+    React.Children.forEach(children, (child) => {
+      if (child && child.type && child.type.displayName === 'SelectContent') {
+        React.Children.forEach(child.props.children, (item) => {
+          if (item && item.type && item.type.displayName === 'SelectItem') {
+            collected.push({ value: item.props.value, label: item.props.children })
+          }
+        })
+      }
+    })
+    return collected
+  }, [children])
 
   const selectedItem = useMemo(
     () => items.find((i) => i.value === value) || null,
