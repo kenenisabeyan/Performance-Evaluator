@@ -73,7 +73,14 @@ describe('WCAG 2.2 AA Accessibility, Responsive & Keyboard Verification', () => 
 <body>
   <main>
     <h1>Public Endpoint</h1>
-    <button type="button" style="min-height:40px;min-width:80px;">Sign In</button>
+    <button type="button" style="min-height:40px;min-width:80px;" onclick="document.getElementById('lf').style.display='block'">Employee Portal</button>
+    <button type="button" style="min-height:40px;min-width:80px;">Admin Portal</button>
+    <a href="/auth/register">Register</a>
+    <form id="lf" style="display:none" onsubmit="return false">
+      <label for="em">Email</label>
+      <input id="em" type="email" required />
+      <button type="submit" style="min-height:40px;min-width:80px;">Sign In</button>
+    </form>
   </main>
 </body>
 </html>`);

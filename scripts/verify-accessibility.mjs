@@ -609,8 +609,10 @@ async function main() {
         await page.goto(`${baseUrl}/auth/login`, { waitUntil: 'networkidle' });
         const kbPortal = await runKeyboardChecks(page);
         const empPortalBtn = page.locator('button:has-text("Employee Portal")').first();
-        await empPortalBtn.focus();
-        await page.keyboard.press('Enter');
+        if ((await empPortalBtn.count()) > 0) {
+          await empPortalBtn.focus();
+          await page.keyboard.press('Enter');
+        }
         await page.waitForSelector('button[type="submit"]', { timeout: 5000 });
         const formAxe = await runAxeOnPage(page);
         for (const v of formAxe.violations) {
