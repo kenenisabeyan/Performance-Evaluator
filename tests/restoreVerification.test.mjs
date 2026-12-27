@@ -24,6 +24,15 @@ const {
 
 const CLI_PATH = path.resolve(process.cwd(), 'scripts', 'verify-restore-integrity.mjs');
 
+function parseJsonFromStream(text) {
+  const s = String(text || '');
+  const idx = s.indexOf('{');
+  if (idx === -1) {
+    throw new Error(`No JSON object found in stream: ${s}`);
+  }
+  return JSON.parse(s.slice(idx));
+}
+
 function waitForPort(proc, port, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Timed out waiting for mongod:${port}`)), timeoutMs);
@@ -105,7 +114,7 @@ describe('Phase F / G-05 / IAT-03: Hardened Backup Restore Integrity & Target Sa
         execFileAsync(process.execPath, [CLI_PATH, '--target=isolated_restore', '--backup-ref=SNAP-2026-01'], {
           env: { ...cleanEnv, MONGODB_URI: prodUri },
         }),
-      (err) => err.code === 2 && JSON.parse(err.stderr).error === 'RESTORE_URI_REQUIRED'
+      (err) => err.code === 2 && parseJsonFromStream(err.stderr).error === 'RESTORE_URI_REQUIRED'
     );
 
     // b) Production target with NO authorization
@@ -114,7 +123,7 @@ describe('Phase F / G-05 / IAT-03: Hardened Backup Restore Integrity & Target Sa
         execFileAsync(process.execPath, [CLI_PATH, '--target=production', '--backup-ref=AUDIT-2026-01'], {
           env: { ...cleanEnv, MONGODB_URI: prodUri },
         }),
-      (err) => err.code === 2 && JSON.parse(err.stderr).error === 'RESTORE_PROD_AUDIT_AUTH_REQUIRED'
+      (err) => err.code === 2 && parseJsonFromStream(err.stderr).error === 'RESTORE_PROD_AUDIT_AUTH_REQUIRED'
     );
 
     // c) Production target with ONLY generic RESTORE_VERIFY_ALLOW_ATLAS=true must still block
@@ -123,7 +132,7 @@ describe('Phase F / G-05 / IAT-03: Hardened Backup Restore Integrity & Target Sa
         execFileAsync(process.execPath, [CLI_PATH, '--target=production', '--backup-ref=AUDIT-2026-01'], {
           env: { ...cleanEnv, MONGODB_URI: prodUri, RESTORE_VERIFY_ALLOW_ATLAS: 'true' },
         }),
-      (err) => err.code === 2 && JSON.parse(err.stderr).error === 'RESTORE_PROD_AUDIT_AUTH_REQUIRED'
+      (err) => err.code === 2 && parseJsonFromStream(err.stderr).error === 'RESTORE_PROD_AUDIT_AUTH_REQUIRED'
     );
 
     // d) Isolated Atlas restore with ONLY RESTORE_VERIFY_ALLOW_ATLAS=true must block
@@ -324,6 +333,11 @@ describe('Phase F / G-05 / IAT-03: Hardened Backup Restore Integrity & Target Sa
         { unique: false, name: 'wrong_nonunique_email' }
       );
       await deployDeclaredIndexesAdditively(mConn.db, { dryRun: false }).catch(() => {});
+      // Simulate corrupted snapshot lacking the partial unique constraint on employmentassignments
+      await mConn.db
+        .collection('employmentassignments')
+        .dropIndex('uniq_current_assignment_per_employee')
+        .catch(() => {});
 
       const missingUserId = new mongoose.Types.ObjectId();
       const missingDeptId = new mongoose.Types.ObjectId();
@@ -369,7 +383,7 @@ describe('Phase F / G-05 / IAT-03: Hardened Backup Restore Integrity & Target Sa
       assert.equal(report.checks.schemaCompatibilityVerified, false);
       assert.equal(report.dataIntegrity.evaluationSchemaBreakdown.unexpectedSchemaVersions, 1);
       assert.equal(report.dataIntegrity.invalidUserRoles, 1);
-      assert.equal(report.duplicateCurrentAssignments, 1);
+      assert.equal(report.dataIntegrity.duplicateCurrentAssignments, 1);
     } finally {
       await mConn.close();
     }

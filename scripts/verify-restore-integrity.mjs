@@ -17,13 +17,35 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
-import {
-  classifyAndAuthorizeRestoreTarget,
-  redactSensitiveText,
-} from '../lib/db/restoreVerification.js';
 
 dotenv.config({ path: '.env.local', quiet: true });
 dotenv.config({ path: '.env', quiet: true });
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const rootHref = pathToFileURL(rootDir + path.sep).href;
+const aliasHookSource = `
+import fs from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+const rootHref = ${JSON.stringify(rootHref)};
+export async function resolve(specifier, context, nextResolve) {
+  if (specifier.startsWith('@/')) {
+    const base = fileURLToPath(new URL(specifier.slice(2), rootHref));
+    for (const c of [base, base + '.js', base + '.mjs']) {
+      if (fs.existsSync(c) && fs.statSync(c).isFile()) {
+        return { shortCircuit: true, url: pathToFileURL(c).href };
+      }
+    }
+  }
+  return nextResolve(specifier, context);
+}
+`;
+register(`data:text/javascript,${encodeURIComponent(aliasHookSource)}`);
+
+const {
+  classifyAndAuthorizeRestoreTarget,
+  redactSensitiveText,
+  verifyRestoreIntegrity,
+} = await import('../lib/db/restoreVerification.js');
 
 const argv = process.argv.slice(2);
 const targetArg = argv.find((a) => a.startsWith('--target='));
@@ -49,28 +71,6 @@ if (!authGate.ok) {
   );
   process.exit(2);
 }
-
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const rootHref = pathToFileURL(rootDir + path.sep).href;
-const aliasHookSource = `
-import fs from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-const rootHref = ${JSON.stringify(rootHref)};
-export async function resolve(specifier, context, nextResolve) {
-  if (specifier.startsWith('@/')) {
-    const base = fileURLToPath(new URL(specifier.slice(2), rootHref));
-    for (const c of [base, base + '.js', base + '.mjs']) {
-      if (fs.existsSync(c) && fs.statSync(c).isFile()) {
-        return { shortCircuit: true, url: pathToFileURL(c).href };
-      }
-    }
-  }
-  return nextResolve(specifier, context);
-}
-`;
-register(`data:text/javascript,${encodeURIComponent(aliasHookSource)}`);
-
-const { verifyRestoreIntegrity } = await import('../lib/db/restoreVerification.js');
 
 try {
   await mongoose.connect(authGate.uri, {
