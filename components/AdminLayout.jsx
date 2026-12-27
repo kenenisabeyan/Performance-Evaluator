@@ -48,7 +48,10 @@ export default function AdminLayout({ children }) {
       {/* Top Navbar */}
       <header className="fixed top-0 left-0 right-0 h-16 bg-[#3b41c5] text-white z-50 flex items-center justify-between px-6 shadow-md">
         <div className="flex items-center gap-3">
-          <button 
+          <button
+            type="button"
+            aria-label="Toggle navigation drawer"
+            aria-expanded={menuOpen}
             className="md:hidden p-1 mr-2 rounded hover:bg-white/20 transition-colors"
             onClick={() => setMenuOpen(!menuOpen)}
           >
@@ -73,6 +76,7 @@ export default function AdminLayout({ children }) {
           </Link>
           <button
             type="button"
+            aria-label="Sign Out"
             onClick={() => signOut({ callbackUrl: '/auth/login' })}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold transition-colors"
           >

@@ -37,6 +37,7 @@ export default function TeamLeaderLayout({ children }) {
           <button
             type="button"
             aria-label="Toggle navigation drawer"
+            aria-expanded={menuOpen}
             className="md:hidden p-1 mr-2 rounded hover:bg-white/20"
             onClick={() => setMenuOpen(!menuOpen)}
           >
@@ -61,6 +62,7 @@ export default function TeamLeaderLayout({ children }) {
           </Link>
           <button
             type="button"
+            aria-label="Sign Out"
             onClick={() => signOut({ callbackUrl: '/auth/login' })}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold transition-colors"
           >

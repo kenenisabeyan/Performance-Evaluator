@@ -45,6 +45,11 @@ register(`data:text/javascript,${encodeURIComponent(aliasHookSource)}`);
 const { validateDeploymentEnvironment } = await import('../lib/config/deploymentEnv.js');
 const { probeRedisRateLimitCapability } = await import('../lib/rateLimit.js');
 const { inspectDatabaseIndexes } = await import('../lib/db/indexDeployment.js');
+const {
+  probeClamAvDaemon,
+  probeS3BucketConnectivity,
+  probeSmtpRelay,
+} = await import('../lib/config/liveDependencyProbes.js');
 
 const report = validateDeploymentEnvironment(process.env, { target, requireSmtp });
 const output = {
@@ -92,6 +97,18 @@ if (liveProbes && report.ok) {
 
   probeResults.redis = await probeRedisRateLimitCapability({ env: process.env });
   if (!probeResults.redis.ok) {
+    output.ok = false;
+  }
+
+  const [s3Probe, clamavProbe, smtpProbe] = await Promise.all([
+    probeS3BucketConnectivity({ env: process.env }),
+    probeClamAvDaemon({ env: process.env }),
+    probeSmtpRelay({ env: process.env, requireSmtp }),
+  ]);
+  probeResults.s3 = s3Probe;
+  probeResults.clamav = clamavProbe;
+  probeResults.smtp = smtpProbe;
+  if (!s3Probe.ok || !clamavProbe.ok || !smtpProbe.ok) {
     output.ok = false;
   }
   output.liveProbes = probeResults;
