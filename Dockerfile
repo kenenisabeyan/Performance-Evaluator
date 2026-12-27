@@ -1,0 +1,74 @@
+# syntax=docker/dockerfile:1.7
+# ASTU-EPMS Hardened Multi-Stage Production OCI Container
+# Runtime target: ASTU Node.js 22 LTS + Enforced Preflight (scripts/start-enforced.mjs)
+# Security: Non-root UID/GID 1001, production dependencies only, zero embedded secrets.
+
+FROM node:22.18.0-alpine AS base
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+
+# 1. Production-only dependency layer (no devDependencies, scripts disabled)
+FROM base AS prod-deps
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts \
+  && npm cache clean --force
+
+# 2. Clean build stage (installs full deps cleanly solely to compile Next.js)
+FROM base AS builder
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY next.config.mjs postcss.config.mjs jsconfig.json components.json middleware.js instrumentation.js ./
+COPY app ./app
+COPY components ./components
+COPY lib ./lib
+COPY models ./models
+COPY scripts ./scripts
+COPY assets ./assets
+COPY public ./public
+RUN npm run build \
+  && rm -rf .next/cache public/uploads/profiles/* \
+  && mkdir -p public/uploads/profiles \
+  && touch public/uploads/profiles/.gitkeep
+
+# 3. Minimal non-root runtime stage
+FROM node:22.18.0-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
+
+RUN addgroup -g 1001 -S nodejs \
+  && adduser -S nextjs -u 1001 -G nodejs
+
+# Copy pure production dependencies and compiled application artifacts
+COPY --from=prod-deps --chown=nextjs:nodejs /app/node_modules ./node_modules
+COPY --from=builder --chown=nextjs:nodejs /app/package.json ./package.json
+COPY --from=builder --chown=nextjs:nodejs /app/package-lock.json ./package-lock.json
+COPY --from=builder --chown=nextjs:nodejs /app/next.config.mjs ./next.config.mjs
+COPY --from=builder --chown=nextjs:nodejs /app/middleware.js ./middleware.js
+COPY --from=builder --chown=nextjs:nodejs /app/instrumentation.js ./instrumentation.js
+COPY --from=builder --chown=nextjs:nodejs /app/.next ./.next
+COPY --from=builder --chown=nextjs:nodejs /app/app ./app
+COPY --from=builder --chown=nextjs:nodejs /app/components ./components
+COPY --from=builder --chown=nextjs:nodejs /app/lib ./lib
+COPY --from=builder --chown=nextjs:nodejs /app/models ./models
+COPY --from=builder --chown=nextjs:nodejs /app/scripts ./scripts
+COPY --from=builder --chown=nextjs:nodejs /app/assets ./assets
+COPY --from=builder --chown=nextjs:nodejs /app/public ./public
+
+# Restrict writes strictly to isolated runtime temp/cache if needed; default root FS read-only safe
+RUN chmod -R a-w /app/app /app/components /app/lib /app/models /app/scripts /app/assets /app/next.config.mjs /app/middleware.js /app/instrumentation.js /app/package.json /app/package-lock.json \
+  && mkdir -p /app/.next/cache \
+  && chown -R nextjs:nodejs /app/.next/cache
+
+USER 1001:1001
+EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/health?probe=live').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+# Preserves signal forwarding (SIGINT/SIGTERM) through start-enforced.mjs -> next start
+ENTRYPOINT ["node", "scripts/start-enforced.mjs"]
+CMD ["--target=production"]
