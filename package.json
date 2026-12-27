@@ -15,6 +15,8 @@
     "verify:restore": "node scripts/verify-restore-integrity.mjs",
     "verify:deployment": "node scripts/verify-deployment-smoke.mjs",
     "verify:release": "node scripts/verify-release-readiness.mjs",
+    "verify:templates": "node scripts/verify-env-templates.mjs",
+    "verify:ci": "npm run verify:templates && npm run verify:release && node --import ./tests/register-alias.mjs --test tests/envTemplates.test.mjs tests/deploymentPreflight.test.mjs tests/deploymentSmoke.test.mjs tests/releaseReadiness.test.mjs",
     "lint": "eslint app components lib models scripts next.config.mjs middleware.js instrumentation.js",
     "test": "node --import ./tests/register-alias.mjs --test tests/*.test.mjs",
     "migrate:phase02": "node --import ./tests/register-alias.mjs scripts/migrate-phase02.mjs"

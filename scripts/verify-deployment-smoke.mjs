@@ -68,6 +68,7 @@ const result = await runDeploymentSmokeChecks({
   baseUrl: rawUrl,
   target,
   timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : 5000,
+  httpRedirectUrl: cli.httpRedirectUrl || process.env.SMOKE_HTTP_REDIRECT_URL || '',
   healthCheckToken: process.env.SMOKE_HEALTH_CHECK_TOKEN || process.env.HEALTH_CHECK_TOKEN || '',
   sessionCookies: {
     admin: process.env.SMOKE_ADMIN_COOKIE || '',
