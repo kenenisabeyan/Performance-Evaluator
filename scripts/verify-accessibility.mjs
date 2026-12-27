@@ -11,7 +11,10 @@
  *    across Desktop/Tablet/Mobile, tests login keyboard errors + Radix dialog Escape/focus-restore,
  *    and tears everything down cleanly.
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,7 +28,7 @@ import {
   runAxeOnPage,
   runKeyboardChecks,
   STANDARD_VIEWPORTS,
-} from '../lib/a11y/accessibilityAudit.js';
+} from '../lib/a11y/accessibilityAudit.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(path.join(process.cwd(), 'node_modules', 'playwright-core'));
@@ -89,6 +92,101 @@ async function allocateFreePort(startPort) {
     if (free) return p;
   }
   throw new Error('Could not allocate free local port');
+}
+
+function derLen(len) {
+  if (len < 128) return Buffer.from([len]);
+  const bytes = [];
+  let n = len;
+  while (n > 0) {
+    bytes.unshift(n & 0xff);
+    n >>= 8;
+  }
+  return Buffer.from([0x80 | bytes.length, ...bytes]);
+}
+function derTag(tag, body) {
+  const buf = Buffer.isBuffer(body) ? body : Buffer.concat(body);
+  return Buffer.concat([Buffer.from([tag]), derLen(buf.length), buf]);
+}
+function derInt(hexOrBuf) {
+  let b = Buffer.isBuffer(hexOrBuf) ? hexOrBuf : Buffer.from(hexOrBuf, 'hex');
+  if (b[0] & 0x80) b = Buffer.concat([Buffer.from([0x00]), b]);
+  return derTag(0x02, b);
+}
+function derOid(bytes) {
+  return derTag(0x06, Buffer.from(bytes));
+}
+function derUtcTime(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const s = `${String(date.getUTCFullYear()).slice(-2)}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+  return derTag(0x17, Buffer.from(s, 'ascii'));
+}
+function createEphemeralLoopbackCert() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const spkiDer = publicKey.export({ type: 'spki', format: 'der' });
+  const sha256RsaAlg = derTag(0x30, [
+    derOid([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b]),
+    Buffer.from([0x05, 0x00]),
+  ]);
+  const cnSeq = derTag(0x30, [
+    derTag(0x31, [
+      derTag(0x30, [derOid([0x55, 0x04, 0x03]), derTag(0x0c, Buffer.from('127.0.0.1', 'utf8'))]),
+    ]),
+  ]);
+  const sanExt = derTag(0x30, [
+    derOid([0x55, 0x1d, 0x11]),
+    derTag(0x04, derTag(0x30, [derTag(0x87, Buffer.from([127, 0, 0, 1]))])),
+  ]);
+  const now = new Date();
+  const later = new Date(now.getTime() + 24 * 3600 * 1000);
+  const tbs = derTag(0x30, [
+    derTag(0xa0, derInt('02')),
+    derInt('01'),
+    sha256RsaAlg,
+    cnSeq,
+    derTag(0x30, [derUtcTime(now), derUtcTime(later)]),
+    cnSeq,
+    spkiDer,
+    derTag(0xa3, derTag(0x30, [sanExt])),
+  ]);
+  const sig = crypto.sign('RSA-SHA256', tbs, privateKey);
+  const certDer = derTag(0x30, [tbs, sha256RsaAlg, derTag(0x03, Buffer.concat([Buffer.from([0x00]), sig]))]);
+  const b64 = certDer.toString('base64').match(/.{1,64}/g).join('\n');
+  return {
+    cert: `-----BEGIN CERTIFICATE-----\n${b64}\n-----END CERTIFICATE-----\n`,
+    key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+  };
+}
+
+async function startHttpsReverseProxy(targetPort) {
+  const proxyPort = await allocateFreePort(targetPort + 50);
+  const tlsCreds = createEphemeralLoopbackCert();
+  const server = https.createServer(tlsCreds, (req, res) => {
+    const proxyReq = http.request(
+      {
+        hostname: '127.0.0.1',
+        port: targetPort,
+        path: req.url,
+        method: req.method,
+        headers: {
+          ...req.headers,
+          'x-forwarded-proto': 'https',
+          'x-forwarded-for': '127.0.0.1',
+        },
+      },
+      (proxyRes) => {
+        res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+        proxyRes.pipe(res, { end: true });
+      }
+    );
+    proxyReq.on('error', () => {
+      if (!res.headersSent) res.writeHead(502);
+      res.end('Bad Gateway');
+    });
+    req.pipe(proxyReq, { end: true });
+  });
+  await new Promise((resolve) => server.listen(proxyPort, '127.0.0.1', resolve));
+  return { proxyPort, server };
 }
 
 async function bootstrapSelfContainedServer() {
@@ -275,6 +373,7 @@ async function bootstrapSelfContainedServer() {
     { cwd: process.cwd(), env: nextEnv, stdio: ['ignore', 'pipe', 'pipe'] }
   );
   await waitForPort(nextProc, appPort, 'next-start');
+  const { proxyPort, server: httpsProxy } = await startHttpsReverseProxy(appPort);
 
   const mintCookieValue = async (u) => {
     const jwt = await encode({
@@ -299,10 +398,11 @@ async function bootstrapSelfContainedServer() {
   };
 
   return {
-    baseUrl: `http://127.0.0.1:${appPort}`,
+    baseUrl: `https://127.0.0.1:${proxyPort}`,
     cookiesByRole,
     assignmentId: assignId.toString(),
     cleanup: async () => {
+      await new Promise((resolve) => httpsProxy.close(resolve));
       nextProc.kill('SIGTERM');
       await new Promise((r) => setTimeout(r, 600));
       mongodProc.kill('SIGTERM');
@@ -362,28 +462,49 @@ async function main() {
     const violationTotals = { critical: 0, serious: 0, moderate: 0, minor: 0, unknown: 0 };
 
     const contextCache = new Map();
+    const isHttpsOrigin = parsedBase.protocol === 'https:';
     const getContextFor = async (role, viewport) => {
       const key = `${role}:${viewport.name}`;
       if (contextCache.has(key)) return contextCache.get(key);
       const ctx = await browser.newContext({
         viewport: { width: viewport.width, height: viewport.height },
+        ignoreHTTPSErrors: true,
       });
       if (role !== 'public' && cookiesByRole[role]) {
         const tokenVal = cookiesByRole[role].replace(/^__Secure-next-auth\.session-token=|^next-auth\.session-token=/, '');
-        await ctx.addCookies([
-          {
-            name: '__Secure-next-auth.session-token',
-            value: tokenVal,
-            domain: parsedBase.hostname,
-            path: '/',
-          },
-          {
-            name: 'next-auth.session-token',
-            value: tokenVal,
-            domain: parsedBase.hostname,
-            path: '/',
-          },
-        ]);
+        const cookies = isHttpsOrigin
+          ? [
+              {
+                name: '__Secure-next-auth.session-token',
+                value: tokenVal,
+                domain: parsedBase.hostname,
+                path: '/',
+                secure: true,
+                httpOnly: true,
+                sameSite: 'Lax',
+              },
+              {
+                name: 'next-auth.session-token',
+                value: tokenVal,
+                domain: parsedBase.hostname,
+                path: '/',
+                secure: true,
+                httpOnly: true,
+                sameSite: 'Lax',
+              },
+            ]
+          : [
+              {
+                name: 'next-auth.session-token',
+                value: tokenVal,
+                domain: parsedBase.hostname,
+                path: '/',
+                secure: false,
+                httpOnly: true,
+                sameSite: 'Lax',
+              },
+            ];
+        await ctx.addCookies(cookies);
       }
       contextCache.set(key, ctx);
       return ctx;
@@ -511,18 +632,24 @@ async function main() {
         await page.keyboard.press('Enter');
         const dialogVisible = await page.locator('[role="dialog"]').first().isVisible().catch(() => false);
         let escapeClosed = false;
+        let focusRestored = false;
         if (dialogVisible) {
           await page.keyboard.press('Tab');
           await page.keyboard.press('Escape');
           await page.waitForTimeout(200);
           escapeClosed = !(await page.locator('[role="dialog"]').first().isVisible().catch(() => false));
+          focusRestored = await page.evaluate(() => {
+            const el = document.activeElement;
+            return Boolean(el && el !== document.body && el !== document.documentElement);
+          });
         }
         keyboardResults.push({
           id: 'cycles_dialog_escape_focus',
           route: '/evaluations/admin/cycles',
-          status: dialogVisible && escapeClosed ? 'PASS' : dialogVisible ? 'FAIL' : 'SKIPPED',
+          status: dialogVisible && escapeClosed && focusRestored ? 'PASS' : dialogVisible ? 'FAIL' : 'SKIPPED',
           dialogOpened: dialogVisible,
           escapeClosed,
+          focusRestored,
         });
       } else {
         keyboardResults.push({
