@@ -601,23 +601,52 @@ async function main() {
     }
 
     // Dedicated Keyboard & Dialog Interaction Tests
-    // 1) Public /auth/login keyboard Tab, Shift+Tab, Enter portal switch & form error association
+    // 1) Public /auth/login keyboard Tab, Shift+Tab, Enter portal switch & form axe/feedback check
     {
       const ctx = await getContextFor('public', STANDARD_VIEWPORTS[0]);
       const page = await ctx.newPage();
-      await page.goto(`${baseUrl}/auth/login`, { waitUntil: 'networkidle' });
-      const kb = await runKeyboardChecks(page);
-      // Submit empty form to confirm error feedback / constraint validation works cleanly
-      await page.focus('button[type="submit"]');
-      await page.keyboard.press('Enter');
-      const stayedOnLogin = new URL(page.url()).pathname === '/auth/login';
-      keyboardResults.push({
-        id: 'login_keyboard_and_feedback',
-        route: '/auth/login',
-        status: kb.noKeyboardTrap && kb.distinctTargets >= 3 && stayedOnLogin ? 'PASS' : 'FAIL',
-        detail: kb,
-      });
-      await page.close();
+      try {
+        await page.goto(`${baseUrl}/auth/login`, { waitUntil: 'networkidle' });
+        const kbPortal = await runKeyboardChecks(page);
+        const empPortalBtn = page.locator('button:has-text("Employee Portal")').first();
+        await empPortalBtn.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('button[type="submit"]', { timeout: 5000 });
+        const formAxe = await runAxeOnPage(page);
+        for (const v of formAxe.violations) {
+          const imp = violationTotals[v.impact] !== undefined ? v.impact : 'unknown';
+          violationTotals[imp] += 1;
+        }
+        const formBlocking = formAxe.violations.filter((v) => failImpacts.has(v.impact));
+        const kbForm = await runKeyboardChecks(page);
+        await page.focus('button[type="submit"]');
+        await page.keyboard.press('Enter');
+        const stayedOnLogin = new URL(page.url()).pathname === '/auth/login';
+        keyboardResults.push({
+          id: 'login_keyboard_and_feedback',
+          route: '/auth/login',
+          status:
+            kbPortal.noKeyboardTrap &&
+            kbPortal.distinctTargets >= 3 &&
+            kbForm.noKeyboardTrap &&
+            formBlocking.length === 0 &&
+            stayedOnLogin
+              ? 'PASS'
+              : 'FAIL',
+          portalCheck: kbPortal,
+          formCheck: kbForm,
+          formAxeViolations: formAxe.violations,
+        });
+      } catch (err) {
+        keyboardResults.push({
+          id: 'login_keyboard_and_feedback',
+          route: '/auth/login',
+          status: 'FAIL',
+          error: err?.message || String(err),
+        });
+      } finally {
+        await page.close();
+      }
     }
 
     // 2) Interactive Dialog Keyboard Test on /evaluations/admin/cycles (Escape closes & restores focus)
