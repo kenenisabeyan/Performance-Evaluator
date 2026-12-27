@@ -826,6 +826,15 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
       assert.equal(byKey['X-Content-Type-Options'], 'nosniff');
       assert.equal(byKey['Referrer-Policy'], 'strict-origin-when-cross-origin');
       assert.ok(byKey['Strict-Transport-Security'].includes('max-age=31536000'));
+
+      // Middleware runtime fallback also emits HSTS dynamically when ENABLE_HSTS=true
+      const mwMod = await import('../middleware.js');
+      const mwRes = mwMod.default({
+        nextUrl: new URL('http://localhost/auth/login'),
+        url: 'http://localhost/auth/login',
+        nextauth: { token: null },
+      });
+      assert.ok(mwRes.headers.get('Strict-Transport-Security')?.includes('max-age=31536000'));
     } finally {
       if (origHsts === undefined) delete process.env.ENABLE_HSTS;
       else process.env.ENABLE_HSTS = origHsts;
