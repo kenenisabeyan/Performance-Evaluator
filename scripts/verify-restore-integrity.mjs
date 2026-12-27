@@ -1,43 +1,50 @@
 /**
- * Read-only backup-restore integrity & parity verification CLI (Phase F / G-05 / IAT-03).
+ * Read-only backup-restore integrity, index parity, and recovery verification CLI
+ * (Phase F / G-05 / IAT-03).
  *
- * - Runs zero writes (`autoIndex: false, autoCreate: false, readPreference: 'secondaryPreferred'`).
- * - Refuses production Atlas URIs unless `RESTORE_VERIFY_ALLOW_ATLAS=true` is explicitly set
- *   (intended exclusively for isolated restore verification targets, never live prod writes).
- * - Prints PII-free aggregate counts, 75/75 index parity, legacy v1/v2 breakdown, and orphan checks.
+ * Usage:
+ *   node scripts/verify-restore-integrity.mjs --target=isolated_restore --backup-ref=<snapshot-id>
+ *   node scripts/verify-restore-integrity.mjs --target=staging --backup-ref=<snapshot-id>
+ *   node scripts/verify-restore-integrity.mjs --target=production --backup-ref=<audit-id>
+ *
+ * Security Guarantees:
+ * - Zero implicit fallback to `MONGODB_URI` or `STAGING_MONGODB_URI` for isolated restore checks.
+ * - Rejects generic boolean overrides (`RESTORE_VERIFY_ALLOW_ATLAS=true` alone cannot authorize Atlas/prod).
+ * - Never writes documents, creates collections/indexes, runs migrations, or prints URIs/secrets/PII.
  */
 import { register } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
-import { isLikelyProductionAtlasUri } from '../lib/config/deploymentEnv.js';
+import {
+  classifyAndAuthorizeRestoreTarget,
+  redactSensitiveText,
+} from '../lib/db/restoreVerification.js';
 
 dotenv.config({ path: '.env.local', quiet: true });
 dotenv.config({ path: '.env', quiet: true });
 
-const uri = String(
-  process.env.RESTORE_VERIFY_URI || process.env.STAGING_MONGODB_URI || process.env.MONGODB_URI || ''
-).trim();
+const argv = process.argv.slice(2);
+const targetArg = argv.find((a) => a.startsWith('--target='));
+const backupArg = argv.find((a) => a.startsWith('--backup-ref='));
+const allowEmptySchemaOnly = argv.includes('--allow-empty-data');
 
-if (!uri) {
+const requestedTarget = targetArg ? targetArg.slice('--target='.length) : 'isolated_restore';
+const requestedBackupRef = backupArg ? backupArg.slice('--backup-ref='.length) : '';
+
+const authGate = classifyAndAuthorizeRestoreTarget({
+  target: requestedTarget,
+  backupRef: requestedBackupRef,
+  env: process.env,
+});
+
+if (!authGate.ok) {
   console.error(
     JSON.stringify({
       ok: false,
-      error: 'RESTORE_URI_MISSING',
-      message: 'Missing RESTORE_VERIFY_URI, STAGING_MONGODB_URI, or MONGODB_URI.',
-    })
-  );
-  process.exit(2);
-}
-
-if (isLikelyProductionAtlasUri(uri) && process.env.RESTORE_VERIFY_ALLOW_ATLAS !== 'true') {
-  console.error(
-    JSON.stringify({
-      ok: false,
-      error: 'RESTORE_ATLAS_BLOCKED',
-      message:
-        'BLOCKED: Target URI resembles Atlas. Set RESTORE_VERIFY_ALLOW_ATLAS=true only for isolated restored snapshots.',
+      error: authGate.code,
+      message: redactSensitiveText(authGate.message),
     })
   );
   process.exit(2);
@@ -66,14 +73,21 @@ register(`data:text/javascript,${encodeURIComponent(aliasHookSource)}`);
 const { verifyRestoreIntegrity } = await import('../lib/db/restoreVerification.js');
 
 try {
-  await mongoose.connect(uri, {
-    serverSelectionTimeoutMS: 10000,
+  await mongoose.connect(authGate.uri, {
+    serverSelectionTimeoutMS: 8000,
     autoIndex: false,
     autoCreate: false,
     readPreference: 'secondaryPreferred',
   });
 
-  const report = await verifyRestoreIntegrity(mongoose.connection.db);
+  const report = await verifyRestoreIntegrity(mongoose.connection.db, {
+    backupRef: authGate.backupRef,
+    targetClassification: authGate.targetClassification,
+    sanitizedTarget: authGate.sanitizedTarget,
+    authorizationRef: authGate.authorizationRef,
+    requireCoreData: !allowEmptySchemaOnly,
+  });
+
   console.log(JSON.stringify(report, null, 2));
   if (!report.ok) {
     process.exitCode = 1;
@@ -82,8 +96,12 @@ try {
   console.error(
     JSON.stringify({
       ok: false,
-      error: 'RESTORE_VERIFY_FAILED',
-      message: `${err?.name || 'Error'}: ${err?.message || 'Unknown error'}`,
+      backupRef: authGate.backupRef,
+      targetClassification: authGate.targetClassification,
+      sanitizedTarget: authGate.sanitizedTarget,
+      error: 'RESTORE_VERIFY_CONNECTION_OR_QUERY_FAILED',
+      errorName: err?.name || 'Error',
+      message: redactSensitiveText(err?.message || 'Database verification failed'),
     })
   );
   process.exitCode = 1;
