@@ -778,7 +778,14 @@ async function main() {
         templateKey: 'ART-ACADEMIC-2026',
         name: 'Artifact Academic Eval',
         applicableCategories: ['academic'],
-        ratingScale: { min: 1, max: 5, normalizationMethod: 'proportional_max', decimalPlaces: 2 },
+        ratingScale: {
+          scaleType: 'discrete_likert',
+          min: 1,
+          max: 5,
+          step: 1,
+          normalizationMode: 'proportional_max',
+          roundingPrecision: 2,
+        },
         components: [
           {
             componentKey: 'self_comp',
@@ -786,8 +793,15 @@ async function main() {
             evaluationType: 'self',
             weight: 30,
             required: true,
-            criteria: [
-              { criterionKey: 'c_teaching', title: 'Teaching Excellence', weight: 100, required: true, evidenceRequired: true },
+            sections: [
+              {
+                sectionKey: 'self_sec',
+                title: 'Teaching',
+                weight: 100,
+                criteria: [
+                  { criterionKey: 'c_teaching', title: 'Teaching Excellence', weight: 100, requiresEvidence: true },
+                ],
+              },
             ],
           },
           {
@@ -796,8 +810,15 @@ async function main() {
             evaluationType: 'supervisor',
             weight: 70,
             required: true,
-            criteria: [
-              { criterionKey: 'c_research', title: 'Research Output', weight: 100, required: true },
+            sections: [
+              {
+                sectionKey: 'sup_sec',
+                title: 'Research',
+                weight: 100,
+                criteria: [
+                  { criterionKey: 'c_research', title: 'Research Output', weight: 100, requiresEvidence: false },
+                ],
+              },
             ],
           },
         ],
@@ -888,7 +909,9 @@ async function main() {
       body: JSON.stringify({
         assignmentId,
         componentKey: 'self_comp',
-        criteriaScores: [{ criterionKey: 'c_teaching', rating: 4, comment: 'Completed lecture plan' }],
+        criteriaResponses: [
+          { criterionKey: 'c_teaching', rawRating: 4, comment: 'Completed lecture plan', evidenceIds: [evidenceId] },
+        ],
       }),
     });
     assertCheck(selfSub.status === 200, `Self submit failed: ${selfSub.status} ${selfSub.text}`);
@@ -901,7 +924,7 @@ async function main() {
       body: JSON.stringify({
         assignmentId,
         componentKey: 'sup_comp',
-        criteriaScores: [{ criterionKey: 'c_research', rating: 5, comment: 'Strong output' }],
+        criteriaResponses: [{ criterionKey: 'c_research', rawRating: 5, comment: 'Strong output' }],
       }),
     });
     assertCheck(supSub.status === 200 && supSub.json?.evaluation?._id, `Supervisor submit failed: ${supSub.status} ${supSub.text}`);
