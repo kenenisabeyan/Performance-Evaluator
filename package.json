@@ -16,6 +16,8 @@
     "verify:deployment": "node scripts/verify-deployment-smoke.mjs",
     "verify:release": "node scripts/verify-release-readiness.mjs",
     "verify:templates": "node scripts/verify-env-templates.mjs",
+    "verify:accessibility": "node scripts/verify-accessibility.mjs",
+    "test:accessibility": "node --import ./tests/register-alias.mjs --test tests/accessibility.test.mjs",
     "verify:ci": "npm run verify:templates && npm run verify:release && node --import ./tests/register-alias.mjs --test tests/envTemplates.test.mjs tests/deploymentPreflight.test.mjs tests/deploymentSmoke.test.mjs tests/releaseReadiness.test.mjs",
     "lint": "eslint app components lib models scripts next.config.mjs middleware.js instrumentation.js",
     "test": "node --import ./tests/register-alias.mjs --test tests/*.test.mjs",
