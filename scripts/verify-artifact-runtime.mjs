@@ -824,8 +824,8 @@ async function main() {
         ],
       }),
     });
-    assertCheck(tplRes.status === 201 && tplRes.json?.template?._id, `Template create failed: ${tplRes.status} ${tplRes.text}`);
-    const tplId = tplRes.json.template._id;
+    const tplId = tplRes.json?._id || tplRes.json?.template?._id;
+    assertCheck(tplRes.status === 201 && Boolean(tplId), `Template create failed: ${tplRes.status} ${tplRes.text}`);
 
     const pubRes = await httpsRequest({
       port: httpsPort,
@@ -850,8 +850,8 @@ async function main() {
         templateBindings: [{ employeeCategory: 'academic', templateId: tplId, templateVersion: 1 }],
       }),
     });
-    assertCheck(cycRes.status === 201 && cycRes.json?.cycle?._id, `Cycle create failed: ${cycRes.status} ${cycRes.text}`);
-    const cycleId = cycRes.json.cycle._id;
+    const cycleId = cycRes.json?._id || cycRes.json?.cycle?._id;
+    assertCheck(cycRes.status === 201 && Boolean(cycleId), `Cycle create failed: ${cycRes.status} ${cycRes.text}`);
 
     const launchRes = await httpsRequest({
       port: httpsPort,
@@ -883,8 +883,8 @@ async function main() {
       fileBuffer: TINY_PDF,
       extraFields: { assignmentId, criterionKey: 'c_teaching', description: 'Course syllabus artifact' },
     });
-    assertCheck(evUpRes.status === 201 && evUpRes.json?.evidence?._id, `Evidence upload failed: ${evUpRes.status} ${evUpRes.text}`);
-    const evidenceId = evUpRes.json.evidence._id;
+    const evidenceId = evUpRes.json?._id || evUpRes.json?.evidence?._id;
+    assertCheck(evUpRes.status === 201 && Boolean(evidenceId), `Evidence upload failed: ${evUpRes.status} ${evUpRes.text}`);
 
     const evGetEmp = await httpsRequest({
       port: httpsPort,
@@ -940,54 +940,64 @@ async function main() {
     });
     assertCheck(revRes.status === 200, `Evaluation review failed: ${revRes.status} ${revRes.text}`);
 
-    const freshAssign1 = await httpsRequest({
-      port: httpsPort,
-      path: `/api/evaluation-assignments/${assignmentId}`,
-      headers: { Cookie: adminCookie },
-    });
+    const getAssign = async () => {
+      const r = await httpsRequest({
+        port: httpsPort,
+        path: `/api/evaluation-assignments/${assignmentId}`,
+        headers: { Cookie: adminCookie },
+      });
+      return r.json?.assignment || r.json;
+    };
+
+    const freshAssign1 = await getAssign();
     const finRes = await httpsRequest({
       port: httpsPort,
       path: `/api/evaluation-assignments/${assignmentId}/finalize`,
       method: 'POST',
       headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lockVersion: freshAssign1.json.assignment.lockVersion, comments: 'Finalized in artifact test' }),
+      body: JSON.stringify({ lockVersion: freshAssign1.lockVersion, comments: 'Finalized in artifact test' }),
     });
-    assertCheck(finRes.status === 200 && finRes.json?.assignment?.overallStatus === 'finalized', `Finalize failed: ${finRes.status} ${finRes.text}`);
+    const finStatus = finRes.json?.assignment?.overallStatus || finRes.json?.overallStatus;
+    assertCheck(finRes.status === 200 && finStatus === 'finalized', `Finalize failed: ${finRes.status} ${finRes.text}`);
 
+    const freshAssign2 = await getAssign();
     const ackRes = await httpsRequest({
       port: httpsPort,
       path: `/api/evaluation-assignments/${assignmentId}/acknowledge`,
       method: 'POST',
       headers: { Cookie: empCookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lockVersion: finRes.json.assignment.lockVersion, comments: 'Acknowledged by employee' }),
+      body: JSON.stringify({ lockVersion: freshAssign2.lockVersion, comments: 'Acknowledged by employee' }),
     });
     assertCheck(ackRes.status === 200, `Acknowledge failed: ${ackRes.status} ${ackRes.text}`);
 
+    const freshAssign3 = await getAssign();
     const appRes = await httpsRequest({
       port: httpsPort,
       path: `/api/evaluation-assignments/${assignmentId}/appeal`,
       method: 'POST',
       headers: { Cookie: empCookie, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        lockVersion: ackRes.json.assignment.lockVersion,
+        lockVersion: freshAssign3.lockVersion,
         reason: 'Requesting formal calibration review of teaching score.',
         disputedComponentKeys: ['self_comp'],
       }),
     });
     assertCheck(appRes.status === 201, `Appeal submit failed: ${appRes.status} ${appRes.text}`);
 
+    const freshAssign4 = await getAssign();
     const resAppRes = await httpsRequest({
       port: httpsPort,
       path: `/api/evaluation-assignments/${assignmentId}/resolve-appeal`,
       method: 'POST',
       headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        lockVersion: appRes.json.assignment.lockVersion,
+        lockVersion: freshAssign4.lockVersion,
         decision: 'denied',
         resolutionNotes: 'Calibration confirmed weights accurate.',
       }),
     });
-    assertCheck(resAppRes.status === 200 && resAppRes.json?.assignment?.overallStatus === 'appeal_resolved', `Resolve appeal failed: ${resAppRes.status} ${resAppRes.text}`);
+    const resStatus = resAppRes.json?.assignment?.overallStatus || resAppRes.json?.overallStatus;
+    assertCheck(resAppRes.status === 200 && resStatus === 'appeal_resolved', `Resolve appeal failed: ${resAppRes.status} ${resAppRes.text}`);
 
     // 8. Notifications & Audit Logs
     const notifRes = await httpsRequest({
@@ -1047,7 +1057,8 @@ async function main() {
     });
     assertCheck(postRestartHealth.status === 200, 'Restarted Artifact A health failed');
     assertCheck(postRestartAvatar.status === 200 && postRestartAvatar.body.equals(TINY_PNG_B), 'Avatar did not persist across restart');
-    assertCheck(postRestartAssign.json?.assignment?.overallStatus === 'appeal_resolved', 'Assignment did not persist across restart');
+    const postRestartAssignStatus = postRestartAssign.json?.assignment?.overallStatus || postRestartAssign.json?.overallStatus;
+    assertCheck(postRestartAssignStatus === 'appeal_resolved', 'Assignment did not persist across restart');
 
     // 11b. Mandatory dependency failure check (ClamAV down -> fail-closed 503)
     infra.setClamOnline(false);
@@ -1136,7 +1147,8 @@ async function main() {
       });
       assertCheck(rbHealth.status === 200, 'Rolled-back Artifact A health failed');
       assertCheck(rbAvatar.status === 200 && rbAvatar.body.equals(TINY_PNG_B), 'Rolled-back Artifact A avatar read failed');
-      assertCheck(rbAssign.json?.assignment?.overallStatus === 'appeal_resolved', 'Rolled-back Artifact A assignment read failed');
+      const rbAssignStatus = rbAssign.json?.assignment?.overallStatus || rbAssign.json?.overallStatus;
+      assertCheck(rbAssignStatus === 'appeal_resolved', 'Rolled-back Artifact A assignment read failed');
       assertCheck(
         (rbCycles.json?.items || []).some((c) => c.code === 'ART-B-2027-S1'),
         'Rolled-back Artifact A cannot read additive cycle created by Artifact B'
