@@ -225,6 +225,20 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
       const serialized = JSON.stringify(tokenBody);
       assert.ok(!serialized.includes('127.0.0.1'), 'Health endpoint must not leak connection hosts/URIs');
       assert.ok(!serialized.includes('MONGODB_URI'));
+      assert.ok(!serialized.includes('test-internal-health-secret-123'));
+
+      // Public /api/health without token must never disclose internal telemetry
+      const publicRes = await healthGet(new Request('http://localhost/api/health'));
+      assert.equal(publicRes.status, 200);
+      const publicBody = await publicRes.json();
+      assert.equal(publicBody.infrastructure, undefined);
+      assert.equal(publicBody.database, undefined);
+
+      // Invalid ?detail=anything without token/admin returns only minimal public payload
+      const weirdDetailRes = await healthGet(new Request('http://localhost/api/health?detail=1'));
+      assert.equal(weirdDetailRes.status, 200);
+      const weirdDetailBody = await weirdDetailRes.json();
+      assert.equal(weirdDetailBody.infrastructure, undefined);
     } finally {
       globalThis.__TEST_SESSION__ = null;
       if (origHealthToken === undefined) delete process.env.HEALTH_CHECK_TOKEN;

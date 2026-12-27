@@ -212,9 +212,17 @@ describe('Workstream 06 Pre-Staging: Additive 75-Index Deployment & Parity Verif
     assert.equal(applyJson.parityVerified, true);
   });
 
-  it('4. Production ensure-production-indexes CLI enforces separate production auth, DB approval, RS topology, and additive 75/75 parity', async () => {
+  it('4. Production ensure-production-indexes CLI enforces separate production auth, migration scope, RS topology, legacy index preservation, and idempotent 75/75 parity', async () => {
     const prodCliPath = path.resolve(process.cwd(), 'scripts', 'ensure-production-indexes.mjs');
     const prodTestUri = `mongodb://127.0.0.1:${TEST_PORT}/astu_prod_cli_test?replicaSet=rs0`;
+
+    // Seed an existing legacy custom index to prove production CLI never drops legacy indexes
+    const prodClient = await mongoose.createConnection(prodTestUri, {
+      serverSelectionTimeoutMS: 5000,
+      autoIndex: false,
+      autoCreate: false,
+    }).asPromise();
+    await prodClient.db.collection('evaluations').createIndex({ legacyProdNote: 1 }, { name: 'legacy_prod_idx' });
 
     // Dry-run executes zero writes and inspects parity cleanly
     const dryRes = await execFileAsync(process.execPath, [prodCliPath, '--dry-run'], {
@@ -225,6 +233,7 @@ describe('Workstream 06 Pre-Staging: Additive 75-Index Deployment & Parity Verif
     assert.equal(dryJson.replicaSet, true);
     assert.equal(dryJson.isWritablePrimary, true);
     assert.equal(dryJson.totalMissing, 75);
+    assert.equal(dryJson.totalExtraLegacy, 1);
 
     // --apply without full production authorizations fails closed (exit 2)
     await assert.rejects(
@@ -237,6 +246,7 @@ describe('Workstream 06 Pre-Staging: Additive 75-Index Deployment & Parity Verif
             PRODUCTION_DEPLOYMENT_AUTHORIZED: 'false',
             PRODUCTION_DB_ACCESS_APPROVED: 'true',
             PRODUCTION_AUTHORIZATION_REF: 'ASTU-PROD-AUTH-01',
+            PRODUCTION_MIGRATION_SCOPE: 'additive_indexes_only',
           },
         }),
       (err) => err.code === 2 && err.stderr.includes('PROD_INDEX_DEPLOY_NOT_AUTHORIZED')
@@ -254,29 +264,103 @@ describe('Workstream 06 Pre-Staging: Additive 75-Index Deployment & Parity Verif
             PRODUCTION_DB_ACCESS_APPROVED: 'true',
             STAGING_AUTHORIZATION_REF: 'SHARED-REF-1234',
             PRODUCTION_AUTHORIZATION_REF: 'SHARED-REF-1234',
+            PRODUCTION_MIGRATION_SCOPE: 'additive_indexes_only',
           },
         }),
       (err) => err.code === 2 && err.stderr.includes('PROD_INDEX_DEPLOY_NOT_AUTHORIZED')
     );
 
-    // --apply with distinct valid production auth reaches 75/75 additive parity cleanly
+    // --apply with unauthorized migration scope ('destructive_sync' or 'no_migrations') fails closed (exit 2)
+    await assert.rejects(
+      () =>
+        execFileAsync(process.execPath, [prodCliPath, '--apply'], {
+          env: {
+            ...process.env,
+            MONGODB_URI: prodTestUri,
+            PRODUCTION_INDEX_DEPLOY_CONFIRMED: 'true',
+            PRODUCTION_DEPLOYMENT_AUTHORIZED: 'true',
+            PRODUCTION_DB_ACCESS_APPROVED: 'true',
+            STAGING_AUTHORIZATION_REF: 'ASTU-STG-REF-001',
+            PRODUCTION_AUTHORIZATION_REF: 'ASTU-PROD-REF-999',
+            PRODUCTION_MIGRATION_SCOPE: 'destructive_sync',
+          },
+        }),
+      (err) => err.code === 2 && err.stderr.includes('PROD_MIGRATION_SCOPE_NOT_AUTHORIZED')
+    );
+
+    await assert.rejects(
+      () =>
+        execFileAsync(process.execPath, [prodCliPath, '--apply'], {
+          env: {
+            ...process.env,
+            MONGODB_URI: prodTestUri,
+            PRODUCTION_INDEX_DEPLOY_CONFIRMED: 'true',
+            PRODUCTION_DEPLOYMENT_AUTHORIZED: 'true',
+            PRODUCTION_DB_ACCESS_APPROVED: 'true',
+            STAGING_AUTHORIZATION_REF: 'ASTU-STG-REF-001',
+            PRODUCTION_AUTHORIZATION_REF: 'ASTU-PROD-REF-999',
+            PRODUCTION_MIGRATION_SCOPE: 'no_migrations',
+          },
+        }),
+      (err) => err.code === 2 && err.stderr.includes('PROD_MIGRATION_SCOPE_NOT_AUTHORIZED')
+    );
+
+    // --apply with staging/prod DB collision fails closed (exit 2)
+    await assert.rejects(
+      () =>
+        execFileAsync(process.execPath, [prodCliPath, '--apply'], {
+          env: {
+            ...process.env,
+            MONGODB_URI: prodTestUri,
+            STAGING_MONGODB_URI: prodTestUri,
+            PRODUCTION_INDEX_DEPLOY_CONFIRMED: 'true',
+            PRODUCTION_DEPLOYMENT_AUTHORIZED: 'true',
+            PRODUCTION_DB_ACCESS_APPROVED: 'true',
+            STAGING_AUTHORIZATION_REF: 'ASTU-STG-REF-001',
+            PRODUCTION_AUTHORIZATION_REF: 'ASTU-PROD-REF-999',
+            PRODUCTION_MIGRATION_SCOPE: 'additive_indexes_only',
+          },
+        }),
+      (err) => err.code === 2 && err.stderr.includes('PROD_STAGING_DB_COLLISION')
+    );
+
+    // --apply with distinct valid production auth reaches 75/75 additive parity cleanly & preserves legacy index
+    const validProdCliEnv = {
+      ...process.env,
+      MONGODB_URI: prodTestUri,
+      STAGING_MONGODB_URI: 'mongodb://127.0.0.1:27099/other_staging?replicaSet=rs0',
+      PRODUCTION_INDEX_DEPLOY_CONFIRMED: 'true',
+      PRODUCTION_DEPLOYMENT_AUTHORIZED: 'true',
+      PRODUCTION_DB_ACCESS_APPROVED: 'true',
+      STAGING_AUTHORIZATION_REF: 'ASTU-STG-REF-001',
+      PRODUCTION_AUTHORIZATION_REF: 'ASTU-PROD-REF-999',
+      PRODUCTION_MIGRATION_SCOPE: 'additive_indexes_only',
+    };
     const applyRes = await execFileAsync(process.execPath, [prodCliPath, '--apply'], {
-      env: {
-        ...process.env,
-        MONGODB_URI: prodTestUri,
-        PRODUCTION_INDEX_DEPLOY_CONFIRMED: 'true',
-        PRODUCTION_DEPLOYMENT_AUTHORIZED: 'true',
-        PRODUCTION_DB_ACCESS_APPROVED: 'true',
-        STAGING_AUTHORIZATION_REF: 'ASTU-STG-REF-001',
-        PRODUCTION_AUTHORIZATION_REF: 'ASTU-PROD-REF-999',
-      },
+      env: validProdCliEnv,
     });
     const applyJson = JSON.parse(applyRes.stdout);
     assert.equal(applyJson.ok, true);
     assert.equal(applyJson.mode, 'apply_additive_production');
+    assert.equal(applyJson.before.totalMissing, 75);
     assert.equal(applyJson.createdCount, 75);
     assert.equal(applyJson.totalPresent, 75);
     assert.equal(applyJson.totalMissing, 0);
+    assert.equal(applyJson.totalExtraLegacy, 1);
     assert.equal(applyJson.parityVerified, true);
+    assert.equal(applyJson.authorizationRef, 'ASTU-PROD-REF-999');
+
+    // Re-running is idempotent (0 new creations, legacy index still preserved)
+    const secondApply = await execFileAsync(process.execPath, [prodCliPath, '--apply'], {
+      env: validProdCliEnv,
+    });
+    const secondJson = JSON.parse(secondApply.stdout);
+    assert.equal(secondJson.ok, true);
+    assert.equal(secondJson.createdCount, 0);
+    assert.equal(secondJson.totalExtraLegacy, 1);
+
+    const liveEvalIdx = await prodClient.db.collection('evaluations').indexes();
+    assert.ok(liveEvalIdx.some((i) => i.name === 'legacy_prod_idx'));
+    await prodClient.close();
   });
 });

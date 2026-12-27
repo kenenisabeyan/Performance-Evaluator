@@ -570,5 +570,36 @@ describe('Workstream 07A: Deployment Preflight & Fail-Closed Production Guards',
     assert.ok(
       reusedStagingAuth.errors.some((e) => e.code === 'ENV_STAGING_AUTH_CANNOT_AUTHORIZE_PROD')
     );
+
+    // Unsupported destructive migration scope, staging/prod DB URI collision, and staging-only auth inheritance blocked
+    const unsupportedScope = validateDeploymentEnvironment(
+      {
+        ...validProdEnv,
+        PRODUCTION_MIGRATION_SCOPE: 'destructive_sync',
+        STAGING_MONGODB_URI: validProdEnv.MONGODB_URI,
+      },
+      { target: 'production' }
+    );
+    assert.equal(unsupportedScope.ok, false);
+    const scopeCodes = new Set(unsupportedScope.errors.map((e) => e.code));
+    assert.ok(scopeCodes.has('ENV_PRODUCTION_MIGRATION_SCOPE_UNSUPPORTED'));
+    assert.ok(scopeCodes.has('ENV_PROD_STAGING_DB_COLLISION'));
+
+    // Staging authorization alone must never unlock production target
+    const stagingOnlyForProd = validateDeploymentEnvironment(
+      {
+        ...validProdEnv,
+        STAGING_DEPLOYMENT_AUTHORIZED: 'true',
+        STAGING_AUTHORIZATION_REF: 'AUTH-STAGING-ONLY-01',
+        PRODUCTION_DEPLOYMENT_AUTHORIZED: '',
+        PRODUCTION_AUTHORIZATION_REF: '',
+        PRODUCTION_DB_ACCESS_APPROVED: '',
+      },
+      { target: 'production' }
+    );
+    assert.equal(stagingOnlyForProd.ok, false);
+    assert.ok(
+      stagingOnlyForProd.errors.some((e) => e.code === 'ENV_PRODUCTION_AUTHORIZATION_REQUIRED')
+    );
   });
 });
