@@ -652,7 +652,12 @@ async function main() {
 
     // 3 & 4. Health, security headers, 3-role RBAC
     const liveHealth = await httpsRequest({ port: httpsPort, path: '/api/health?probe=live' });
-    assertCheck(liveHealth.status === 200 && liveHealth.json?.status === 'ok', 'Live health probe must return 200 ok');
+    assertCheck(
+      liveHealth.status === 200 &&
+        liveHealth.json?.status === 'ok' &&
+        liveHealth.json?.observability === undefined,
+      'Live health probe must return 200 ok without leaking observability'
+    );
     assertCheck(
       String(liveHealth.headers['strict-transport-security'] || '').includes('max-age=31536000'),
       'HSTS header missing in production HTTPS response'
@@ -673,7 +678,9 @@ async function main() {
         authFull.json?.database?.replicaSet === true &&
         authFull.json?.database?.autoIndexDisabled === true &&
         authFull.json?.infrastructure?.hstsEnabled === true &&
-        authFull.json?.infrastructure?.rateLimiter === 'redis_rest',
+        authFull.json?.infrastructure?.rateLimiter === 'redis_rest' &&
+        typeof authFull.json?.observability?.uptimeSeconds === 'number' &&
+        authFull.json?.observability?.mediaAssets?.available === true,
       `Unexpected full health payload: ${authFull.text}`
     );
 
