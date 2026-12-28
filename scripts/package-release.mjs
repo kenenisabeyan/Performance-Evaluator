@@ -161,8 +161,8 @@ function main() {
       }
     }
 
-    // 2. Clean isolated dependency install + production Next.js webpack build
-    runCmd('npm', ['ci', '--ignore-scripts', '--legacy-peer-deps', npmModeFlag], buildDir);
+    // 2. Clean isolated dependency install + production Next.js webpack build (standard npm ci; zero legacy-peer-deps)
+    runCmd('npm', ['ci', '--ignore-scripts', npmModeFlag], buildDir);
     runCmd('npm', ['run', 'build'], buildDir, {
       NEXT_TELEMETRY_DISABLED: '1',
       NODE_ENV: 'production',
@@ -226,8 +226,8 @@ function main() {
       fs.writeFileSync(rtPkgPath, JSON.stringify(rtPkg, null, 2) + '\n');
     }
 
-    // Install STRICT production-only dependencies into runtimeDir
-    runCmd('npm', ['ci', '--omit=dev', '--ignore-scripts', '--legacy-peer-deps', npmModeFlag], runtimeDir);
+    // Install STRICT production-only dependencies into runtimeDir without legacy-peer-deps
+    runCmd('npm', ['ci', '--omit=dev', '--ignore-scripts', npmModeFlag], runtimeDir);
 
     // 4. Generate CycloneDX 1.5 SBOM from production dependency graph
     const sbom = generateCycloneDxSbom({

@@ -7,16 +7,16 @@ FROM node:22.18.0-alpine AS base
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# 1. Production-only dependency layer (no devDependencies, scripts disabled)
+# 1. Production-only dependency layer (no devDependencies, scripts disabled; zero legacy-peer-deps needed)
 FROM base AS prod-deps
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts --legacy-peer-deps \
+RUN npm ci --omit=dev --ignore-scripts \
   && npm cache clean --force
 
 # 2. Clean build stage (installs full deps cleanly solely to compile Next.js)
 FROM base AS builder
 COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts --legacy-peer-deps
+RUN npm ci --ignore-scripts
 COPY next.config.mjs postcss.config.mjs jsconfig.json components.json middleware.js instrumentation.js ./
 COPY app ./app
 COPY components ./components
@@ -33,6 +33,14 @@ RUN npm run build \
 # 3. Minimal non-root runtime stage
 FROM node:22.18.0-alpine AS runner
 WORKDIR /app
+
+ARG GIT_COMMIT=unknown
+ARG RELEASE_VERSION=0.1.0
+LABEL org.opencontainers.image.title="ASTU-EPMS" \
+      org.opencontainers.image.description="ASTU Employee Management & Performance Evaluation System" \
+      org.opencontainers.image.version="${RELEASE_VERSION}" \
+      org.opencontainers.image.revision="${GIT_COMMIT}" \
+      org.opencontainers.image.vendor="Adama Science and Technology University"
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -58,10 +66,10 @@ COPY --from=builder --chown=nextjs:nodejs /app/scripts ./scripts
 COPY --from=builder --chown=nextjs:nodejs /app/assets ./assets
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 
-# Restrict writes strictly to isolated runtime temp/cache if needed; default root FS read-only safe
+# Restrict code writes while keeping .next/cache and optional volume mount paths safe
 RUN chmod -R a-w /app/app /app/components /app/lib /app/models /app/scripts /app/assets /app/next.config.mjs /app/middleware.js /app/instrumentation.js /app/package.json /app/package-lock.json \
-  && mkdir -p /app/.next/cache \
-  && chown -R nextjs:nodejs /app/.next/cache
+  && mkdir -p /app/.next/cache /app/storage/uploads/evidence /app/public/uploads/profiles \
+  && chown -R nextjs:nodejs /app/.next/cache /app/storage /app/public/uploads/profiles
 
 USER 1001:1001
 EXPOSE 3000

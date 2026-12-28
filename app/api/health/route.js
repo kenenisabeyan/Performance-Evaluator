@@ -2,10 +2,12 @@ import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import connectDB from '@/lib/mongodb';
+import MediaAsset from '@/models/MediaAsset';
 import { requireAuth } from '@/lib/authz';
 import { getS3ConfigStatus } from '@/lib/storage/s3ObjectStorage';
 import { getEmailConfigStatus } from '@/lib/notifications/emailAdapter';
 import { getRateLimitBackendStatus } from '@/lib/rateLimit';
+import { getObservabilitySnapshot } from '@/lib/observability/telemetry';
 
 function hasValidHealthToken(request) {
   const configuredToken = String(process.env.HEALTH_CHECK_TOKEN || '').trim();
@@ -83,6 +85,48 @@ export async function GET(request) {
   const storageProvider = process.env.EVIDENCE_STORAGE_PROVIDER || 'local_private';
   const profileStorageProvider = process.env.PROFILE_STORAGE_PROVIDER || 'local_private';
   const avMode = process.env.EVIDENCE_AV_MODE || 'unconfigured_dev_stub';
+  const telemetry = getObservabilitySnapshot();
+
+  let mediaAssetsSummary = {
+    available: false,
+    stagingCount: 0,
+    pendingDeleteCount: 0,
+    reclaimedCount: 0,
+    deletedCount: 0,
+    oldestPendingAgeSeconds: null,
+    lastSweep: telemetry.lastMediaSweep,
+  };
+
+  if (pingOk) {
+    try {
+      const [stagingCount, pendingDeleteCount, reclaimedCount, deletedCount, oldestPending] =
+        await Promise.all([
+          MediaAsset.countDocuments({ status: 'staging' }),
+          MediaAsset.countDocuments({ status: 'pending_delete' }),
+          MediaAsset.countDocuments({ status: 'reclaimed' }),
+          MediaAsset.countDocuments({ status: 'deleted' }),
+          MediaAsset.findOne({ status: { $in: ['pending_delete', 'reclaimed'] } })
+            .sort({ updatedAt: 1 })
+            .select('updatedAt')
+            .lean(),
+        ]);
+      const oldestAge =
+        oldestPending?.updatedAt
+          ? Math.max(0, Math.floor((Date.now() - new Date(oldestPending.updatedAt).getTime()) / 1000))
+          : null;
+      mediaAssetsSummary = {
+        available: true,
+        stagingCount,
+        pendingDeleteCount,
+        reclaimedCount,
+        deletedCount,
+        oldestPendingAgeSeconds: oldestAge,
+        lastSweep: telemetry.lastMediaSweep,
+      };
+    } catch {
+      mediaAssetsSummary.available = false;
+    }
+  }
 
   const payload = {
     status: pingOk ? 'ok' : 'degraded',
@@ -105,6 +149,11 @@ export async function GET(request) {
       redisStrictMode: rateLimitStatus.strictMode,
       redisAtomicMode: rateLimitStatus.atomicMode,
       hstsEnabled: String(process.env.ENABLE_HSTS || '').toLowerCase() === 'true',
+    },
+    observability: {
+      uptimeSeconds: telemetry.uptimeSeconds,
+      counters: telemetry.counters,
+      mediaAssets: mediaAssetsSummary,
     },
   };
 

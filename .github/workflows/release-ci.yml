@@ -1,0 +1,115 @@
+name: ASTU-EPMS Release CI & OCI Scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  verify-release-gate:
+    name: Application Verification & Audit Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.18.0"
+          cache: "npm"
+
+      - name: Clean dependency install (strict lockfile, zero legacy-peer-deps)
+        run: npm ci --ignore-scripts
+
+      - name: Production dependency vulnerability audit
+        run: npm audit --omit=dev
+
+      - name: ESLint verification
+        run: npm run lint
+
+      - name: Production build (secret-free)
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - name: Template, release readiness, and CI tests
+        run: |
+          npm run verify:templates
+          npm run verify:release
+          node --import ./tests/register-alias.mjs --test tests/envTemplates.test.mjs tests/deploymentPreflight.test.mjs tests/deploymentSmoke.test.mjs tests/releaseReadiness.test.mjs tests/liveDependencyProbes.test.mjs tests/releasePackaging.test.mjs
+
+  package-and-oci-scan:
+    name: Immutable Bundle, SBOM & Hardened OCI Build/Scan
+    runs-on: ubuntu-latest
+    needs: verify-release-gate
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.18.0"
+          cache: "npm"
+
+      - name: Build immutable release bundle & CycloneDX SBOM
+        run: npm run release:package
+
+      - name: Verify immutable artifact integrity, SBOM & security
+        run: npm run verify:artifact -- --with-audit
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build hardened multi-stage OCI image (local tar export for scanning)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          load: true
+          tags: astu-epms:${{ github.sha }}
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+            RELEASE_VERSION=0.1.0
+
+      - name: Verify OCI non-root runtime user and enforced startup guard
+        run: |
+          uid=$(docker run --rm --entrypoint id astu-epms:${{ github.sha }} -u)
+          if [ "$uid" != "1001" ]; then
+            echo "Expected non-root UID 1001, got $uid"
+            exit 1
+          fi
+          set +e
+          docker run --rm astu-epms:${{ github.sha }} --target=production
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            echo "Expected fail-closed startup exit when authorization env vars omitted"
+            exit 1
+          fi
+
+      - name: Trivy OCI image vulnerability scan (CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: astu-epms:${{ github.sha }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Upload release manifest & CycloneDX SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: astu-epms-release-metadata-${{ github.sha }}
+          path: |
+            dist/release/release-manifest.json
+            dist/release/sbom.cdx.json
+          if-no-files-found: error
