@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import User from '@/models/User';
+import PasswordResetToken from '@/models/PasswordResetToken';
 import { apiError, handleApiError, requireAuth } from '@/lib/authz';
 import { getCorrelationId, recordAudit } from '@/lib/audit';
 import { validatePasswordStrength } from '@/lib/validation';
@@ -85,6 +86,11 @@ export async function POST(request) {
     user.password = newPassword; // Hashed once by User pre('save') hook
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
+
+    await PasswordResetToken.updateMany(
+      { user: user._id, usedAt: null },
+      { $set: { usedAt: new Date() } }
+    );
 
     await recordAudit({
       actor: auth.user,

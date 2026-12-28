@@ -261,7 +261,7 @@ export async function POST(request) {
     }
 
     const evaluateeExists = await User.findById(evaluatee).select('_id team department supervisor isActive');
-    if (!evaluateeExists) {
+    if (!evaluateeExists || evaluateeExists.isActive === false) {
       return apiError(404, 'Evaluatee not found');
     }
 
@@ -271,6 +271,9 @@ export async function POST(request) {
 
     // Role & scope enforcement per evaluation type
     if (evaluationType === 'supervisor') {
+      if (actorId === evaluateeId) {
+        return apiError(403, 'Cannot create a supervisor evaluation for yourself');
+      }
       if (!['admin', 'team-leader'].includes(actor.role)) {
         const delegatedCheck = await checkOrgSnapshotManagementScope(actor, {
           department: evaluateeExists.department,

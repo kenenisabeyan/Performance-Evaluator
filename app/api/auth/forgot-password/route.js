@@ -13,6 +13,7 @@ import {
 } from '@/lib/rateLimit';
 import { isValidEmail } from '@/lib/validation';
 import { sendPasswordResetEmail } from '@/lib/notifications/emailAdapter';
+import { logServerEvent } from '@/lib/observability/telemetry';
 
 const RESET_TTL_MS = 15 * 60 * 1000;
 const OPAQUE_RESPONSE = {
@@ -96,8 +97,7 @@ export async function POST(request) {
       });
 
       await recordAudit({
-        actor: user._id,
-        actorRole: user.role,
+        actor: { _id: user._id, role: user.role },
         action: 'PASSWORD_RESET_REQUESTED',
         targetEntity: 'User',
         targetId: user._id,
@@ -108,7 +108,11 @@ export async function POST(request) {
 
     return NextResponse.json(OPAQUE_RESPONSE, { status: 200 });
   } catch (error) {
-    console.error('Forgot password error:', error?.message || error);
+    logServerEvent({
+      level: 'error',
+      event: 'forgot_password_failed',
+      detail: { errorName: error?.name || 'Error' },
+    });
     return NextResponse.json({ error: 'Unable to process password reset request' }, { status: 500 });
   }
 }

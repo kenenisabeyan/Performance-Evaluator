@@ -6,6 +6,7 @@ import PasswordResetToken from '@/models/PasswordResetToken';
 import { recordAudit, getCorrelationId } from '@/lib/audit';
 import { checkDistributedRateLimit, getClientKey, resolveRateLimitMax } from '@/lib/rateLimit';
 import { validatePasswordStrength } from '@/lib/validation';
+import { logServerEvent } from '@/lib/observability/telemetry';
 
 export async function POST(request) {
   try {
@@ -79,8 +80,7 @@ export async function POST(request) {
     );
 
     await recordAudit({
-      actor: user._id,
-      actorRole: user.role,
+      actor: { _id: user._id, role: user.role },
       action: 'PASSWORD_RESET_COMPLETED',
       targetEntity: 'User',
       targetId: user._id,
@@ -94,7 +94,11 @@ export async function POST(request) {
       { status: 200 }
     );
   } catch (error) {
-    console.error('Reset password error:', error?.message || error);
+    logServerEvent({
+      level: 'error',
+      event: 'reset_password_failed',
+      detail: { errorName: error?.name || 'Error' },
+    });
     return NextResponse.json({ error: 'Unable to reset password' }, { status: 500 });
   }
 }

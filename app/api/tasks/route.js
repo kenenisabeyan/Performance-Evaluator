@@ -3,6 +3,7 @@ import connectDB from '@/lib/mongodb';
 import Task from '@/models/Task';
 import User from '@/models/User';
 import Team from '@/models/Team';
+import Department from '@/models/Department';
 import { apiError, assertTeamScope, handleApiError, requireAuth, toIdString } from '@/lib/authz';
 import { isValidObjectId, sanitizeString } from '@/lib/validation';
 
@@ -133,6 +134,12 @@ export async function POST(request) {
     if (auth.user.role === 'team-leader') {
       const scope = assertTeamScope(auth.user, assignedUser.team);
       if (!scope.ok) return scope.response;
+      if (team && String(team) !== toIdString(auth.user.team)) {
+        return apiError(403, 'Access denied outside your team scope');
+      }
+      if (department && toIdString(auth.user.department) && String(department) !== toIdString(auth.user.department)) {
+        return apiError(403, 'Access denied outside your department scope');
+      }
     }
 
     if (team) {
@@ -141,13 +148,26 @@ export async function POST(request) {
       if (!teamExists) return apiError(404, 'Team not found');
     }
 
+    if (department) {
+      if (!isValidObjectId(String(department))) return apiError(400, 'Invalid department ID');
+      const deptExists = await Department.findById(department).select('_id');
+      if (!deptExists) return apiError(404, 'Department not found');
+    }
+
+    const scopedTeam =
+      auth.user.role === 'team-leader' ? auth.user.team : team || assignedUser.team;
+    const scopedDepartment =
+      auth.user.role === 'team-leader'
+        ? auth.user.department || assignedUser.department
+        : department || assignedUser.department;
+
     const task = new Task({
       title: sanitizeString(title, 200),
       description: sanitizeString(description, 2000),
       assignedTo: assignedUser._id,
       assignedBy: auth.user._id, // Derived from authenticated session
-      team: team || assignedUser.team,
-      department: department || assignedUser.department,
+      team: scopedTeam,
+      department: scopedDepartment,
       priority,
       category,
       dueDate,

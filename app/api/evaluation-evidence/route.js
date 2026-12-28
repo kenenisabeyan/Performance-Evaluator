@@ -4,7 +4,7 @@ import connectDB from '@/lib/mongodb';
 import EvaluationEvidence from '@/models/EvaluationEvidence';
 import EvaluationAssignment from '@/models/EvaluationAssignment';
 import Evaluation from '@/models/Evaluation';
-import '@/models/EvaluationCycle';
+import EvaluationCycle from '@/models/EvaluationCycle';
 import {
   apiError,
   assertEvaluationAssignmentScope,
@@ -121,6 +121,13 @@ export async function POST(request) {
       return apiError(404, 'EvaluationAssignment not found');
     }
 
+    const cycle = await EvaluationCycle.findById(assignment.cycle)
+      .select('status isActive appealConfig')
+      .lean();
+    if (!cycle || !cycle.isActive || ['closed', 'archived'].includes(cycle.status)) {
+      return apiError(409, 'Cannot upload evidence when the evaluation cycle is closed or archived');
+    }
+
     const actorId = toIdString(auth.user._id);
     const isEvaluatee = toIdString(assignment.evaluatee) === actorId;
     const isRater = (assignment.raters || []).some(
@@ -128,6 +135,37 @@ export async function POST(request) {
     );
     if (!isEvaluatee && !isRater && auth.user.role !== 'admin') {
       return apiError(403, 'Only assigned raters, evaluatees, or admins may attach supporting evidence');
+    }
+
+    if (['appealed', 'appeal_resolved', 'exempt'].includes(assignment.overallStatus)) {
+      return apiError(
+        409,
+        `Cannot upload evidence while assignment is in "${assignment.overallStatus}" status`
+      );
+    }
+
+    if (['approved', 'finalized'].includes(assignment.overallStatus)) {
+      const canUploadAppealEvidence =
+        assignment.overallStatus === 'finalized' &&
+        isEvaluatee &&
+        Boolean(cycle.appealConfig?.enabled) &&
+        (!assignment.appeal?.status || assignment.appeal.status === 'none');
+      if (!canUploadAppealEvidence) {
+        return apiError(
+          409,
+          `Cannot upload evidence after assignment is ${assignment.overallStatus}`
+        );
+      }
+      const finalizedAt = assignment.finalScoreSummary?.calculatedAt
+        ? new Date(assignment.finalScoreSummary.calculatedAt)
+        : null;
+      if (finalizedAt && Number.isInteger(cycle.appealConfig?.windowDays)) {
+        const deadlineMs =
+          finalizedAt.getTime() + cycle.appealConfig.windowDays * 24 * 60 * 60 * 1000;
+        if (Date.now() > deadlineMs) {
+          return apiError(409, 'Appeal evidence upload window has expired');
+        }
+      }
     }
 
     if (evaluationId) {
@@ -199,6 +237,7 @@ export async function POST(request) {
           assignmentId: toIdString(assignment._id),
           ext: validated.ext,
         });
+        storedKey = quarantineKey;
         await provider.putObject({ storageKey: quarantineKey, buffer });
         await EvaluationEvidence.create({
           cycle: assignment.cycle,

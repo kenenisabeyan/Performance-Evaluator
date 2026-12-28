@@ -17,7 +17,7 @@ import {
 } from '@/lib/authz';
 import { recordAudit, getCorrelationId } from '@/lib/audit';
 import { isValidObjectId } from '@/lib/validation';
-import { redactEvaluationForActor } from '@/lib/evaluation/privacy';
+import { canEvaluateeViewEvaluationStatus, redactEvaluationForActor } from '@/lib/evaluation/privacy';
 import { renderEvaluationPdfBuffer } from '@/lib/reports/pdfRenderer';
 import { buildCsvString } from '@/lib/reports/csvExport';
 
@@ -68,7 +68,9 @@ export async function POST(request) {
           return apiError(400, 'Valid userId is required for user performance report');
         }
 
-        const targetUser = await User.findById(userId).select('-password');
+        const targetUser = await User.findById(userId).select(
+          '-password -tokenVersion -administrativeMetadata -emergencyContact -rejectionReason -rejectedBy -rejectedAt -approvedBy'
+        );
         if (!targetUser) {
           return apiError(404, 'User not found');
         }
@@ -90,7 +92,7 @@ export async function POST(request) {
           }
         }
 
-        // COR-06: Exclude drafts and rejected evaluations; employees only see approved/finalized
+        // COR-06: Exclude drafts and rejected evaluations; enforce release rules on self-requests
         const evalQuery = {
           ...query,
           evaluatee: userId,
@@ -102,12 +104,26 @@ export async function POST(request) {
 
         const rawEvaluations = await Evaluation.find(evalQuery)
           .populate('task', 'title description category')
+          .populate('cycle', 'visibilityPolicy')
           .populate('evaluator', 'firstName lastName email')
           .populate('evaluatee', 'firstName lastName email employeeId')
           .sort({ createdAt: -1 });
 
-        const userEvaluations = rawEvaluations.map((ev) =>
-          redactEvaluationForActor(ev, auth.user, { peerAnonymity: 'anonymous' })
+        const visibleEvaluations =
+          isSelfRequest && auth.user.role !== 'admin'
+            ? rawEvaluations.filter((ev) => {
+                if (toIdString(ev.evaluator?._id || ev.evaluator) === actorId) return true;
+                if (ev.schemaVersion === 2) {
+                  return canEvaluateeViewEvaluationStatus(ev, ev.cycle?.visibilityPolicy || {});
+                }
+                return ev.status === 'approved';
+              })
+            : rawEvaluations;
+
+        const userEvaluations = visibleEvaluations.map((ev) =>
+          redactEvaluationForActor(ev, auth.user, {
+            peerAnonymity: ev.cycle?.visibilityPolicy?.peerAnonymity || 'anonymous',
+          })
         );
 
         const userTasks = await Task.find({
@@ -159,7 +175,9 @@ export async function POST(request) {
           }
         }
 
-        const teamMembers = await User.find({ ...userQuery, team }).select('-password');
+        const teamMembers = await User.find({ ...userQuery, team }).select(
+          '-password -tokenVersion -administrativeMetadata -emergencyContact -rejectionReason -rejectedBy -rejectedAt -approvedBy'
+        );
         const teamMemberIds = teamMembers.map((m) => m._id);
 
         // Fix AUD-12: filter strictly by evaluatee unit membership and exclude draft/rejected
@@ -169,13 +187,29 @@ export async function POST(request) {
           status: auth.user.role === 'admin' ? { $ne: 'draft' } : { $nin: ['draft', 'rejected'] },
         })
           .populate('task', 'title description category')
+          .populate('cycle', 'visibilityPolicy')
           .populate('evaluator', 'firstName lastName email')
           .populate('evaluatee', 'firstName lastName email employeeId')
           .sort({ createdAt: -1 });
 
-        const teamEvaluations = rawTeamEvaluations.map((ev) =>
-          redactEvaluationForActor(ev, auth.user, { peerAnonymity: 'anonymous' })
-        );
+        const actorId = toIdString(auth.user._id);
+        const teamEvaluations = rawTeamEvaluations
+          .filter((ev) => {
+            if (auth.user.role === 'admin') return true;
+            const isSelfSubject = toIdString(ev.evaluatee?._id || ev.evaluatee) === actorId;
+            const isAuthor = toIdString(ev.evaluator?._id || ev.evaluator) === actorId;
+            if (isSelfSubject && !isAuthor) {
+              return ev.schemaVersion === 2
+                ? canEvaluateeViewEvaluationStatus(ev, ev.cycle?.visibilityPolicy || {})
+                : ev.status === 'approved';
+            }
+            return true;
+          })
+          .map((ev) =>
+            redactEvaluationForActor(ev, auth.user, {
+              peerAnonymity: ev.cycle?.visibilityPolicy?.peerAnonymity || 'anonymous',
+            })
+          );
 
         const teamTasks = await Task.find({
           ...query,
@@ -233,7 +267,9 @@ export async function POST(request) {
           }
         }
 
-        const deptUsers = await User.find({ ...userQuery, department }).select('-password');
+        const deptUsers = await User.find({ ...userQuery, department }).select(
+          '-password -tokenVersion -administrativeMetadata -emergencyContact -rejectionReason -rejectedBy -rejectedAt -approvedBy'
+        );
         const deptUserIds = deptUsers.map((u) => u._id);
 
         const rawDeptEvaluations = await Evaluation.find({
@@ -242,13 +278,29 @@ export async function POST(request) {
           status: auth.user.role === 'admin' ? { $ne: 'draft' } : { $nin: ['draft', 'rejected'] },
         })
           .populate('task', 'title description category')
+          .populate('cycle', 'visibilityPolicy')
           .populate('evaluator', 'firstName lastName email')
           .populate('evaluatee', 'firstName lastName email employeeId')
           .sort({ createdAt: -1 });
 
-        const deptEvaluations = rawDeptEvaluations.map((ev) =>
-          redactEvaluationForActor(ev, auth.user, { peerAnonymity: 'anonymous' })
-        );
+        const actorId = toIdString(auth.user._id);
+        const deptEvaluations = rawDeptEvaluations
+          .filter((ev) => {
+            if (auth.user.role === 'admin') return true;
+            const isSelfSubject = toIdString(ev.evaluatee?._id || ev.evaluatee) === actorId;
+            const isAuthor = toIdString(ev.evaluator?._id || ev.evaluator) === actorId;
+            if (isSelfSubject && !isAuthor) {
+              return ev.schemaVersion === 2
+                ? canEvaluateeViewEvaluationStatus(ev, ev.cycle?.visibilityPolicy || {})
+                : ev.status === 'approved';
+            }
+            return true;
+          })
+          .map((ev) =>
+            redactEvaluationForActor(ev, auth.user, {
+              peerAnonymity: ev.cycle?.visibilityPolicy?.peerAnonymity || 'anonymous',
+            })
+          );
 
         const deptTasks = await Task.find({
           ...query,

@@ -42,12 +42,7 @@ const nextConfig = {
     '/api/reports/**': ['./assets/fonts/**'],
   },
   images: {
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: '**',
-      },
-    ],
+    unoptimized: true,
   },
   async headers() {
     const activeHeaders = [...securityHeaders];

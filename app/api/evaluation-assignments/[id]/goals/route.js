@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import connectDB, { withTransaction } from '@/lib/mongodb';
 import EvaluationAssignment from '@/models/EvaluationAssignment';
+import EvaluationCycle from '@/models/EvaluationCycle';
 import Evaluation from '@/models/Evaluation';
 import {
   apiError,
@@ -69,8 +70,13 @@ export async function PUT(request, { params }) {
       return apiError(409, 'Assignment lockVersion conflict; refresh and retry');
     }
 
-    if (['approved', 'finalized', 'appealed', 'appeal_resolved'].includes(assignment.overallStatus)) {
-      return apiError(409, 'Cannot modify custom goals after assignment approval or finalization');
+    if (['approved', 'finalized', 'appealed', 'appeal_resolved', 'exempt'].includes(assignment.overallStatus)) {
+      return apiError(409, 'Cannot modify custom goals after assignment approval, finalization, or exemption');
+    }
+
+    const cycle = await EvaluationCycle.findById(assignment.cycle).select('status isActive').lean();
+    if (!cycle || !cycle.isActive || cycle.status !== 'active') {
+      return apiError(409, 'Cannot modify custom goals when the evaluation cycle is not active');
     }
 
     const compDef = (assignment.templateSnapshot?.components || []).find(

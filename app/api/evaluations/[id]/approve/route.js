@@ -41,12 +41,22 @@ export async function POST(request, { params }) {
     await connectDB();
 
     const evaluation = await Evaluation.findById(id);
-    if (!evaluation) {
+    if (!evaluation || !evaluation.isActive) {
       return apiError(404, 'Evaluation not found');
     }
 
-    if (['approved', 'finalized'].includes(evaluation.status)) {
-      return apiError(409, 'Approved or finalized evaluations cannot be modified');
+    if (evaluation.schemaVersion === 2 || evaluation.superseded) {
+      return apiError(
+        422,
+        'Phase 04 v2 evaluations must be reviewed through /api/evaluations/[id]/review or /api/evaluation-assignments/[id]/approve-step'
+      );
+    }
+
+    if (evaluation.status !== 'submitted') {
+      return apiError(
+        409,
+        `Only submitted legacy evaluations can be approved or rejected (current status: "${evaluation.status}")`
+      );
     }
 
     const actor = auth.user;

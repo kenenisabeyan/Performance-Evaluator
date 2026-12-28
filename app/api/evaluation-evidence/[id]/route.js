@@ -89,14 +89,20 @@ export async function GET(request, { params }) {
       correlationId: getCorrelationId(request),
     });
 
-    const safeFileName = String(evidence.originalName || 'evidence').replace(/["\r\n]/g, '_');
+    const rawFileName = String(evidence.originalName || 'evidence').replace(/[\r\n]/g, '_');
+    const asciiFallback =
+      rawFileName
+        .replace(/[^\x20-\x7E]/g, '_')
+        .replace(/["\\;]/g, '_')
+        .trim() || 'evidence';
+    const utf8Encoded = encodeURIComponent(rawFileName);
 
     return new NextResponse(stream, {
       status: 200,
       headers: {
         'Content-Type': evidence.mimeType || 'application/octet-stream',
         'Content-Length': String(sizeBytes),
-        'Content-Disposition': `attachment; filename="${safeFileName}"`,
+        'Content-Disposition': `attachment; filename="${asciiFallback}"; filename*=UTF-8''${utf8Encoded}`,
         'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'no-store, private',
       },
