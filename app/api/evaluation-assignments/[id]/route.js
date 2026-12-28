@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import connectDB from '@/lib/mongodb';
 import EvaluationAssignment from '@/models/EvaluationAssignment';
 import Evaluation from '@/models/Evaluation';
+import '@/models/EvaluationCycle';
+import '@/models/User';
 import {
   apiError,
   assertEvaluationAssignmentScope,

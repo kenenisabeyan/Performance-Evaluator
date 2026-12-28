@@ -4,6 +4,7 @@ import connectDB from '@/lib/mongodb';
 import EvaluationEvidence from '@/models/EvaluationEvidence';
 import EvaluationAssignment from '@/models/EvaluationAssignment';
 import Evaluation from '@/models/Evaluation';
+import '@/models/EvaluationCycle';
 import {
   apiError,
   assertEvaluationAssignmentScope,

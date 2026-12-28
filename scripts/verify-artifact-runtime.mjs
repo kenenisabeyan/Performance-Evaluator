@@ -831,7 +831,8 @@ async function main() {
       port: httpsPort,
       path: `/api/evaluation-templates/${tplId}/publish`,
       method: 'POST',
-      headers: { Cookie: adminCookie },
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lockVersion: tplRes.json?.lockVersion ?? 0 }),
     });
     assertCheck(pubRes.status === 200, `Template publish failed: ${pubRes.status} ${pubRes.text}`);
 
@@ -858,7 +859,10 @@ async function main() {
       path: `/api/evaluation-cycles/${cycleId}/launch`,
       method: 'POST',
       headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ departmentIds: [deptId.toString()] }),
+      body: JSON.stringify({
+        lockVersion: cycRes.json?.lockVersion ?? 0,
+        departmentIds: [deptId.toString()],
+      }),
     });
     assertCheck(launchRes.status === 200, `Cycle launch failed: ${launchRes.status} ${launchRes.text}`);
 
@@ -1012,7 +1016,8 @@ async function main() {
       path: '/api/admin/audit-logs?limit=20',
       headers: { Cookie: adminCookie },
     });
-    assertCheck(auditRes.status === 200 && Array.isArray(auditRes.json?.items) && auditRes.json.items.length > 0, 'Expected audit log entries');
+    const auditList = auditRes.json?.logs || auditRes.json?.items || [];
+    assertCheck(auditRes.status === 200 && Array.isArray(auditList) && auditList.length > 0, `Expected audit log entries: ${auditRes.text}`);
 
     // 9. PDF & CSV exports
     const pdfRes = await httpsRequest({
@@ -1058,7 +1063,10 @@ async function main() {
     assertCheck(postRestartHealth.status === 200, 'Restarted Artifact A health failed');
     assertCheck(postRestartAvatar.status === 200 && postRestartAvatar.body.equals(TINY_PNG_B), 'Avatar did not persist across restart');
     const postRestartAssignStatus = postRestartAssign.json?.assignment?.overallStatus || postRestartAssign.json?.overallStatus;
-    assertCheck(postRestartAssignStatus === 'appeal_resolved', 'Assignment did not persist across restart');
+    assertCheck(
+      postRestartAssignStatus === 'appeal_resolved',
+      `Assignment did not persist across restart: status=${postRestartAssign.status} body=${postRestartAssign.text.slice(0, 300)}`
+    );
 
     // 11b. Mandatory dependency failure check (ClamAV down -> fail-closed 503)
     infra.setClamOnline(false);
@@ -1148,7 +1156,10 @@ async function main() {
       assertCheck(rbHealth.status === 200, 'Rolled-back Artifact A health failed');
       assertCheck(rbAvatar.status === 200 && rbAvatar.body.equals(TINY_PNG_B), 'Rolled-back Artifact A avatar read failed');
       const rbAssignStatus = rbAssign.json?.assignment?.overallStatus || rbAssign.json?.overallStatus;
-      assertCheck(rbAssignStatus === 'appeal_resolved', 'Rolled-back Artifact A assignment read failed');
+      assertCheck(
+        rbAssignStatus === 'appeal_resolved',
+        `Rolled-back Artifact A assignment read failed: status=${rbAssign.status} body=${rbAssign.text.slice(0, 300)}`
+      );
       assertCheck(
         (rbCycles.json?.items || []).some((c) => c.code === 'ART-B-2027-S1'),
         'Rolled-back Artifact A cannot read additive cycle created by Artifact B'
