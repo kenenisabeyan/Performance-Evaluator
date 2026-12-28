@@ -911,6 +911,20 @@ async function main() {
     });
     assertCheck(evGetOutsider.status === 403, `Outsider evidence download must return 403, got ${evGetOutsider.status}`);
 
+    // 6b. Mandatory dependency failure check (ClamAV down -> fail-closed 503 while assignment is active)
+    infra.setClamOnline(false);
+    const avDownRes = await sendMultipartPut({
+      reqPath: '/api/evaluation-evidence',
+      cookie: empCookie,
+      fieldName: 'file',
+      filename: 'blocked.pdf',
+      contentType: 'application/pdf',
+      fileBuffer: TINY_PDF,
+      extraFields: { assignmentId, criterionKey: 'c_teaching' },
+    });
+    assertCheck(avDownRes.status === 503, `Expected 503 fail-closed when ClamAV unavailable, got ${avDownRes.status}`);
+    infra.setClamOnline(true);
+
     // Submit self + supervisor components -> review -> finalize -> appeal -> resolve
     const selfSub = await httpsRequest({
       port: httpsPort,
@@ -1075,19 +1089,20 @@ async function main() {
       `Assignment did not persist across restart: status=${postRestartAssign.status} body=${postRestartAssign.text.slice(0, 300)}`
     );
 
-    // 11b. Mandatory dependency failure check (ClamAV down -> fail-closed 503)
-    infra.setClamOnline(false);
-    const avDownRes = await sendMultipartPut({
+    // 11b. Confirm post-resolution evidence upload is blocked (409)
+    const postResolveEvRes = await sendMultipartPut({
       reqPath: '/api/evaluation-evidence',
       cookie: empCookie,
       fieldName: 'file',
-      filename: 'blocked.pdf',
+      filename: 'post-resolution-blocked.pdf',
       contentType: 'application/pdf',
       fileBuffer: TINY_PDF,
       extraFields: { assignmentId, criterionKey: 'c_teaching' },
     });
-    assertCheck(avDownRes.status === 503, `Expected 503 fail-closed when ClamAV unavailable, got ${avDownRes.status}`);
-    infra.setClamOnline(true);
+    assertCheck(
+      postResolveEvRes.status === 409,
+      `Expected 409 blocking post-resolution evidence upload, got ${postResolveEvRes.status}`
+    );
 
     // 12. Rollback Verification (Section 7): Deploy Artifact B -> Rollback to Artifact A
     let rollbackReport = { executed: false };
