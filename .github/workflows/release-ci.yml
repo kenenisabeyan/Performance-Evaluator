@@ -68,6 +68,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build hardened multi-stage OCI image (local tar export for scanning)
+        id: build-oci
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -78,15 +79,57 @@ jobs:
             GIT_COMMIT=${{ github.sha }}
             RELEASE_VERSION=0.1.0
 
-      - name: Verify OCI non-root runtime user and enforced startup guard
+      - name: Record OCI image digest and metadata
         run: |
-          uid=$(docker run --rm --entrypoint id astu-epms:${{ github.sha }} -u)
-          if [ "$uid" != "1001" ]; then
-            echo "Expected non-root UID 1001, got $uid"
+          image_id=$(docker image inspect --format '{{.Id}}' "astu-epms:${{ github.sha }}")
+          repo_digest="${{ steps.build-oci.outputs.digest }}"
+          cat <<EOF > dist/release/oci-image-digest.json
+          {
+            "imageTag": "astu-epms:${{ github.sha }}",
+            "imageId": "${image_id}",
+            "buildDigest": "${repo_digest}",
+            "gitCommit": "${{ github.sha }}",
+            "releaseVersion": "0.1.0"
+          }
+          EOF
+          cat dist/release/oci-image-digest.json
+
+      - name: Verify OCI non-root user, permissions, secret exclusion, and fail-closed startup
+        run: |
+          uid=$(docker run --rm --entrypoint id "astu-epms:${{ github.sha }}" -u)
+          gid=$(docker run --rm --entrypoint id "astu-epms:${{ github.sha }}" -g)
+          if [ "$uid" != "1001" ] || [ "$gid" != "1001" ]; then
+            echo "Expected non-root 1001:1001, got ${uid}:${gid}"
             exit 1
           fi
+
+          # Verify immutable code permissions (not writable) and writable cache/upload directories
+          docker run --rm --entrypoint sh "astu-epms:${{ github.sha }}" -c '
+            set -e
+            for ro_path in /app/app /app/lib /app/models /app/scripts /app/package.json; do
+              if [ -w "$ro_path" ]; then
+                echo "Expected read-only path $ro_path to reject writes for UID 1001"
+                exit 1
+              fi
+            done
+            for rw_dir in /app/.next/cache /app/storage/uploads/evidence /app/public/uploads/profiles; do
+              test -d "$rw_dir" && test -w "$rw_dir" || { echo "Missing writable runtime dir $rw_dir"; exit 1; }
+            done
+            for forbidden in /app/.env /app/.env.local /app/.env.staging /app/.env.production /app/env.local /app/tests /app/docs; do
+              if [ -e "$forbidden" ]; then
+                echo "Forbidden file or directory present in OCI image: $forbidden"
+                exit 1
+              fi
+            done
+            if find /app -maxdepth 3 \( -name "*.pem" -o -name "*.key" \) | grep -q .; then
+              echo "Prohibited key or certificate file found in OCI image"
+              exit 1
+            fi
+          '
+
+          # Verify fail-closed startup when authorization & runtime env vars are omitted
           set +e
-          docker run --rm astu-epms:${{ github.sha }} --target=production
+          docker run --rm "astu-epms:${{ github.sha }}" --target=production
           rc=$?
           set -e
           if [ "$rc" -eq 0 ]; then
@@ -94,21 +137,83 @@ jobs:
             exit 1
           fi
 
-      - name: Trivy OCI image vulnerability scan (CRITICAL/HIGH)
+      - name: Verify OCI container startup and liveness health check
+        run: |
+          cid=$(docker run -d -p 127.0.0.1:3000:3000 \
+            -e NODE_ENV=production \
+            -e STAGING_DEPLOYMENT_AUTHORIZED=true \
+            -e STAGING_AUTHORIZATION_REF=CI-SYNTHETIC-SMOKE-ONLY \
+            -e MONGODB_URI="mongodb://127.0.0.1:27017/astu_ci_synthetic?replicaSet=rs0" \
+            -e NEXTAUTH_SECRET="ci_synthetic_nextauth_secret_minimum_32_chars" \
+            -e NEXTAUTH_URL="https://ci-synthetic.local" \
+            -e HEALTH_CHECK_TOKEN="ci_synthetic_health_token_24_chars" \
+            -e TRUST_PROXY=true \
+            -e TRUSTED_PROXY_COUNT=1 \
+            -e EVIDENCE_STORAGE_PROVIDER=object_storage \
+            -e PROFILE_STORAGE_PROVIDER=object_storage \
+            -e S3_ENDPOINT="https://s3.ci-synthetic.local/minio" \
+            -e S3_REGION=us-east-1 \
+            -e S3_BUCKET=astu-epms-ci-synthetic \
+            -e S3_ACCESS_KEY_ID="ciSyntheticAccessKeyId12345" \
+            -e S3_SECRET_ACCESS_KEY="ciSyntheticSecretAccessKeyMinimumLength" \
+            -e EVIDENCE_AV_MODE=clamav_tcp \
+            -e CLAMAV_HOST=127.0.0.1 \
+            -e CLAMAV_PORT=3310 \
+            -e REDIS_REST_URL="https://redis.ci-synthetic.local" \
+            -e REDIS_REST_TOKEN="ci_synthetic_redis_token_24_chars" \
+            -e REDIS_STRICT_MODE=true \
+            -e ENABLE_EMAIL_DELIVERY=false \
+            "astu-epms:${{ github.sha }}" --target=staging)
+          trap 'docker logs "$cid" || true; docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+
+          for i in $(seq 1 30); do
+            status=$(docker inspect --format '{{.State.Running}}' "$cid")
+            if [ "$status" != "true" ]; then
+              echo "Container exited unexpectedly"
+              exit 1
+            fi
+            if curl -fsS "http://127.0.0.1:3000/api/health?probe=live" | grep -q '"status":"ok"'; then
+              echo "Container /api/health?probe=live returned 200 OK"
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "Timed out waiting for container liveness probe"
+              exit 1
+            fi
+            sleep 1
+          done
+
+      - name: Generate Trivy OCI vulnerability and secret scan report (JSON)
         uses: aquasecurity/trivy-action@0.28.0
         with:
           image-ref: astu-epms:${{ github.sha }}
+          scanners: vuln,secret
+          format: json
+          output: dist/release/trivy-image-report.json
+          exit-code: "0"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Trivy OCI image vulnerability and secret scan gate (CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: astu-epms:${{ github.sha }}
+          scanners: vuln,secret
           format: table
           exit-code: "1"
           ignore-unfixed: true
           vuln-type: os,library
           severity: CRITICAL,HIGH
 
-      - name: Upload release manifest & CycloneDX SBOM
+      - name: Upload release manifest, CycloneDX SBOM, OCI digest & Trivy report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: astu-epms-release-metadata-${{ github.sha }}
           path: |
             dist/release/release-manifest.json
             dist/release/sbom.cdx.json
-          if-no-files-found: error
+            dist/release/oci-image-digest.json
+            dist/release/trivy-image-report.json
+          if-no-files-found: warn
