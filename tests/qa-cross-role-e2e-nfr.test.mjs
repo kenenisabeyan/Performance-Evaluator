@@ -29,24 +29,36 @@ async function allocateFreePort(startPort = 27060) {
   throw new Error('Failed to allocate free loopback port');
 }
 
-function waitForPortOpen(proc, port, label, timeoutMs = 25000) {
+function waitForPortOpen(proc, port, label, timeoutMs = 25000, getLogs = () => '') {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${label}:${port}`)), timeoutMs);
+    let settled = false;
+    let pollTimer = null;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (pollTimer) clearTimeout(pollTimer);
+      if (err) reject(err);
+      else resolve();
+    };
+    const timer = setTimeout(
+      () => finish(new Error(`Timed out waiting for ${label}:${port}. Logs: ${getLogs()}`)),
+      timeoutMs
+    );
     const probe = () => {
+      if (settled) return;
       const s = net.connect(port, '127.0.0.1');
       s.on('connect', () => {
         s.destroy();
-        clearTimeout(timer);
-        resolve();
+        finish();
       });
       s.on('error', () => {
         s.destroy();
-        setTimeout(probe, 150);
+        if (!settled) pollTimer = setTimeout(probe, 150);
       });
     };
     proc.once('exit', (code) => {
-      clearTimeout(timer);
-      reject(new Error(`${label} exited early with code ${code}`));
+      finish(new Error(`${label} exited early with code ${code}. Logs: ${getLogs()}`));
     });
     probe();
   });
@@ -164,7 +176,7 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
     mongodProc = spawn(
       MONGOD_PATH,
       ['--replSet', 'rs0', '--dbpath', tempDbDir, '--port', String(DB_PORT), '--bind_ip', '127.0.0.1'],
-      { stdio: ['ignore', 'pipe', 'pipe'] }
+      { stdio: 'ignore', windowsHide: true }
     );
     await waitForPortOpen(mongodProc, DB_PORT, 'mongod-e2e');
 
@@ -993,7 +1005,7 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
 
   it(
     '3. Executes live Chrome browser UI E2E round-trip across login, profile, evaluation submission, review & role isolation',
-    { timeout: 180000 },
+    { timeout: 90000 },
     async (t) => {
       assert.equal(
         fs.existsSync(path.join(process.cwd(), '.next', 'BUILD_ID')),
@@ -1100,7 +1112,7 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
       const nextSecret = 'QaE2eBrowserTestSecret_Minimum32Chars!!';
       const nextProc = spawn(
         process.execPath,
-        [path.join(process.cwd(), 'node_modules', 'next', 'dist', 'bin', 'next'), 'start', '-p', String(appPort)],
+        [path.join(process.cwd(), 'node_modules', 'next', 'dist', 'bin', 'next'), 'start', '-H', '127.0.0.1', '-p', String(appPort)],
         {
           cwd: process.cwd(),
           env: {
@@ -1114,18 +1126,25 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
             EVIDENCE_AV_ALLOW_BYPASS: 'true',
           },
           stdio: ['ignore', 'pipe', 'pipe'],
+          windowsHide: true,
         }
       );
+      let nextLogs = '';
+      const appendLog = (chunk) => {
+        nextLogs = (nextLogs + chunk.toString()).slice(-3000);
+      };
+      nextProc.stdout?.on('data', appendLog);
+      nextProc.stderr?.on('data', appendLog);
 
       let browser = null;
       try {
-        await waitForPortOpen(nextProc, appPort, 'next-ui-e2e', 30000);
+        await waitForPortOpen(nextProc, appPort, 'next-ui-e2e', 30000, () => nextLogs);
         const baseUrl = `http://127.0.0.1:${appPort}`;
 
         browser = await chromium.launch({
           executablePath: CHROME_PATH,
           headless: true,
-          args: ['--no-sandbox', '--disable-dev-shm-usage'],
+          args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
         });
         t.diagnostic(`CHROME_VERSION=${browser.version()}`);
 
@@ -1140,7 +1159,7 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
 
         // 1) Employee authenticates via real UI login form
         const tLoginStart = performance.now();
-        await page.goto(`${baseUrl}/auth/login`, { waitUntil: 'networkidle' });
+        await page.goto(`${baseUrl}/auth/login`, { waitUntil: 'domcontentloaded' });
         await page.getByRole('button', { name: /Employee Portal/i }).click();
         await page.locator('#login-email').fill(employee.email);
         await page.locator('#login-password').fill('Password1!');
@@ -1149,14 +1168,16 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
         const loginUiMs = Number((performance.now() - tLoginStart).toFixed(2));
 
         // Unauthorized role check via UI navigation
-        await page.goto(`${baseUrl}/admin/dashboard`, { waitUntil: 'networkidle' });
+        await page.goto(`${baseUrl}/admin/dashboard`, { waitUntil: 'domcontentloaded' });
+        await page.waitForURL('**/unauthorized', { timeout: 15000 });
         assert.ok(page.url().includes('/unauthorized'), `Expected redirect to /unauthorized, got ${page.url()}`);
 
         // Employee dossier & submit via Chrome UI
-        await page.goto(`${baseUrl}/evaluations/assignments/${assign._id}`, { waitUntil: 'networkidle' });
+        await page.goto(`${baseUrl}/evaluations/assignments/${assign._id}`, { waitUntil: 'domcontentloaded' });
+        await page.locator('#crit-c_ui').waitFor({ timeout: 15000 });
         await page.locator('#crit-c_ui').fill('4');
         await page.getByRole('button', { name: /Submit Component Evaluation/i }).click();
-        await page.getByText(/Evaluation submitted cleanly/i).waitFor({ timeout: 10000 });
+        await page.getByText(/Evaluation submitted cleanly/i).waitFor({ timeout: 15000 });
 
         const dbAssignAfterUi = await EvaluationAssignment.findById(assign._id).lean();
         assert.equal(dbAssignAfterUi.overallStatus, 'ready_for_review');
@@ -1192,10 +1213,10 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
           if (res.status() >= 500) server5xx.push(`${res.status()} ${res.url()}`);
         });
 
-        await admPage.goto(`${baseUrl}/evaluations/reports`, { waitUntil: 'networkidle' });
-        await admPage.getByRole('heading', { name: /Evaluation Transcripts & Analytics/i }).waitFor({ timeout: 10000 });
-        await admPage.goto(`${baseUrl}/admin/audit-logs`, { waitUntil: 'networkidle' });
-        await admPage.getByText('EVALUATION_SUBMITTED').first().waitFor({ timeout: 10000 });
+        await admPage.goto(`${baseUrl}/evaluations/reports`, { waitUntil: 'domcontentloaded' });
+        await admPage.getByRole('heading', { name: /Evaluation Transcripts & Analytics/i }).waitFor({ timeout: 15000 });
+        await admPage.goto(`${baseUrl}/admin/audit-logs`, { waitUntil: 'domcontentloaded' });
+        await admPage.getByText('EVALUATION_SUBMITTED').first().waitFor({ timeout: 15000 });
         await ctxAdm.close();
 
         t.diagnostic(`CHROME_LOGIN_DASHBOARD_MS=${loginUiMs}`);
