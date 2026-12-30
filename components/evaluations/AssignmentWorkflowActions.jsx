@@ -59,15 +59,16 @@ export default function AssignmentWorkflowActions({
     peerCommitteeComps.find((c) => c.componentKey === selectedRaterComp) ||
     peerCommitteeComps[0] ||
     null;
+  const activeRaterCompKey = activeRaterComp?.componentKey || '';
 
   useEffect(() => {
-    if (!activeRaterComp) return;
+    if (!activeRaterCompKey) return;
     const assigned = (assignment.raters || [])
-      .filter((r) => r.componentKey === activeRaterComp.componentKey)
+      .filter((r) => r.componentKey === activeRaterCompKey)
       .map((r) => String(r.evaluator?._id || r.evaluator))
       .filter(Boolean);
     setSelectedRaterIds(assigned);
-  }, [activeRaterComp?.componentKey, assignment.raters]);
+  }, [activeRaterCompKey, assignment.raters]);
 
   useEffect(() => {
     if (
