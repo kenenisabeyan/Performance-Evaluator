@@ -16,10 +16,15 @@ export async function GET() {
       return NextResponse.json({ team: null, users: [] });
     }
 
+    const canViewPhone = auth.user.role === 'admin' || auth.user.role === 'team-leader';
+    const memberSelect = canViewPhone
+      ? 'firstName lastName email phone profileImage position role isActive employeeId'
+      : 'firstName lastName email profileImage position role isActive employeeId';
+
     const [teamDoc, members] = await Promise.all([
       Team.findById(teamId).select('name code department isActive'),
       User.find({ team: teamId, isActive: true })
-        .select('firstName lastName email phone profileImage position role isActive employeeId')
+        .select(memberSelect)
         .sort({ firstName: 1, lastName: 1 }),
     ]);
 
@@ -27,7 +32,7 @@ export async function GET() {
       _id: u._id,
       fullName: `${u.firstName} ${u.lastName}`.trim(),
       email: u.email,
-      phone: u.phone || '',
+      ...(canViewPhone ? { phone: u.phone || '' } : {}),
       profileImage: u.profileImage,
       position: u.position,
       role: u.role,

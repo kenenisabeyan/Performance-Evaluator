@@ -80,15 +80,17 @@ export default function AdminEvaluationBehavioral() {
         body: JSON.stringify(payload),
       });
 
-      if (!res.ok) throw new Error('Failed to create tasks');
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || data.message || 'Failed to create tasks');
+      }
 
       setMessage('Tasks created successfully!');
       setSelectedEmployee(null);
       setTaskData([]);
       setNewTask({ name: '', weight: '', rank: 0 });
     } catch (error) {
-      console.error(error);
-      setMessage('Error submitting evaluation.');
+      setMessage(error?.message || 'Error submitting evaluation.');
     } finally {
       setLoading(false);
     }

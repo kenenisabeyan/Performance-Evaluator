@@ -73,9 +73,12 @@ export async function GET(request) {
 
     const items = docs
       .filter((ev) => {
+        const isEvaluator = toIdString(ev.evaluator?._id || ev.evaluator) === orgScope.actorId;
+        if (ev.status === 'draft' && !isEvaluator) {
+          return false;
+        }
         if (orgScope.isAdmin) return true;
         const isEvaluatee = toIdString(ev.evaluatee?._id || ev.evaluatee) === orgScope.actorId;
-        const isEvaluator = toIdString(ev.evaluator?._id || ev.evaluator) === orgScope.actorId;
         if (isEvaluatee && !isEvaluator) {
           return ev.status === 'approved';
         }

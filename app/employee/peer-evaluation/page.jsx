@@ -50,7 +50,7 @@ export default function PeerEvaluation() {
           : [];
         setTaskData(rows);
       } else {
-        setMessage('❌ Failed to fetch tasks');
+        setMessage(`❌ ${tasks?.error || tasks?.message || 'Failed to fetch tasks'}`);
       }
     } catch (err) {
       setMessage(`❌ Error fetching tasks: ${err.message}`);
@@ -103,7 +103,7 @@ export default function PeerEvaluation() {
       if (res.ok) {
         setMessage(`✅ Evaluation for ${(selectedEmployee.fullName || selectedEmployee.name)} submitted successfully!`);
       } else {
-        setMessage(`❌ Failed to submit: ${data.message || 'Unknown error'}`);
+        setMessage(`❌ Failed to submit: ${data.error || data.message || 'Unknown error'}`);
       }
     } catch (err) {
       setMessage(`❌ Error: ${err.message}`);

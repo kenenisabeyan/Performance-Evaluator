@@ -376,14 +376,39 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
     assert.equal(v1Doc.overallScore, 85);
     assert.equal(v1Doc.schemaVersion, 1);
 
-    // Legacy read endpoint sees both records, redacts peer evaluator identity for evaluatee
+    // Private legacy draft authored by empA1 must stay hidden from admin & team-leader
+    const v1Draft = new Evaluation({
+      evaluator: empA1._id,
+      evaluatee: empA1._id,
+      evaluationType: 'self',
+      evaluationPeriod: { startDate: new Date('2025-01-01'), endDate: new Date('2025-12-31') },
+      criteria: [{ criterion: 'Private Draft', weight: 100, score: 70 }],
+      status: 'draft',
+    });
+    await v1Draft.save();
+
+    // Legacy read endpoint sees approved records, redacts peer evaluator identity for evaluatee
     setSessionFor(empA1);
     const legacyRes = await legacyEvalsGet(new Request('http://localhost/api/evaluations/legacy'));
     assert.equal(legacyRes.status, 200);
     const legacyBody = await legacyRes.json();
-    assert.equal(legacyBody.items.length, 1); // submitted v1 doc hidden from evaluatee; approved shown
-    assert.equal(legacyBody.items[0].evaluator, null); // peer evaluator identity redacted!
+    const peerItems = legacyBody.items.filter((i) => i.evaluationType === 'peer');
+    assert.equal(peerItems.length, 1); // submitted v1 doc hidden from evaluatee; approved shown
+    assert.equal(peerItems[0].evaluator, null); // peer evaluator identity redacted!
     assert.ok(legacyBody.legacyWarning);
+
+    // Admin and team-leader must not see empA1's private draft on legacy endpoint
+    setSessionFor(adminUser);
+    const adminLegacyRes = await legacyEvalsGet(new Request('http://localhost/api/evaluations/legacy'));
+    assert.equal(adminLegacyRes.status, 200);
+    const adminLegacyBody = await adminLegacyRes.json();
+    assert.equal(adminLegacyBody.items.some((i) => String(i._id) === String(v1Draft._id)), false);
+
+    setSessionFor(teamLeaderA);
+    const leaderLegacyRes = await legacyEvalsGet(new Request('http://localhost/api/evaluations/legacy'));
+    assert.equal(leaderLegacyRes.status, 200);
+    const leaderLegacyBody = await leaderLegacyRes.json();
+    assert.equal(leaderLegacyBody.items.some((i) => String(i._id) === String(v1Draft._id)), false);
 
     // Version 2 query sees zero legacy records
     setSessionFor(adminUser);

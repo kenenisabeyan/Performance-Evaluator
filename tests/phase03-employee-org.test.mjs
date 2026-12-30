@@ -753,7 +753,20 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
     const listRes = await teamMembersGet(new Request('http://localhost/api/team/members'));
     assert.equal(listRes.status, 200);
     const listData = await listRes.json();
-    assert.ok(listData.users.some((m) => String(m._id) === String(empIT._id)));
+    const matchedLeaderView = listData.users.find((m) => String(m._id) === String(empIT._id));
+    assert.ok(matchedLeaderView);
+    assert.equal(Object.hasOwn(matchedLeaderView, 'phone'), true);
+
+    // Non-leader employees must not receive teammates' personal phone numbers via /api/team/members
+    setSession(empIT);
+    const empTeamListRes = await teamMembersGet(new Request('http://localhost/api/team/members'));
+    assert.equal(empTeamListRes.status, 200);
+    const empTeamList = await empTeamListRes.json();
+    assert.ok(empTeamList.users.length > 0);
+    for (const member of empTeamList.users) {
+      assert.equal(Object.hasOwn(member, 'phone'), false);
+    }
+    setSession(leaderUser);
 
     const detailRes = await teamMemberDetailGet(new Request(`http://localhost/api/team/members/${empIT._id}`), {
       params: { id: String(empIT._id) },
