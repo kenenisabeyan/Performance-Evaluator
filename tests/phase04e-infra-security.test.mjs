@@ -24,6 +24,7 @@ const { default: AuditLog } = await import('@/models/AuditLog');
 const { default: Notification } = await import('@/models/Notification');
 const { default: EvaluationEvidence } = await import('@/models/EvaluationEvidence');
 const { default: EvaluationAssignment } = await import('@/models/EvaluationAssignment');
+const { default: EvaluationCycle } = await import('@/models/EvaluationCycle');
 const { filterAndRedactEvidenceForActor } = await import('@/lib/evaluation/privacy');
 const { GET: evidenceDownloadGet } = await import('@/app/api/evaluation-evidence/[id]/route');
 
@@ -976,7 +977,17 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
     await new Promise((resolve) => avServer.listen(0, '127.0.0.1', resolve));
     const { port: avPort } = avServer.address();
 
-    const cycleId = new mongoose.Types.ObjectId();
+    const activeCycle = await EvaluationCycle.create({
+      code: `EVD-SEC-${Date.now()}`,
+      name: 'Active Evidence Security Cycle',
+      cycleType: 'annual',
+      periodStart: new Date('2026-01-01T00:00:00.000Z'),
+      periodEnd: new Date('2026-12-31T23:59:59.000Z'),
+      status: 'active',
+      isActive: true,
+      createdBy: activeUser._id,
+    });
+    const cycleId = activeCycle._id;
     const assignment = await EvaluationAssignment.create({
       cycle: cycleId,
       evaluatee: activeUser._id,
@@ -987,9 +998,19 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
       schemaVersion: 2,
     });
 
-    const buildFormUploadReq = () => {
+    const missingCycleAssignment = await EvaluationAssignment.create({
+      cycle: new mongoose.Types.ObjectId(),
+      evaluatee: activeUser._id,
+      template: new mongoose.Types.ObjectId(),
+      templateVersion: 1,
+      orgSnapshot: { department: new mongoose.Types.ObjectId() },
+      templateSnapshot: {},
+      schemaVersion: 2,
+    });
+
+    const buildFormUploadReq = (targetAssignmentId = assignment._id.toString()) => {
       const form = new FormData();
-      form.append('assignmentId', assignment._id.toString());
+      form.append('assignmentId', targetAssignmentId);
       form.append('criterionKey', 'c1');
       form.append(
         'file',
@@ -1012,11 +1033,31 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
       webhookBehavior = 'clean';
       process.env.EVIDENCE_AV_MODE = 'http_webhook';
       process.env.EVIDENCE_AV_WEBHOOK_URL = `http://127.0.0.1:${avPort}/scan`;
+
+      // Missing cycle & spoofed magic bytes must fail closed before writing blobs
+      const missingCycleRes = await evidenceUploadPost(buildFormUploadReq(missingCycleAssignment._id.toString()));
+      assert.equal(missingCycleRes.status, 409, 'Missing cycle must reject evidence upload with 409');
+
+      const spoofedForm = new FormData();
+      spoofedForm.append('assignmentId', assignment._id.toString());
+      spoofedForm.append('criterionKey', 'c1');
+      spoofedForm.append('file', new File([Buffer.from('NOT_A_PDF')], 'spoof.pdf', { type: 'application/pdf' }));
+      const spoofedRes = await evidenceUploadPost(
+        new Request('http://localhost/api/evaluation-evidence', { method: 'POST', body: spoofedForm })
+      );
+      assert.equal(spoofedRes.status, 422, 'Spoofed magic bytes must be rejected with 422');
+
       const cleanRes = await evidenceUploadPost(buildFormUploadReq());
       assert.equal(cleanRes.status, 201);
       const cleanBody = await cleanRes.json();
       assert.equal(cleanBody.scanStatus, 'clean');
       assert.equal(cleanBody.storageKey, undefined);
+
+      // Closed cycle blocks upload with 409 without modifying active blobs, then reopen for remaining scan checks
+      await EvaluationCycle.findByIdAndUpdate(cycleId, { $set: { status: 'closed' } });
+      const closedCycleRes = await evidenceUploadPost(buildFormUploadReq());
+      assert.equal(closedCycleRes.status, 409, 'Closed cycle must block evidence upload with 409');
+      await EvaluationCycle.findByIdAndUpdate(cycleId, { $set: { status: 'active' } });
 
       const cleanDlOwn = await evidenceDownloadGet(
         new Request(`http://localhost/api/evaluation-evidence/${cleanBody._id}`),

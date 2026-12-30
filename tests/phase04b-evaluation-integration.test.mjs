@@ -57,6 +57,7 @@ const { POST: saveDraftPost } = await import('@/app/api/evaluations/save-draft/r
 const { GET: listEvalsGet } = await import('@/app/api/evaluations/route');
 const { GET: legacyEvalsGet } = await import('@/app/api/evaluations/legacy/route');
 const { POST: approveEvalPost } = await import('@/app/api/evaluations/[id]/approve/route');
+const { POST: reviewEvalPost } = await import('@/app/api/evaluations/[id]/review/route');
 const { POST: generatePdfPost } = await import('@/app/api/reports/generate-pdf/route');
 const { POST: selfSubmitPost } = await import('@/app/api/self-evaluation/submit/route');
 const { POST: peerSubmitPost } = await import('@/app/api/peer-evaluation/submit/route');
@@ -911,16 +912,70 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
       /E11000|duplicate/i
     );
 
-    // Reject & supersede ev1 -> replacement succeeds cleanly (COR-10)
+    // Reject & supersede ev1 via v2 /review (legacy /approve must block v2 with 422, SoD blocks evaluatee/evaluator/out-of-scope)
     setSessionFor(teamLeaderA);
-    const rejectRes = await approveEvalPost(
+    const legacyBypassRes = await approveEvalPost(
       makeJsonReq(`http://localhost/api/evaluations/${ev1._id}/approve`, 'POST', {
         status: 'rejected',
-        reviewComments: 'Incomplete rationale',
+        reviewComments: 'Legacy endpoint bypass attempt',
+      }),
+      { params: Promise.resolve({ id: ev1._id.toString() }) }
+    );
+    assert.equal(legacyBypassRes.status, 422, 'Legacy /approve must reject schemaVersion 2 evaluations');
+
+    setSessionFor(empA1);
+    const evaluateeReviewRes = await reviewEvalPost(
+      makeJsonReq(`http://localhost/api/evaluations/${ev1._id}/review`, 'POST', {
+        lockVersion: ev1.lockVersion,
+        decision: 'approve',
+      }),
+      { params: Promise.resolve({ id: ev1._id.toString() }) }
+    );
+    assert.equal(evaluateeReviewRes.status, 403, 'Evaluatee must not review own evaluation dossier');
+
+    setSessionFor(empA2);
+    const evaluatorReviewRes = await reviewEvalPost(
+      makeJsonReq(`http://localhost/api/evaluations/${ev1._id}/review`, 'POST', {
+        lockVersion: ev1.lockVersion,
+        decision: 'approve',
+      }),
+      { params: Promise.resolve({ id: ev1._id.toString() }) }
+    );
+    assert.equal(evaluatorReviewRes.status, 403, 'Evaluator must not review own submitted evaluation');
+
+    setSessionFor(empOtherDept);
+    const outOfScopeReviewRes = await reviewEvalPost(
+      makeJsonReq(`http://localhost/api/evaluations/${ev1._id}/review`, 'POST', {
+        lockVersion: ev1.lockVersion,
+        decision: 'approve',
+      }),
+      { params: Promise.resolve({ id: ev1._id.toString() }) }
+    );
+    assert.equal(outOfScopeReviewRes.status, 403, 'Out-of-scope actor must not review evaluation');
+
+    setSessionFor(teamLeaderA);
+    const staleLockRes = await reviewEvalPost(
+      makeJsonReq(`http://localhost/api/evaluations/${ev1._id}/review`, 'POST', {
+        lockVersion: ev1.lockVersion + 99,
+        decision: 'reject',
+        comments: 'Stale lock check',
+      }),
+      { params: Promise.resolve({ id: ev1._id.toString() }) }
+    );
+    assert.equal(staleLockRes.status, 409, 'Stale lockVersion must fail with 409');
+
+    const rejectRes = await reviewEvalPost(
+      makeJsonReq(`http://localhost/api/evaluations/${ev1._id}/review`, 'POST', {
+        lockVersion: ev1.lockVersion,
+        decision: 'reject',
+        comments: 'Incomplete rationale',
       }),
       { params: Promise.resolve({ id: ev1._id.toString() }) }
     );
     assert.equal(rejectRes.status, 200);
+    const rejectedEv1 = await Evaluation.findById(ev1._id).lean();
+    assert.equal(rejectedEv1.status, 'rejected');
+    assert.equal(rejectedEv1.superseded, true);
 
     const evReplacement = await Evaluation.create({
       schemaVersion: 2,
@@ -962,8 +1017,9 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
     );
 
     // Blind supervisor check & peer threshold suppression (< minPeersForAggregate = 3)
-    assign.overallStatus = 'finalized';
-    assign.finalScoreSummary = {
+    const freshAssign = await EvaluationAssignment.findById(assign._id);
+    freshAssign.overallStatus = 'finalized';
+    freshAssign.finalScoreSummary = {
       componentScores: [
         {
           componentKey: 'peer',
@@ -979,7 +1035,7 @@ describe('Phase 04B Isolated MongoDB 8.0 Core Engine & Security Integration Suit
       compositeScore: 100,
       performanceBand: null,
     };
-    await assign.save();
+    await freshAssign.save();
 
     setSessionFor(empA1);
     const viewAssignRes = await getAssignmentGet(

@@ -10,6 +10,7 @@ import Task from '@/models/Task';
 import Evaluation from '@/models/Evaluation';
 import AuditLog from '@/models/AuditLog';
 import EmploymentAssignment from '@/models/EmploymentAssignment';
+import PasswordResetToken from '@/models/PasswordResetToken';
 import { authOptions } from '@/lib/authOptions';
 import { resetRateLimits } from '@/lib/rateLimit';
 
@@ -93,6 +94,7 @@ describe('Phase 01 Security & Authentication Test Suite', () => {
     teams: [],
     tasks: [],
     evaluations: [],
+    resetTokens: [],
   };
 
   let adminUser;
@@ -184,6 +186,7 @@ describe('Phase 01 Security & Authentication Test Suite', () => {
     store.departments = [deptA];
     store.teams = [teamA, teamB];
     store.users = [adminUser, leaderUser, employeeUser, peerUser, otherTeamUser, inactiveUser];
+    store.resetTokens = [];
     store.tasks = [
       new Task({
         _id: new mongoose.Types.ObjectId(),
@@ -383,6 +386,25 @@ describe('Phase 01 Security & Authentication Test Suite', () => {
     mock.method(EmploymentAssignment.prototype, 'save', async function () {
       return this;
     });
+
+    mock.method(PasswordResetToken, 'updateMany', async (filter = {}, update = {}) => {
+      let modifiedCount = 0;
+      let matchedCount = 0;
+      const setData = update.$set || {};
+      for (const tok of store.resetTokens) {
+        if (filter.user !== undefined && String(tok.user) !== String(filter.user)) continue;
+        if (Object.prototype.hasOwnProperty.call(filter, 'usedAt')) {
+          if (filter.usedAt === null && tok.usedAt != null) continue;
+          if (filter.usedAt !== null && tok.usedAt !== filter.usedAt) continue;
+        }
+        matchedCount += 1;
+        for (const [k, v] of Object.entries(setData)) {
+          tok[k] = v;
+        }
+        modifiedCount += 1;
+      }
+      return { acknowledged: true, matchedCount, modifiedCount };
+    });
   });
 
   afterEach(() => {
@@ -498,7 +520,23 @@ describe('Phase 01 Security & Authentication Test Suite', () => {
     assert.equal(loggedIn.email, 'once-adm@test.local');
   });
 
-  it('8. Password update hashes once, supports new login, invalidates old JWT, and blocks direct findOneAndUpdate password writes', async () => {
+  it('8. Password update hashes once, supports new login, invalidates old JWT, revokes reset tokens, and blocks direct findOneAndUpdate password writes', async () => {
+    const empResetToken = {
+      _id: new mongoose.Types.ObjectId(),
+      user: employeeUser._id,
+      tokenHash: 'emp-active-reset-token-hash',
+      expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+      usedAt: null,
+    };
+    const otherResetToken = {
+      _id: new mongoose.Types.ObjectId(),
+      user: peerUser._id,
+      tokenHash: 'peer-active-reset-token-hash',
+      expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+      usedAt: null,
+    };
+    store.resetTokens.push(empResetToken, otherResetToken);
+
     setSessionFor(employeeUser);
     const chgRes = await changePasswordPost(
       makeJsonRequest('http://localhost/api/auth/change-password', 'POST', {
@@ -507,6 +545,8 @@ describe('Phase 01 Security & Authentication Test Suite', () => {
       })
     );
     assert.equal(chgRes.status, 200);
+    assert.ok(empResetToken.usedAt instanceof Date, 'Active reset tokens for user must be revoked on password change');
+    assert.equal(otherResetToken.usedAt, null, 'Reset tokens belonging to other users must remain untouched');
 
     await assert.rejects(
       () => authorize({ email: 'emp1@test.local', password: 'Password1!', role: 'employee' }),
