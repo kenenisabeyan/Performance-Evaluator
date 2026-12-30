@@ -2,27 +2,30 @@
 
 **Document ID:** `ASTU-EPMS-WS07B-STAGING-HANDOFF`  
 **Date Prepared:** 2026-12-30  
+**Verified Release Candidate Baseline:** `main` HEAD `e48f1fa201cfd2915d5e63dca735685d48ce3949` | Package `9448e45470c0` | Remote CI Run `52841704422` (`success`)  
+**Acceptance Status:** **`NOT DEPLOYED / NOT ACCEPTED BY ASTU — STAGING AUTHORIZATION & INFRASTRUCTURE HALTED`**  
 **Governance Rule:** Zero personnel names, institutional signatures, approval dates, ASTU HR policies, database authorizations, or infrastructure endpoints are invented or assumed. Every missing external decision remains explicitly assigned by institutional office slot (`UNASSIGNED` until written confirmation exists).
 
 ---
 
-## 1. Verified Engineering & Release Readiness Baseline (Local Evidence Only)
+## 1. Verified Engineering, Release Artifact & Remote CI Evidence
 
-All locally executable software engineering, security, functional (`SEC-01`–`SEC-15`), non-functional (`NFR-01`–`NFR-10`), accessibility, dependency, packaging, and rollback checks pass cleanly:
+All locally executable software engineering, security, dependency, packaging, and connected GitHub Actions CI checks pass cleanly; ASTU has **not** yet deployed or accepted the system:
 
-| Engineering Control | Verified Evidence | External Scope Remaining |
+| Engineering / CI Control | Directly Verified Evidence | External Scope Remaining |
 |---|---|---|
 | **Application Roles & Architecture** | Strictly `3` login roles preserved (`admin`, `team-leader`, `employee`); `DEC-01`–`DEC-09` enforced (`DEC-08` student eval locked, `DEC-07` performance bands unconfigured by default, `DEC-09` appeal gating preserved). | Requires ASTU HR confirmation (`REQ-01`–`REQ-17`) before live university rollout. |
-| **Static, Build & Dependencies** | `npm run lint` (`0` errors, `0` warnings); `npm run build` (`86/86` webpack routes); `npm audit --omit=dev` (`0` prod vulns); `npm audit` (`0` dev+prod vulns after `84d6aa5` removing `tar` via Tailwind `4.3.5` and patching `minimatch` `11.0.31` without forced overrides). | Must re-run connected CI workflow `.github/workflows/release-ci.yml`. |
-| **Test & Accessibility Suites** | `npm test` (`26/26` suites, `183/183` tests, `0` skipped); `npm run verify:ci` (`9/9` suites, `42/42` tests); `npm run verify:accessibility` (`20/20` routes across desktop/tablet/mobile on Chromium, `0` WCAG violations, `0` keyboard traps). | Manual NVDA/VoiceOver assistive-tech UAT and non-Chromium browser spot checks remain external. |
-| **Schema & Additive Index Tooling** | `15` Mongoose models / `75` declared indexes verified via `npm run verify:release` and `tests/indexDeployment.test.mjs`; `autoIndex: false` enforced in staging/production (`scripts/ensure-staging-indexes.mjs`, never `syncIndexes()`). | DBA must inspect live cluster indexes read-only and run additive `createIndex()` build on authorized staging RS. |
-| **Immutable Packaging & Rollback** | Clean-tree `.tar.gz` bundle, CycloneDX `1.5` SBOM (`202` components), secret/devDependency scan, `verify-release-artifact.mjs`, and isolated `A -> B -> A` (`0.1.0 -> 0.1.1 -> 0.1.0`) runtime rollback verified locally (`databaseMutatedOnRollback: false`). | **OCI Build & Trivy Scan (`BLOCKED` locally):** `dockerDesktopLinuxEngine` daemon is inactive and `trivy`/`gh` are absent on this host; execute `package-and-oci-scan` on connected Linux/Docker CI runner. |
+| **Remote Release CI (`52841704422`)** | GitHub Actions run `52841704422` (`ASTU-EPMS Release CI & OCI Scan`, `#21` at `e48f1fa`) **passed both jobs**: `Application Verification & Audit Gate` (`163576737109`, `success`) & `Immutable Bundle, SBOM & Hardened OCI Build/Scan` (`163577377268`, `success`), uploading `astu-epms-release-metadata-e48f1fa201cfd2915d5e63dca735685d48ce3949` (ID `18279020742`, SHA-256 `sha256:b904ab3565c2d9256aa5bf42e7fc61aed9fa09f5d5bc947cb202d352a07bc9f2`). | Remote artifact ZIP requires authenticated GitHub session to unpack locally; remote CI pass does not grant staging/prod authorization. |
+| **Static, Dependencies & CI Suites** | At `e48f1fa`: `npm run lint` (`0` errors), `npm run verify:templates` (`staging` `52` keys / `production` `57` keys), `npm run verify:release` (`15` models / `75` indexes, `0` tracked secrets), `npm audit --omit=dev` & `npm audit` (`0` prod & `0` dev vulnerabilities after `9448e45` removing unused `multer` + `84d6aa5` lockfile cleanup), and `39/39` targeted CI security/packaging/preflight/reliability tests pass. | Must execute live `IAT-01`–`IAT-10` on provisioned staging endpoints once authorized. |
+| **Historical QA, Accessibility & Rollback Baseline** | Verified at `713f85c` prior to `9448e45` (`multer` removal) & `e48f1fa` (CI YAML/test update): `npm test` (`26/26` suites, `183/183` tests), `npm run build` (`86/86` routes), `npm run verify:accessibility` (`20/20` routes across desktop/tablet/mobile on Chromium, `0` WCAG violations), and `A -> B -> A` (`0.1.0 -> 0.1.1 -> 0.1.0`) runtime rollback (`databaseMutatedOnRollback: false`). Remote CI build step re-verified secret-free Next.js build at `e48f1fa`. | Manual NVDA/VoiceOver assistive-tech UAT, cross-browser checks, and live staging E2E remain external. |
+| **Immutable Bundle, SBOM & Local OCI/Trivy (`9448e45`)** | `astu-epms-v0.1.0-9448e45470c0.tar.gz` (`147,554,425` bytes, SHA-256 `4bba3b7d198ac1193e46ef3e0855a8b993da8011aa4aca631aaac1e2a08bba74`, `20,188` files, `0` findings); CycloneDX `1.5` SBOM (`180` components / `25` direct deps, SHA-256 `b2720828f596cf2600c02bcf19f516d3d107e610b21a7907ecaaa4fa802eccdd`); `verify-release-artifact.mjs` `ok: true`; local OCI image digest `sha256:c3b1286422f876a56796848e5c0537ee3a042909e301ce929302a1388c67d57a` (`1001:1001`, Trivy `0` Critical, `0` High, `0` Medium, `0` Low, `0` Secrets). | Release artifact deployment & live runtime checks remain blocked pending staging authorization and ICT/DBA infrastructure. |
+| **Schema & Additive Index Tooling** | `15` Mongoose models / `75` declared indexes verified via `npm run verify:release`; `autoIndex: false` enforced in staging/production (`scripts/ensure-staging-indexes.mjs`, never `syncIndexes()`). | DBA must inspect live staging RS indexes and run additive `--apply` build on authorized staging RS. |
 
 ---
 
 ## 2. Staging Readiness Gate Verification (`TASK 5` — Mandatory HALT Enforced)
 
-Direct inspection of `.env*`, [staging_authorization_and_infra_request.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/staging_authorization_and_infra_request.md), and `npm run preflight:staging` (`exit 1`) confirms all `11` mandatory staging deployment prerequisites are **ABSENT / NOT PROVISIONED**. Deployment **MUST REMAIN HALTED**:
+Direct inspection of local `.env*` files (`.env`, `.env.local`, `.env.staging.example`, `.env.production.example`), [staging_authorization_and_infra_request.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/staging_authorization_and_infra_request.md), and `npm run preflight:staging` (`exit 1`, `13` errors) confirms all `11` mandatory staging deployment prerequisites are **ABSENT / NOT PROVISIONED**. Deployment **MUST REMAIN HALTED**:
 
 | Prerequisite | Verified Local State | Blocking Code / Evidence | Who Must Provide Closure |
 |---|---|---|---|
@@ -61,11 +64,21 @@ No individuals are appointed here; only governance offices (`SH-01`–`SH-08` pe
 
 ---
 
-## 4. Reference Authoritative Documents
-- [staging_authorization_and_infra_request.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/staging_authorization_and_infra_request.md) — Formal Decisions A, B, F form & technical table
-- [workstream_04s_owner_decision_sheet.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_decision_sheet.md) — Full Decisions A–F form
+## 4. Mandatory Pre-Staging Closure Criteria & Reference Package
+
+Staging execution **cannot start** until all four institutional tracks return physical closure evidence:
+
+1. **Signed Owner Authorization (`SH-08`):** Completed & signed [workstream_04s_owner_decision_sheet.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_decision_sheet.md) and [staging_authorization_and_infra_request.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/staging_authorization_and_infra_request.md) covering Decisions **A–F**, non-empty named leads, and a valid `STAGING_AUTHORIZATION_REF` (`>= 6` non-placeholder characters).
+2. **ICT & SecOps Provisioning Evidence (`SH-07`):** Completed [ict_provisioning_handoff_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/ict_provisioning_handoff_checklist.md), secret-free `npm run preflight:staging -- --live-probes` exit `0`, and `IAT-04`–`IAT-10` logs.
+3. **DBA Provisioning & Restore Evidence (`SH-07`):** Completed staging phases of [database_dba_execution_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/database_dba_execution_checklist.md) and [database_backup_and_restore_acceptance.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/database_backup_and_restore_acceptance.md) showing `STAGING_MONGODB_URI` (`?replicaSet=...`, non-Atlas), `ensure-staging-indexes.mjs --apply` (`75/75`), and `IAT-03` restore parity.
+4. **HR Policy Consultation Initiated (`SH-01`–`SH-06`):** Transmission of [hr_policy_requirements_register.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/hr_policy_requirements_register.md) (`REQ-01`–`REQ-17`); signed HR responses are non-blocking for **synthetic-only** staging but mandatory before Phase `E`/`I` live pilot or production.
+
+### Submission Package Index
+
+- [staging_authorization_and_infra_request.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/staging_authorization_and_infra_request.md) — Formal Staging Request, Decisions A–F summary, & Technical Acceptance Matrix
+- [workstream_04s_owner_decision_sheet.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_decision_sheet.md) — Detailed Project Owner Decisions A–F Sign-Off Sheet
 - [staging_deployment_runbook.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/staging_deployment_runbook.md) — `16`-gate staging runbook & `15`-step production launch sequence
-- [database_dba_execution_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/database_dba_execution_checklist.md) & [production_database_index_inventory.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/production_database_index_inventory.md) — DBA & `75`-index procedures
+- [database_dba_execution_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/database_dba_execution_checklist.md), [database_backup_and_restore_acceptance.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/database_backup_and_restore_acceptance.md), & [production_database_index_inventory.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/production_database_index_inventory.md) — DBA, restore & `75`-index procedures
 - [ict_provisioning_handoff_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/ict_provisioning_handoff_checklist.md) & [infrastructure_acceptance_test_procedures.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/infrastructure_acceptance_test_procedures.md) — ICT handoff & `IAT-01`–`10`
 - [hr_policy_requirements_register.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/hr_policy_requirements_register.md) & [hr_policy_decision_log_template.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/hr_policy_decision_log_template.md) — `REQ-01`–`REQ-17` consultation pack
 - [product_delivery_tracker.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/product_delivery_tracker.md) — Master Governance Ledger

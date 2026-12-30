@@ -1,8 +1,8 @@
 # ASTU-EPMS — Formal Project Owner (`SH-08`) Decision Sheet
 
 **Document ID:** `ASTU-EPMS-WS04S-DECISION-SHEET`  
-**Date Prepared:** 2026-12-23  
-**Git Baseline:** `main` HEAD `0682fd747a6b9a9618481e949098913109914989` | Frozen App Baseline: `6696093`  
+**Date Prepared:** 2026-12-30 *(Updated from `2026-12-23` baseline)*  
+**Git Baseline:** `main` HEAD `e48f1fa201cfd2915d5e63dca735685d48ce3949` | Release Candidate: `9448e45470c0` (`astu-epms-v0.1.0-9448e45470c0.tar.gz`) | Remote CI Run: `52841704422` *(Historical Phase 04E baseline: `6696093`)*  
 **Response State:** **`NOT PROVIDED — ALL FIELDS LEFT BLANK FOR ACTUAL OWNER DETERMINATION`**
 
 > [!NOTE]
@@ -12,7 +12,7 @@
 
 ## Decision A — Isolated Synthetic-Data Staging Authorization (`AUTH-04S-01` / `SBR-A1`)
 
-**Question:** Is isolated, synthetic-data staging infrastructure provisioning (`Track B` & `Track C` staging) and integration verification (Workstream 04 Stages B–F against frozen code `6696093`) authorized?
+**Question:** Is isolated, synthetic-data staging infrastructure provisioning (`Track B` & `Track C` staging) and integration verification against the verified release baseline (`e48f1fa` / bundle `astu-epms-v0.1.0-9448e45470c0.tar.gz`, Remote CI Run `52841704422`) authorized?
 
 - `[ ] Approve`
 - `[ ] Approve with conditions` *(Record conditions under Decision B)*
@@ -39,11 +39,11 @@
 
 ---
 
-## Decision C — Engineering Disposition: `WS04-003` (`SBR-E1`, High)
+## Decision C — Ratification of Implemented `WS04-003` (`SBR-E1`, High)
 
-**Topic:** Profile image persistence ([lib/upload.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/upload.js) writes avatars `<=2MB` locally to `public/uploads/profiles`).
+**Topic:** Profile image lifecycle has been migrated to replica-set transactional `MediaAsset` storage targeting S3-compatible private object storage (`PROFILE_STORAGE_PROVIDER=object_storage`, `profiles/` prefix, optional `MEDIA_POSIX_READ_FALLBACK=true` for dual-read migration compatibility); local ephemeral disk (`local_private`) is blocked by staging/production preflight.
 
-- `[ ] Approve` — **Specify selected option:** `[ ] Option 1: Require ICT shared persistent POSIX mount (SBR-B5, zero code PR)` OR `[ ] Option 2: Authorize scoped PR migrating avatars to S3ObjectStorageAdapter`
+- `[ ] Approve` *(Ratify `WS04-003` S3 `object_storage` implementation for staging)*
 - `[ ] Approve with conditions`
 - `[ ] Reject`
 - `[ ] Return for amendment`
@@ -53,11 +53,11 @@
 
 ---
 
-## Decision D — Engineering Disposition: `WS04-004` (`SBR-E2`, Medium)
+## Decision D — Ratification of Implemented `WS04-004` (`SBR-E2`, Medium)
 
-**Topic:** `/api/auth/register` and `/api/auth/change-password` currently use single-node in-memory `checkRateLimit` instead of distributed Redis REST `checkDistributedRateLimit`.
+**Topic:** All authentication rate-limit endpoints (`/register`, `/change-password`, login, `/forgot-password`, `/reset-password`) have been updated to use distributed atomic Redis REST `checkDistributedRateLimit` (`REDIS_ATOMIC_MODE=lua_eval` or verified Redis `>= 7.0` `multi_exec_v7`, `REDIS_STRICT_MODE=true` fail-closed).
 
-- `[ ] Approve` — **Specify selected option:** `[ ] Option 1: Accept in-memory behavior for isolated staging verification` OR `[ ] Option 2: Authorize scoped PR migrating both routes to checkDistributedRateLimit`
+- `[ ] Approve` *(Ratify `WS04-004` distributed atomic Redis rate limiting for staging)*
 - `[ ] Approve with conditions`
 - `[ ] Reject`
 - `[ ] Return for amendment`
@@ -67,16 +67,16 @@
 
 ---
 
-## Decision E — Engineering Disposition: `WS04-005` (`SBR-E3`, Low)
+## Decision E — Ratification of Implemented `WS04-005` & Additive `WS04-006` Schema Indexes (`SBR-E3`)
 
-**Topic:** `validateAndParseS3Endpoint()` ([lib/storage/s3ObjectStorage.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/storage/s3ObjectStorage.js)) calls `decodeURIComponent()` without catching malformed `%` sequences in operator-supplied `S3_ENDPOINT`.
+**Topic:** `validateAndParseS3Endpoint()` ([lib/storage/s3ObjectStorage.js](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/lib/storage/s3ObjectStorage.js)) has been hardened with pre-URL raw-path grammar validation rejecting malformed `%` sequences, and additive-only staging schema index deployment covers `75` declared indexes across `15` models (`scripts/ensure-staging-indexes.mjs`, `autoIndex: false`, never `syncIndexes()`).
 
-- `[ ] Approve` — **Specify selected option:** `[ ] Option 1: Enforce syntax validation in staging preflight (no code change)` OR `[ ] Option 2: Include bounded try/catch inside an authorized maintenance PR`
+- `[ ] Approve` *(Ratify `WS04-005` S3 parser hardening & `WS04-006` additive `75`-index rollout for staging)*
 - `[ ] Approve with conditions`
 - `[ ] Reject`
 - `[ ] Return for amendment`
 
-**Owner Directive (`WS04-005`):**
+**Owner Directive (`WS04-005` / `WS04-006`):**
 > `______________________________________________________________________`
 
 ---
