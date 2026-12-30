@@ -123,6 +123,16 @@ export async function POST(request) {
       return apiError(400, 'code, name, cycleType, periodStart, and periodEnd are required');
     }
 
+    if (!['annual', 'biannual', 'semester', 'quarterly', 'probation', 'custom'].includes(cycleType)) {
+      return apiError(422, 'Invalid cycleType');
+    }
+
+    const startDate = new Date(periodStart);
+    const endDate = new Date(periodEnd);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate < startDate) {
+      return apiError(422, 'Valid periodStart and periodEnd (periodEnd >= periodStart) are required');
+    }
+
     if (enableStudentEvaluation === true) {
       return apiError(
         422,

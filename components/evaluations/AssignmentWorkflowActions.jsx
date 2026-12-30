@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckSquare,
   ShieldCheck,
@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Gavel,
   SlidersHorizontal,
+  Users,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -38,6 +39,10 @@ export default function AssignmentWorkflowActions({
   const [appealReason, setAppealReason] = useState('');
   const [resolveNotes, setResolveNotes] = useState('');
   const [adjustedScore, setAdjustedScore] = useState('');
+  // Peer / Committee Rater Assignment controls
+  const [raterCandidates, setRaterCandidates] = useState([]);
+  const [selectedRaterComp, setSelectedRaterComp] = useState('');
+  const [selectedRaterIds, setSelectedRaterIds] = useState([]);
 
   const isAdmin = userRole === 'admin';
   const isEvaluatee = Boolean(
@@ -47,13 +52,65 @@ export default function AssignmentWorkflowActions({
     (r) => String(r.evaluator?._id || r.evaluator) === String(currentUserId) && r.status !== 'exempt'
   );
 
-  const runAction = async (url, payload, successLabel) => {
+  const peerCommitteeComps = (assignment.templateSnapshot?.components || []).filter(
+    (c) => c.enabled !== false && ['peer', 'committee'].includes(c.evaluationType)
+  );
+  const activeRaterComp =
+    peerCommitteeComps.find((c) => c.componentKey === selectedRaterComp) ||
+    peerCommitteeComps[0] ||
+    null;
+
+  useEffect(() => {
+    if (!activeRaterComp) return;
+    const assigned = (assignment.raters || [])
+      .filter((r) => r.componentKey === activeRaterComp.componentKey)
+      .map((r) => String(r.evaluator?._id || r.evaluator))
+      .filter(Boolean);
+    setSelectedRaterIds(assigned);
+  }, [activeRaterComp?.componentKey, assignment.raters]);
+
+  useEffect(() => {
+    if (
+      peerCommitteeComps.length === 0 ||
+      isEvaluatee ||
+      (!isAdmin && !canManageUnit)
+    ) {
+      return;
+    }
+    let cancelled = false;
+    async function loadCandidates() {
+      try {
+        const url = isAdmin
+          ? '/api/admin/employees?isActive=true&approvalStatus=approved&limit=100'
+          : '/api/team/members';
+        const res = await fetch(url);
+        const data = await res.json().catch(() => null);
+        if (!cancelled && res.ok) {
+          const list = Array.isArray(data?.employees)
+            ? data.employees
+            : Array.isArray(data?.users)
+            ? data.users
+            : [];
+          const evaluateeIdStr = String(assignment.evaluatee?._id || assignment.evaluatee || '');
+          setRaterCandidates(list.filter((u) => String(u._id || u.id) !== evaluateeIdStr));
+        }
+      } catch {
+        // Non-blocking UI helper fetch
+      }
+    }
+    loadCandidates();
+    return () => {
+      cancelled = true;
+    };
+  }, [peerCommitteeComps.length, isAdmin, canManageUnit, isEvaluatee, assignment.evaluatee]);
+
+  const runAction = async (url, payload, successLabel, method = 'POST') => {
     setBusy(true);
     setMsg('');
     setErr('');
     try {
       const res = await fetch(url, {
-        method: 'POST',
+        method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -409,6 +466,93 @@ export default function AssignmentWorkflowActions({
           </CardContent>
         </Card>
       )}
+
+      {/* Peer & Committee Rater Assignment (Admin / Scoped Manager Only) */}
+      {(isAdmin || canManageUnit) &&
+        !isEvaluatee &&
+        peerCommitteeComps.length > 0 &&
+        !['approved', 'finalized', 'appealed', 'appeal_resolved', 'exempt'].includes(
+          assignment.overallStatus
+        ) && (
+          <Card className="border-gray-200 bg-white shadow-sm">
+            <CardHeader className="border-b border-gray-100 pb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Users className="w-5 h-5 text-[#3b41c5]" />
+                <CardTitle className="text-base font-bold text-gray-900">
+                  Assign Peer / Committee Evaluators
+                </CardTitle>
+              </div>
+              {peerCommitteeComps.length > 1 && (
+                <select
+                  aria-label="Select peer or committee component"
+                  value={activeRaterComp?.componentKey || ''}
+                  onChange={(e) => setSelectedRaterComp(e.target.value)}
+                  className="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium"
+                >
+                  {peerCommitteeComps.map((c) => (
+                    <option key={c.componentKey} value={c.componentKey}>
+                      {c.label} ({c.evaluationType})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </CardHeader>
+            <CardContent className="pt-4 space-y-3">
+              {raterCandidates.length === 0 ? (
+                <p className="text-xs text-gray-500">
+                  No eligible active staff candidates found in your organizational scope.
+                </p>
+              ) : (
+                <>
+                  <div className="max-h-44 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 border border-gray-200 rounded-lg p-3 bg-gray-50/50">
+                    {raterCandidates.map((u) => {
+                      const uid = String(u._id || u.id);
+                      const checked = selectedRaterIds.includes(uid);
+                      return (
+                        <label key={uid} className="inline-flex items-center gap-2 text-xs text-gray-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedRaterIds((prev) =>
+                                prev.includes(uid) ? prev.filter((x) => x !== uid) : [...prev, uid]
+                              )
+                            }
+                          />
+                          <span>
+                            {u.firstName} {u.lastName} ({u.employeeId || u.email})
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busy || !activeRaterComp}
+                      onClick={() =>
+                        runAction(
+                          `/api/evaluation-assignments/${assignment._id}/raters`,
+                          {
+                            lockVersion: assignment.lockVersion,
+                            componentKey: activeRaterComp.componentKey,
+                            evaluatorIds: selectedRaterIds,
+                          },
+                          `Updated raters for ${activeRaterComp.label}.`,
+                          'PUT'
+                        )
+                      }
+                      className="bg-[#3b41c5] text-white"
+                    >
+                      Save Assigned Raters
+                    </Button>
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
       {/* Admin Override Controls */}
       {isAdmin && !['finalized', 'appealed', 'appeal_resolved'].includes(assignment.overallStatus) && (

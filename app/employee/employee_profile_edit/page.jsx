@@ -41,6 +41,7 @@ export default function EmployeeProfileEditPage() {
     emergencyContact: { name: '', relation: '', contact: '', occupation: '' },
   })
   const [photoFile, setPhotoFile] = useState(null)
+  const [removePhoto, setRemovePhoto] = useState(false)
 
   const [passwordForm, setPasswordForm] = useState({
     currentPassword: '',
@@ -114,6 +115,8 @@ export default function EmployeeProfileEditPage() {
       payload.append('emergencyContact', JSON.stringify(formState.emergencyContact))
       if (photoFile) {
         payload.append('photo', photoFile)
+      } else if (removePhoto) {
+        payload.append('removePhoto', 'true')
       }
       payload.append('expectedProfileImage', profile?.profileImage || '/image/astuLogo.png')
 
@@ -125,6 +128,7 @@ export default function EmployeeProfileEditPage() {
       if (!res.ok) throw new Error(data.error || 'Failed to update profile')
       setProfile(data.user)
       setPhotoFile(null)
+      setRemovePhoto(false)
       setNotice('Profile saved successfully.')
     } catch (err) {
       setError(err.message || 'Failed to update profile')
@@ -382,19 +386,35 @@ export default function EmployeeProfileEditPage() {
             </div>
           </div>
 
-          {/* Photo upload */}
+          {/* Photo upload & removal */}
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1">
               Update Profile Photo (JPG/PNG/WebP up to 2MB)
             </label>
-            <div className="flex items-center gap-3 p-3 border border-dashed border-gray-300 rounded-xl bg-gray-50">
-              <Upload className="w-5 h-5 text-gray-500" />
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
-                className="text-sm text-gray-600"
-              />
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 border border-dashed border-gray-300 rounded-xl bg-gray-50">
+              <div className="flex items-center gap-3">
+                <Upload className="w-5 h-5 text-gray-500" />
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => {
+                    const nextFile = e.target.files?.[0] || null
+                    setPhotoFile(nextFile)
+                    if (nextFile) setRemovePhoto(false)
+                  }}
+                  className="text-sm text-gray-600"
+                />
+              </div>
+              {profile?.profileImage && profile.profileImage !== '/image/astuLogo.png' && !photoFile && (
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-red-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={removePhoto}
+                    onChange={(e) => setRemovePhoto(e.target.checked)}
+                  />
+                  Remove current profile photo
+                </label>
+              )}
             </div>
           </div>
 

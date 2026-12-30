@@ -172,6 +172,8 @@ export async function PUT(request) {
     const hasPhotoUpload = Boolean(
       input.photo && typeof input.photo === 'object' && input.photo.size > 0
     );
+    const wantsPhotoRemoval =
+      !hasPhotoUpload && (input.removePhoto === true || input.removePhoto === 'true');
     const clientExpectedImage =
       typeof input.expectedProfileImage === 'string' && input.expectedProfileImage.trim()
         ? input.expectedProfileImage.trim()
@@ -374,6 +376,81 @@ export async function PUT(request) {
         throw txError;
       }
 
+      if (retiredPrevAsset?._id) {
+        await sweepMediaAssets({ targetAssetId: retiredPrevAsset._id }).catch(() => {});
+      }
+    } else if (wantsPhotoRemoval) {
+      await connectDB();
+      const currentSnapshot = await User.findById(auth.user._id).select('profileImage').lean();
+      if (!currentSnapshot) {
+        return apiError(404, 'User not found');
+      }
+      const expectedPrevImage =
+        clientExpectedImage ?? (currentSnapshot.profileImage || '/image/astuLogo.png');
+      if (
+        clientExpectedImage &&
+        clientExpectedImage !== (currentSnapshot.profileImage || '/image/astuLogo.png')
+      ) {
+        return apiError(409, 'Expected previous profileImage does not match current profile state');
+      }
+
+      updateData.profileImage = '/image/astuLogo.png';
+
+      const prevMatchConditions =
+        !expectedPrevImage || expectedPrevImage === '/image/astuLogo.png'
+          ? [
+              { profileImage: '/image/astuLogo.png' },
+              { profileImage: { $exists: false } },
+              { profileImage: null },
+            ]
+          : [{ profileImage: expectedPrevImage }];
+
+      const txResult = await withTransaction(
+        async (session) => {
+          const now = new Date();
+          const casUser = await User.findOneAndUpdate(
+            {
+              _id: auth.user._id,
+              $or: prevMatchConditions,
+            },
+            { $set: updateData },
+            { session, returnDocument: 'after', runValidators: true }
+          )
+            .populate('department', 'name code unitType')
+            .populate('team', 'name code')
+            .select('-password');
+
+          if (!casUser) {
+            throw new ProfileConflictError(
+              'Profile image changed concurrently; refresh and retry'
+            );
+          }
+
+          const retired = await retireProfileAssetInTransaction({
+            previousRoutePath: expectedPrevImage,
+            ownerUserId: auth.user._id,
+            session,
+            now,
+          });
+
+          await recordAudit({
+            actor: auth.user,
+            action: 'USER_UPDATED',
+            targetEntity: 'User',
+            targetId: casUser._id,
+            summary: `User ${casUser.employeeId || casUser._id} updated self profile (photo removed)`,
+            changes: { updatedFields: Object.keys(updateData) },
+            correlationId: getCorrelationId(request),
+            session,
+          });
+
+          return { casUser, retired };
+        },
+        { requireTransaction: Boolean(expectedPrevImage && expectedPrevImage !== '/image/astuLogo.png') }
+      );
+
+      updatedUser = txResult.casUser;
+      retiredPrevAsset = txResult.retired;
       if (retiredPrevAsset?._id) {
         await sweepMediaAssets({ targetAssetId: retiredPrevAsset._id }).catch(() => {});
       }

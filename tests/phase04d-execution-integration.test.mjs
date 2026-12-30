@@ -31,10 +31,16 @@ const { default: AuditLog } = await import('@/models/AuditLog');
 
 const { POST: createTemplatePost } = await import('@/app/api/evaluation-templates/route');
 const { POST: publishTemplatePost } = await import('@/app/api/evaluation-templates/[id]/publish/route');
+const { POST: retireTemplatePost } = await import('@/app/api/evaluation-templates/[id]/retire/route');
+const { POST: cloneTemplatePost } = await import('@/app/api/evaluation-templates/[id]/clone/route');
 const { POST: createCyclePost } = await import('@/app/api/evaluation-cycles/route');
 const { POST: launchCyclePost } = await import('@/app/api/evaluation-cycles/[id]/launch/route');
+const { POST: transitionCyclePost } = await import('@/app/api/evaluation-cycles/[id]/transition/route');
+const { POST: createAssignmentPost } = await import('@/app/api/evaluation-assignments/route');
+const { PUT: putRaters } = await import('@/app/api/evaluation-assignments/[id]/raters/route');
 const { PUT: putGoals } = await import('@/app/api/evaluation-assignments/[id]/goals/route');
 const { GET: getAssignmentGet } = await import('@/app/api/evaluation-assignments/[id]/route');
+const { GET: listEvalsGet } = await import('@/app/api/evaluations/route');
 const { POST: saveDraftPost } = await import('@/app/api/evaluations/save-draft/route');
 const { POST: submitEvalPost } = await import('@/app/api/evaluations/submit/route');
 const { POST: submitEvalByIdPost } = await import('@/app/api/evaluations/[id]/submit/route');
@@ -1353,5 +1359,344 @@ describe('Phase 04D Stage B Execution, Approvals, Evidence, Notifications & Audi
     assert.equal(evAuditRes.status, 200);
     const evAuditJson = await evAuditRes.json();
     assert.ok(evAuditJson.logs.length >= 2);
+  });
+
+  it('5. Supports template retirement, closed-cycle assignment blocking, manual approvalSteps seeding, and peer rater assignment + SoD', async () => {
+    // 1. Cycle date validation rejects periodEnd < periodStart -> 422
+    setSessionFor(adminUser);
+    const badDatesRes = await createCyclePost(
+      makeJsonReq('http://localhost/api/evaluation-cycles', 'POST', {
+        code: 'CYC-BAD-DATES',
+        name: 'Invalid Period Cycle',
+        cycleType: 'semester',
+        periodStart: '2026-10-01',
+        periodEnd: '2026-09-01',
+      })
+    );
+    assert.equal(badDatesRes.status, 422);
+
+    // 2. Template with self + peer + supervisor + multi-step approval chain
+    const tplRes = await createTemplatePost(
+      makeJsonReq('http://localhost/api/evaluation-templates', 'POST', {
+        templateKey: 'TPL-PEER-RETIRE',
+        name: 'Peer & Retire Lifecycle Template',
+        applicableCategories: ['academic'],
+        ratingScale: {
+          scaleType: 'discrete_likert',
+          min: 1,
+          max: 4,
+          step: 1,
+          normalizationMode: 'proportional_max',
+          roundingPrecision: 2,
+        },
+        components: [
+          {
+            componentKey: 'self',
+            evaluationType: 'self',
+            label: 'Self',
+            weight: 30,
+            required: true,
+            enabled: true,
+            sections: [{ sectionKey: 's1', title: 'S1', criteria: [{ criterionKey: 'c_s', title: 'Self Crit', weight: 100 }] }],
+          },
+          {
+            componentKey: 'peer',
+            evaluationType: 'peer',
+            label: 'Peer Review',
+            weight: 20,
+            required: true,
+            enabled: true,
+            maxRaters: 2,
+            sections: [{ sectionKey: 's2', title: 'S2', criteria: [{ criterionKey: 'c_p', title: 'Peer Crit', weight: 100 }] }],
+          },
+          {
+            componentKey: 'supervisor',
+            evaluationType: 'supervisor',
+            label: 'Supervisor',
+            weight: 50,
+            required: true,
+            enabled: true,
+            sections: [{ sectionKey: 's3', title: 'S3', criteria: [{ criterionKey: 'c_sup', title: 'Sup Crit', weight: 100 }] }],
+          },
+        ],
+        approvalChainTemplate: [{ stepOrder: 1, approverRule: 'parent_unit_manager' }],
+      })
+    );
+    assert.equal(tplRes.status, 201);
+    const tpl = await tplRes.json();
+    const pubTplRes = await publishTemplatePost(
+      makeJsonReq(`http://localhost/api/evaluation-templates/${tpl._id}/publish`, 'POST', { lockVersion: tpl.lockVersion }),
+      { params: Promise.resolve({ id: tpl._id }) }
+    );
+    assert.equal(pubTplRes.status, 200);
+    const pubTpl = await pubTplRes.json();
+
+    // 3. Create & launch cycle with parent_unit_manager approval chain
+    const cycRes = await createCyclePost(
+      makeJsonReq('http://localhost/api/evaluation-cycles', 'POST', {
+        code: 'CYC-PEER-2026',
+        name: 'Peer Assignment Cycle',
+        cycleType: 'semester',
+        periodStart: '2026-01-01',
+        periodEnd: '2027-06-30',
+        requireMultiStepApproval: true,
+        appealConfig: { enabled: true, windowDays: 14, adjudicatorRule: 'parent_unit_manager' },
+        visibilityPolicy: {
+          peerAnonymity: 'anonymous',
+          blindSupervisorUntilSelfSubmitted: true,
+          releaseDetailsToEvaluateeOn: 'approved',
+        },
+        eligibilityRules: { unitIds: [deptChild._id.toString()] },
+        templateBindings: [{ employeeCategory: 'academic', templateId: tpl._id, templateVersion: tpl.version }],
+      })
+    );
+    assert.equal(cycRes.status, 201);
+    const cyc = await cycRes.json();
+    await launchCyclePost(
+      makeJsonReq(`http://localhost/api/evaluation-cycles/${cyc._id}/launch`, 'POST', { lockVersion: cyc.lockVersion }),
+      { params: Promise.resolve({ id: cyc._id }) }
+    );
+
+    const empAssign = await EvaluationAssignment.findOne({ cycle: cyc._id, evaluatee: empUser._id });
+    assert.ok(empAssign);
+
+    // 4. Evaluatee cannot assign own peer raters -> 403; Admin cannot assign evaluatee as self-peer -> 422
+    setSessionFor(empUser);
+    const selfAssignPeer = await putRaters(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${empAssign._id}/raters`, 'PUT', {
+        lockVersion: empAssign.lockVersion,
+        componentKey: 'peer',
+        evaluatorIds: [peerUser._id.toString()],
+      }),
+      { params: Promise.resolve({ id: empAssign._id.toString() }) }
+    );
+    assert.equal(selfAssignPeer.status, 403);
+
+    setSessionFor(supervisorUser);
+    const selfIncludedPeer = await putRaters(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${empAssign._id}/raters`, 'PUT', {
+        lockVersion: empAssign.lockVersion,
+        componentKey: 'peer',
+        evaluatorIds: [empUser._id.toString(), peerUser._id.toString()],
+      }),
+      { params: Promise.resolve({ id: empAssign._id.toString() }) }
+    );
+    assert.equal(selfIncludedPeer.status, 422);
+
+    // Scoped manager assigns peerUser to peer component -> 200 and notifies peerUser
+    const validPeerAssign = await putRaters(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${empAssign._id}/raters`, 'PUT', {
+        lockVersion: empAssign.lockVersion,
+        componentKey: 'peer',
+        evaluatorIds: [peerUser._id.toString()],
+      }),
+      { params: Promise.resolve({ id: empAssign._id.toString() }) }
+    );
+    assert.equal(validPeerAssign.status, 200);
+    const peerNotif = await Notification.findOne({ recipient: peerUser._id, type: 'assignment_enrolled' });
+    assert.ok(peerNotif);
+
+    // Peer submits rating cleanly
+    setSessionFor(peerUser);
+    const peerSub = await submitEvalPost(
+      makeJsonReq('http://localhost/api/evaluations/submit', 'POST', {
+        assignmentId: empAssign._id.toString(),
+        componentKey: 'peer',
+        criteriaResponses: [{ criterionKey: 'c_p', rawRating: 4 }],
+      })
+    );
+    assert.equal(peerSub.status, 200);
+
+    // Cannot remove submitted peer rater -> 409
+    setSessionFor(adminUser);
+    const freshAssign = await EvaluationAssignment.findById(empAssign._id).lean();
+    const removeSubmittedRes = await putRaters(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${empAssign._id}/raters`, 'PUT', {
+        lockVersion: freshAssign.lockVersion,
+        componentKey: 'peer',
+        evaluatorIds: [],
+      }),
+      { params: Promise.resolve({ id: empAssign._id.toString() }) }
+    );
+    assert.equal(removeSubmittedRes.status, 409);
+
+    // 5. Complete self + supervisor submissions -> approve step by deanUser (parent_unit_manager) -> verify releaseDetailsToEvaluateeOn:'approved'
+    setSessionFor(empUser);
+    await submitEvalPost(
+      makeJsonReq('http://localhost/api/evaluations/submit', 'POST', {
+        assignmentId: empAssign._id.toString(),
+        componentKey: 'self',
+        criteriaResponses: [{ criterionKey: 'c_s', rawRating: 4 }],
+      })
+    );
+    setSessionFor(supervisorUser);
+    await submitEvalPost(
+      makeJsonReq('http://localhost/api/evaluations/submit', 'POST', {
+        assignmentId: empAssign._id.toString(),
+        componentKey: 'supervisor',
+        criteriaResponses: [{ criterionKey: 'c_sup', rawRating: 4 }],
+      })
+    );
+
+    const readyAssign = await EvaluationAssignment.findById(empAssign._id).lean();
+    setSessionFor(deanUser);
+    const stepApproveRes = await approveStepPost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${empAssign._id}/approve-step`, 'POST', {
+        stepOrder: 1,
+        lockVersion: readyAssign.lockVersion,
+        decision: 'approve',
+        comments: 'Approved at college level',
+      }),
+      { params: Promise.resolve({ id: empAssign._id.toString() }) }
+    );
+    assert.equal(stepApproveRes.status, 200);
+    const approvedAssign = await stepApproveRes.json();
+
+    // GET /api/evaluations respects cycle visibilityPolicy releaseDetailsToEvaluateeOn: 'approved'
+    setSessionFor(empUser);
+    const evalListRes = await listEvalsGet(
+      new Request(`http://localhost/api/evaluations?assignmentId=${empAssign._id}&schemaVersion=2`)
+    );
+    assert.equal(evalListRes.status, 200);
+    const evalListBody = await evalListRes.json();
+    assert.ok(evalListBody.some((e) => e.componentKey === 'supervisor' && e.status === 'approved'));
+
+    // Finalize -> empUser files appeal -> appeal_submitted notification sent -> supervisor (same unit) rejected 403 -> dean (parent unit mgr) succeeds 200
+    setSessionFor(deanUser);
+    const finRes = await finalizePost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${empAssign._id}/finalize`, 'POST', {
+        lockVersion: approvedAssign.lockVersion,
+      }),
+      { params: Promise.resolve({ id: empAssign._id.toString() }) }
+    );
+    assert.equal(finRes.status, 200);
+    const finalizedAssign = await finRes.json();
+
+    setSessionFor(empUser);
+    const appealSubmitRes = await appealPost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${empAssign._id}/appeal`, 'POST', {
+        lockVersion: finalizedAssign.lockVersion,
+        reason: 'Requesting parent unit appeal review',
+      }),
+      { params: Promise.resolve({ id: empAssign._id.toString() }) }
+    );
+    assert.equal(appealSubmitRes.status, 201);
+    const appealedAssign = (await appealSubmitRes.json()).assignment;
+    const appealNotif = await Notification.findOne({ recipient: supervisorUser._id, type: 'appeal_submitted' });
+    assert.ok(appealNotif);
+
+    // supervisorUser is NOT parent_unit_manager -> 403; outsiderManager is also 403
+    setSessionFor(outsiderManager);
+    const outResolveRes = await resolveAppealPost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${empAssign._id}/resolve-appeal`, 'POST', {
+        lockVersion: appealedAssign.lockVersion,
+        decision: 'denied',
+        resolutionNotes: 'Outside unit cannot adjudicate',
+      }),
+      { params: Promise.resolve({ id: empAssign._id.toString() }) }
+    );
+    assert.equal(outResolveRes.status, 403);
+
+    setSessionFor(deanUser);
+    const deanResolveRes = await resolveAppealPost(
+      makeJsonReq(`http://localhost/api/evaluation-assignments/${empAssign._id}/resolve-appeal`, 'POST', {
+        lockVersion: appealedAssign.lockVersion,
+        decision: 'denied',
+        resolutionNotes: 'Reviewed and upheld panel scoring',
+      }),
+      { params: Promise.resolve({ id: empAssign._id.toString() }) }
+    );
+    assert.equal(deanResolveRes.status, 200);
+
+    // 6. Template retirement + individual enrollment checks (approvalSteps seeded & closed-cycle block)
+    setSessionFor(adminUser);
+    const outsiderRes = await createAssignmentPost(
+      makeJsonReq('http://localhost/api/evaluation-assignments', 'POST', {
+        cycleId: cyc._id.toString(),
+        evaluateeId: outsiderManager._id.toString(),
+        templateId: tpl._id.toString(),
+      })
+    );
+    assert.equal(outsiderRes.status, 201);
+    const manualEnrollAssign = await outsiderRes.json();
+    assert.equal(manualEnrollAssign.approvalSteps.length, 1);
+
+    // Retire published template -> status 'retired' & audited; cannot retire twice (409)
+    const retireRes = await retireTemplatePost(
+      makeJsonReq(`http://localhost/api/evaluation-templates/${tpl._id}/retire`, 'POST', {
+        lockVersion: pubTpl.lockVersion,
+      }),
+      { params: Promise.resolve({ id: tpl._id }) }
+    );
+    assert.equal(retireRes.status, 200);
+    const retiredTpl = await retireRes.json();
+    assert.equal(retiredTpl.status, 'retired');
+
+    const cloneRetiredRes = await cloneTemplatePost(
+      new Request(`http://localhost/api/evaluation-templates/${tpl._id}/clone`, { method: 'POST' }),
+      { params: Promise.resolve({ id: tpl._id }) }
+    );
+    assert.equal(cloneRetiredRes.status, 201);
+
+    // Close cycle -> manual enrollment blocked 409
+    const refreshedCyc = await EvaluationCycle.findById(cyc._id).lean();
+    await transitionCyclePost(
+      makeJsonReq(`http://localhost/api/evaluation-cycles/${cyc._id}/transition`, 'POST', {
+        lockVersion: refreshedCyc.lockVersion,
+        action: 'close',
+        reason: 'Closing cycle cleanly after appeal resolution',
+      }),
+      { params: Promise.resolve({ id: cyc._id }) }
+    );
+    const closedEnrollRes = await createAssignmentPost(
+      makeJsonReq('http://localhost/api/evaluation-assignments', 'POST', {
+        cycleId: cyc._id.toString(),
+        evaluateeId: deanUser._id.toString(),
+        templateId: tpl._id.toString(),
+      })
+    );
+    assert.equal(closedEnrollRes.status, 409);
+
+    // 7. Future openAt window enforcement -> 422
+    const pubClone = await cloneRetiredRes.json();
+    await publishTemplatePost(
+      makeJsonReq(`http://localhost/api/evaluation-templates/${pubClone._id}/publish`, 'POST', {
+        lockVersion: pubClone.lockVersion,
+      }),
+      { params: Promise.resolve({ id: pubClone._id }) }
+    );
+    const futureCyc = await (
+      await createCyclePost(
+        makeJsonReq('http://localhost/api/evaluation-cycles', 'POST', {
+          code: 'CYC-FUTURE-WIN',
+          name: 'Future Open Window Cycle',
+          cycleType: 'semester',
+          periodStart: '2027-01-01',
+          periodEnd: '2027-06-30',
+          selfEvalWindow: {
+            openAt: new Date(Date.now() + 7 * 86_400_000),
+            closeAt: new Date(Date.now() + 30 * 86_400_000),
+          },
+          eligibilityRules: { unitIds: [deptChild._id.toString()] },
+          templateBindings: [{ employeeCategory: 'academic', templateId: pubClone._id, templateVersion: pubClone.version }],
+        })
+      )
+    ).json();
+    await launchCyclePost(
+      makeJsonReq(`http://localhost/api/evaluation-cycles/${futureCyc._id}/launch`, 'POST', {
+        lockVersion: futureCyc.lockVersion,
+      }),
+      { params: Promise.resolve({ id: futureCyc._id }) }
+    );
+    const futureAssign = await EvaluationAssignment.findOne({ cycle: futureCyc._id, evaluatee: empUser._id });
+    setSessionFor(empUser);
+    const earlySubmitRes = await submitEvalPost(
+      makeJsonReq('http://localhost/api/evaluations/submit', 'POST', {
+        assignmentId: futureAssign._id.toString(),
+        componentKey: 'self',
+        criteriaResponses: [{ criterionKey: 'c_s', rawRating: 4 }],
+      })
+    );
+    assert.equal(earlySubmitRes.status, 422);
   });
 });

@@ -163,6 +163,9 @@ export async function POST(request) {
     ]);
 
     if (!cycle || !cycle.isActive) return apiError(404, 'EvaluationCycle not found');
+    if (['review_locked', 'closed', 'archived'].includes(cycle.status)) {
+      return apiError(409, `Cannot enroll employees when cycle status is "${cycle.status}"`);
+    }
     if (!evaluatee || !evaluatee.isActive || evaluatee.approvalStatus !== 'approved') {
       return apiError(404, 'Eligible active approved evaluatee not found');
     }
@@ -250,6 +253,29 @@ export async function POST(request) {
       }
     }
 
+    const parentDept = effectiveDept?.parentUnit
+      ? await Department.findById(effectiveDept.parentUnit).select('manager').lean()
+      : null;
+
+    const approvalSteps = (template.approvalChainTemplate || []).map((stepDef) => {
+      const approverIds = [];
+      if (stepDef.approverRule === 'supervisor' && orgSnapshot.supervisor) {
+        approverIds.push(orgSnapshot.supervisor);
+      } else if (stepDef.approverRule === 'unit_manager' && effectiveDept?.manager) {
+        approverIds.push(effectiveDept.manager);
+      } else if (stepDef.approverRule === 'parent_unit_manager' && parentDept?.manager) {
+        approverIds.push(parentDept.manager);
+      }
+      return {
+        stepOrder: stepDef.stepOrder,
+        approverRule: stepDef.approverRule,
+        assignedApproverIds: approverIds,
+        delegatedTo: null,
+        actor: null,
+        decision: 'pending',
+      };
+    });
+
     const assignment = new EvaluationAssignment({
       cycle: cycle._id,
       evaluatee: evaluatee._id,
@@ -264,6 +290,7 @@ export async function POST(request) {
         approvalChainTemplate: template.approvalChainTemplate || [],
       },
       raters,
+      approvalSteps,
       overallStatus: 'pending',
     });
 

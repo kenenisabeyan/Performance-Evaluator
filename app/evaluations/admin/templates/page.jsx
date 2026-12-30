@@ -92,6 +92,7 @@ export default function AdminTemplatesPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [publishingId, setPublishingId] = useState('');
+  const [retiringId, setRetiringId] = useState('');
   const [cloningId, setCloningId] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -436,6 +437,28 @@ export default function AdminTemplatesPage() {
     }
   };
 
+  const handleRetire = async (tpl) => {
+    setRetiringId(tpl._id);
+    setError('');
+    setSuccess('');
+    try {
+      const res = await fetch(`/api/evaluation-templates/${tpl._id}/retire`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lockVersion: tpl.lockVersion }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to retire template');
+      setSuccess(`Retired ${data.templateKey} v${data.version}. It can no longer be bound to new cycles.`);
+      if (form._id === tpl._id) setForm((prev) => ({ ...prev, ...data }));
+      await loadTemplates();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRetiringId('');
+    }
+  };
+
   return (
     <div className="max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200 pb-4">
@@ -552,6 +575,18 @@ export default function AdminTemplatesPage() {
                             className="bg-emerald-600 hover:bg-emerald-700 text-white"
                           >
                             {publishingId === tpl._id ? 'Publishing...' : 'Publish'}
+                          </Button>
+                        )}
+                        {tpl.status === 'published' && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={retiringId === tpl._id}
+                            onClick={() => handleRetire(tpl)}
+                            className="text-amber-700 border-amber-300 hover:bg-amber-50"
+                          >
+                            {retiringId === tpl._id ? 'Retiring...' : 'Retire'}
                           </Button>
                         )}
                         <Button

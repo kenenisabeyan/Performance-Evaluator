@@ -155,6 +155,7 @@ export async function GET(request) {
 
     const evaluations = await Evaluation.find(query)
       .populate('task', 'title description category')
+      .populate('cycle', 'visibilityPolicy')
       .populate('evaluator', 'firstName lastName email employeeId')
       .populate('evaluatee', 'firstName lastName email employeeId')
       .populate('reviewedBy', 'firstName lastName email')
@@ -166,6 +167,7 @@ export async function GET(request) {
     for (const ev of evaluations) {
       const isEvaluatee = toIdString(ev.evaluatee?._id || ev.evaluatee) === orgScope.actorId;
       const isEvaluator = toIdString(ev.evaluator?._id || ev.evaluator) === orgScope.actorId;
+      const visibilityPolicy = ev.cycle?.visibilityPolicy || { peerAnonymity: 'anonymous' };
 
       // Drafts are private to their author (evaluator) regardless of manager/admin role
       if (ev.status === 'draft' && !isEvaluator) {
@@ -174,7 +176,7 @@ export async function GET(request) {
 
       if (!orgScope.isAdmin && isEvaluatee && !isEvaluator) {
         const isV2 = ev.schemaVersion === 2;
-        if (isV2 && !canEvaluateeViewEvaluationStatus(ev)) {
+        if (isV2 && !canEvaluateeViewEvaluationStatus(ev, visibilityPolicy)) {
           continue;
         }
         if (!isV2 && ev.status !== 'approved') {
@@ -182,7 +184,7 @@ export async function GET(request) {
         }
       }
 
-      sanitized.push(redactEvaluationForActor(ev, actor, { peerAnonymity: 'anonymous' }));
+      sanitized.push(redactEvaluationForActor(ev, actor, visibilityPolicy));
     }
 
     return NextResponse.json(sanitized);

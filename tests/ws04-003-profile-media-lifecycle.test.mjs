@@ -844,4 +844,48 @@ describe('WS04-003 + WS04T-008: MediaAsset Profile Storage & Replica-Set Lifecyc
     );
     assert.equal(unauth.status, 401);
   });
+
+  it('10. Profile photo removal retires active MediaAsset transactionally and enforces CAS guard', async () => {
+    setSession(adminUser);
+
+    const fdUpload = new FormData();
+    fdUpload.set('firstName', 'System');
+    fdUpload.set('photo', makePngFile('to-remove.png', 7));
+    fdUpload.set('expectedProfileImage', '/image/astuLogo.png');
+    const upRes = await employeeProfilePut(
+      new Request('http://localhost/api/employee/profile', { method: 'PUT', body: fdUpload })
+    );
+    assert.equal(upRes.status, 200);
+    const uploadedPath = (await upRes.json()).user.profileImage;
+    filesToCleanup.push(uploadedPath);
+
+    // Stale expectedProfileImage on removePhoto yields 409 Conflict
+    const staleRemove = new FormData();
+    staleRemove.set('removePhoto', 'true');
+    staleRemove.set('expectedProfileImage', '/api/uploads/profiles/00000000-0000-4000-8000-000000000999.png');
+    const staleRes = await employeeProfilePut(
+      new Request('http://localhost/api/employee/profile', { method: 'PUT', body: staleRemove })
+    );
+    assert.equal(staleRes.status, 409);
+
+    // Valid removal resets to default avatar and deletes active MediaAsset object
+    const validRemove = new FormData();
+    validRemove.set('removePhoto', 'true');
+    validRemove.set('expectedProfileImage', uploadedPath);
+    const rmRes = await employeeProfilePut(
+      new Request('http://localhost/api/employee/profile', { method: 'PUT', body: validRemove })
+    );
+    assert.equal(rmRes.status, 200);
+    const rmBody = await rmRes.json();
+    assert.equal(rmBody.user.profileImage, '/image/astuLogo.png');
+
+    const oldGetRes = await profileImageGet(
+      new Request(`http://localhost${uploadedPath}`),
+      { params: { filename: path.basename(uploadedPath) } }
+    );
+    assert.equal(oldGetRes.status, 404);
+
+    const assetDoc = await MediaAsset.findOne({ publicRoutePath: uploadedPath }).lean();
+    assert.equal(assetDoc.status, 'deleted');
+  });
 });
