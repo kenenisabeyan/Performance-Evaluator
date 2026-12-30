@@ -332,14 +332,24 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
     teamLeader.team = team._id;
     peerUser.team = team._id;
 
-    // Step 2: Employee registers -> Admin approves -> assigns to Dept & Team
+    // Step 2: Employee registers (escalation attempt rejected 403) -> valid employee registers -> Admin approves -> assigns to Dept & Team
+    const blockedEscRes = await registerPost(
+      makeJsonReq('http://localhost/api/auth/register', 'POST', {
+        firstName: 'Esc',
+        lastName: 'Attempt',
+        email: 'esc.e2e@astu.edu.et',
+        password: 'Password1!',
+        role: 'admin',
+      })
+    );
+    assert.equal(blockedEscRes.status, 403);
+
     const regRes = await registerPost(
       makeJsonReq('http://localhost/api/auth/register', 'POST', {
         firstName: 'Yohannes',
         lastName: 'Alemu',
         email: 'emp.e2e@astu.edu.et',
         password: 'Password1!',
-        role: 'admin', // escalation attempt ignored by server
       })
     );
     assert.equal(regRes.status, 201);
@@ -518,7 +528,10 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
       }),
       { params: Promise.resolve({ id: assign._id.toString() }) }
     );
-    assert.equal(raterRes.status, 200);
+    if (raterRes.status !== 200) {
+      const dbLdr = await User.findById(teamLeader._id).lean();
+      assert.fail(`Expected putRaters 200, got ${raterRes.status}: ${await raterRes.clone().text()} | dbLeader=${JSON.stringify({ isActive: dbLdr?.isActive, approvalStatus: dbLdr?.approvalStatus, employmentStatus: dbLdr?.employmentStatus, tokenVersion: dbLdr?.tokenVersion, role: dbLdr?.role })}`);
+    }
     assign = await raterRes.json();
 
     // Custom Goal: Employee submits, Team Leader approves
@@ -889,7 +902,7 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
       cycleType: 'annual',
       periodStart: new Date('2026-01-01'),
       periodEnd: new Date('2026-12-31'),
-      status: 'active',
+      status: 'draft',
       eligibilityRules: { categories: ['academic'] },
       templateBindings: [{ employeeCategory: 'academic', templateId: tpl._id, templateVersion: 1 }],
       createdBy: admin._id,
@@ -1139,6 +1152,10 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
       let browser = null;
       try {
         await waitForPortOpen(nextProc, appPort, 'next-ui-e2e', 30000, () => nextLogs);
+        await new Promise((r) => setTimeout(r, 800));
+        if (nextProc.exitCode !== null) {
+          throw new Error(`next-ui-e2e exited immediately after listening with code ${nextProc.exitCode}. Logs:\n${nextLogs}`);
+        }
         const baseUrl = `http://127.0.0.1:${appPort}`;
 
         browser = await chromium.launch({
@@ -1222,6 +1239,8 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
         t.diagnostic(`CHROME_LOGIN_DASHBOARD_MS=${loginUiMs}`);
         assert.deepEqual(pageErrors, [], `Unexpected browser pageerrors: ${pageErrors.join('; ')}`);
         assert.deepEqual(server5xx, [], `Unexpected HTTP 5xx responses: ${server5xx.join('; ')}`);
+      } catch (err) {
+        assert.fail(`${err?.message || err}\n[nextExitCode=${nextProc.exitCode}] [nextLogs]:\n${nextLogs}`);
       } finally {
         if (browser) await browser.close().catch(() => {});
         if (nextProc && !nextProc.killed) {
