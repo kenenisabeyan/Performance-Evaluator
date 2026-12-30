@@ -67,7 +67,9 @@ export async function PUT(request, { params }) {
       }
 
       const { name, code, description, department, leader, members, isActive } = body || {};
-      const targetDeptId = department ? String(department) : toIdString(team.department);
+      const prevDeptId = toIdString(team.department);
+      const prevLeaderId = toIdString(team.leader);
+      const targetDeptId = department ? String(department) : prevDeptId;
 
       if (department) {
         if (!isValidObjectId(targetDeptId)) return { error: apiError(400, 'Invalid department ID') };
@@ -93,6 +95,21 @@ export async function PUT(request, { params }) {
             return { error: apiError(422, 'Team leader must belong to the team department') };
           }
           team.leader = leader;
+        }
+      } else if (prevDeptId !== targetDeptId && prevLeaderId) {
+        const currentLeaderDoc = await User.findById(prevLeaderId).select('department').session(session || null);
+        if (currentLeaderDoc?.department && toIdString(currentLeaderDoc.department) !== targetDeptId) {
+          return { error: apiError(422, 'Existing team leader belongs to a different department') };
+        }
+      }
+
+      if (prevDeptId !== targetDeptId && members === undefined && Array.isArray(team.members) && team.members.length > 0) {
+        const existingMembers = await User.find({ _id: { $in: team.members } })
+          .select('_id department')
+          .session(session || null);
+        const mismatched = existingMembers.find((u) => u.department && toIdString(u.department) !== targetDeptId);
+        if (mismatched) {
+          return { error: apiError(422, 'Existing team members belong to a different department; reassign members first') };
         }
       }
 
@@ -197,10 +214,21 @@ export async function PUT(request, { params }) {
         }
       }
 
+      if (prevLeaderId && prevLeaderId !== toIdString(team.leader)) {
+        const stillMember = (team.members || []).some((m) => String(m) === prevLeaderId);
+        if (!stillMember) {
+          await User.findOneAndUpdate(
+            { _id: prevLeaderId, team: team._id },
+            { $set: { team: null }, $inc: { tokenVersion: 1 } },
+            opts
+          );
+        }
+      }
+
       if (team.leader) {
         await User.findByIdAndUpdate(
           team.leader,
-          { $set: { team: team._id }, $inc: { tokenVersion: 1 } },
+          { $set: { team: team._id, department: targetDeptId }, $inc: { tokenVersion: 1 } },
           opts
         );
       }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import mongoose from 'mongoose';
 
@@ -24,23 +25,30 @@ const { default: Team } = await import('@/models/Team');
 const { default: EmploymentAssignment } = await import('@/models/EmploymentAssignment');
 const { default: AuditLog } = await import('@/models/AuditLog');
 const { default: MediaAsset } = await import('@/models/MediaAsset');
+const { default: PasswordResetToken } = await import('@/models/PasswordResetToken');
 const { authOptions } = await import('@/lib/authOptions');
 const { saveProfileImage, UploadValidationError } = await import('@/lib/upload');
 
 const { POST: newUserPost } = await import('@/app/api/new-user/route');
 const { GET: getProfileImageGet } = await import('@/app/api/uploads/profiles/[filename]/route');
 const { GET: empProfileGet, PUT: empProfilePut } = await import('@/app/api/employee/profile/route');
-const { GET: listEmployeesGet } = await import('@/app/api/admin/employees/route');
+const { GET: listEmployeesGet, PUT: bulkUpdateEmployeesPut } = await import('@/app/api/admin/employees/route');
 const { GET: getEmployeeDetailGet, PUT: updateEmployeeDetailPut } = await import('@/app/api/admin/employees/[id]/route');
 const { POST: transferEmployeePost } = await import('@/app/api/admin/employees/[id]/assignments/route');
 const { POST: approveUserPost } = await import('@/app/api/admin/users/[id]/approve/route');
 const { GET: listDeptGet, POST: createDeptPost } = await import('@/app/api/admin/departments/route');
-const { GET: getDeptDetailGet, PUT: updateDeptPut } = await import('@/app/api/admin/departments/[id]/route');
+const { GET: getDeptDetailGet, PUT: updateDeptPut, DELETE: deleteDeptDelete } = await import('@/app/api/admin/departments/[id]/route');
 const { GET: listTeamsGet, POST: createTeamPost } = await import('@/app/api/admin/teams/route');
 const { PUT: updateTeamPut } = await import('@/app/api/admin/teams/[id]/route');
 const { GET: getAuditLogsGet } = await import('@/app/api/admin/audit-logs/route');
 const { GET: teamMembersGet } = await import('@/app/api/team/members/route');
 const { GET: teamMemberDetailGet } = await import('@/app/api/team/members/[id]/route');
+const { PUT: updateRoleUserPut, DELETE: deleteRoleUserDelete } = await import('@/app/api/roles/[id]/route');
+const { PATCH: updateUserStatusPatch } = await import('@/app/api/users/[id]/status/route');
+const { POST: createLegacyUserPost } = await import('@/app/api/users/route');
+const { PUT: updateLegacyUserPut } = await import('@/app/api/users/[id]/route');
+const { POST: forgotPasswordPost } = await import('@/app/api/auth/forgot-password/route');
+const { POST: resetPasswordPost } = await import('@/app/api/auth/reset-password/route');
 
 function waitForPort(proc, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
@@ -162,6 +170,7 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
       Department.deleteMany({}),
       Team.deleteMany({}),
       MediaAsset.deleteMany({}),
+      PasswordResetToken.deleteMany({}),
       mongoose.connection.collection('employmentassignments').deleteMany({}),
       mongoose.connection.collection('auditlogs').deleteMany({}),
     ]);
@@ -798,5 +807,271 @@ describe('Phase 03 Employee & Organizational Management Integration Suite', () =
       () => AuditLog.updateOne({ _id: data.logs[0]._id }, { $set: { summary: 'tampered' } }),
       /immutable/i
     );
+  });
+
+  it('23. Separation lockout holds uniformly across approve, status, roles, users, and bulk updates, and DELETE /api/roles/[id] audits', async () => {
+    setSession(adminUser);
+
+    await updateEmployeeDetailPut(
+      makeJsonReq(`http://localhost/api/admin/employees/${empIT._id}`, 'PUT', { employmentStatus: 'terminated' }),
+      { params: { id: String(empIT._id) } }
+    );
+
+    const approveRes = await approveUserPost(
+      makeJsonReq(`http://localhost/api/admin/users/${empIT._id}/approve`, 'POST', { decision: 'approve' }),
+      { params: { id: String(empIT._id) } }
+    );
+    assert.equal(approveRes.status, 422);
+
+    const statusRes = await updateUserStatusPatch(
+      makeJsonReq(`http://localhost/api/users/${empIT._id}/status`, 'PATCH', { isActive: true }),
+      { params: { id: String(empIT._id) } }
+    );
+    assert.equal(statusRes.status, 422);
+
+    const roleActivateRes = await updateRoleUserPut(
+      makeJsonReq(`http://localhost/api/roles/${empIT._id}`, 'PUT', { isActive: true }),
+      { params: { id: String(empIT._id) } }
+    );
+    assert.equal(roleActivateRes.status, 422);
+
+    const userActivateRes = await updateLegacyUserPut(
+      makeJsonReq(`http://localhost/api/users/${empIT._id}`, 'PUT', { isActive: true }),
+      { params: { id: String(empIT._id) } }
+    );
+    assert.equal(userActivateRes.status, 422);
+
+    const bulkRes = await bulkUpdateEmployeesPut(
+      makeJsonReq('http://localhost/api/admin/employees', 'PUT', {
+        employeeIds: [String(empIT._id)],
+        updates: { isActive: true },
+      })
+    );
+    assert.equal(bulkRes.status, 422);
+
+    const delRoleRes = await deleteRoleUserDelete(
+      new Request(`http://localhost/api/roles/${empHR._id}`, { method: 'DELETE' }),
+      { params: { id: String(empHR._id) } }
+    );
+    assert.equal(delRoleRes.status, 200);
+    const deactivatedHR = await User.findById(empHR._id);
+    assert.equal(deactivatedHR.isActive, false);
+
+    const deleteAudit = await AuditLog.findOne({
+      action: 'USER_STATUS_CHANGED',
+      targetEntity: 'User',
+      targetId: empHR._id,
+    });
+    assert.ok(deleteAudit);
+  });
+
+  it('24. Forgot-password creates opaque hashed token and reset-password enforces single-use redemption + tokenVersion bump', async () => {
+    const forgotRes = await forgotPasswordPost(
+      makeJsonReq('http://localhost/api/auth/forgot-password', 'POST', { email: empIT.email })
+    );
+    assert.equal(forgotRes.status, 200);
+    const storedTokens = await PasswordResetToken.find({ user: empIT._id });
+    assert.equal(storedTokens.length, 1);
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    await PasswordResetToken.create({
+      user: empIT._id,
+      tokenHash,
+      expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+    });
+
+    const resetRes = await resetPasswordPost(
+      makeJsonReq('http://localhost/api/auth/reset-password', 'POST', {
+        token: rawToken,
+        password: 'NewStrongPassword1!',
+      })
+    );
+    assert.equal(resetRes.status, 200);
+
+    const replayRes = await resetPasswordPost(
+      makeJsonReq('http://localhost/api/auth/reset-password', 'POST', {
+        token: rawToken,
+        password: 'AnotherPassword1!',
+      })
+    );
+    assert.equal(replayRes.status, 400);
+
+    const updatedUser = await User.findById(empIT._id);
+    assert.ok(updatedUser.tokenVersion > (empIT.tokenVersion ?? 0));
+
+    const newAuth = await authorize({ email: empIT.email, password: 'NewStrongPassword1!', role: 'employee' });
+    assert.ok(newAuth && newAuth.email === empIT.email);
+  });
+
+  it('25. /api/users POST and PUT enforce active org/team integrity, create EmploymentAssignment history, and record audit logs', async () => {
+    setSession(adminUser);
+    const mismatchRes = await createLegacyUserPost(
+      makeJsonReq('http://localhost/api/users', 'POST', {
+        firstName: 'Hanna',
+        lastName: 'Bekele',
+        email: 'hanna.legacy@test.local',
+        password: 'Password1!',
+        role: 'employee',
+        department: String(deptHR._id),
+        team: String(teamAlpha._id),
+      })
+    );
+    assert.equal(mismatchRes.status, 422);
+
+    const createdRes = await createLegacyUserPost(
+      makeJsonReq('http://localhost/api/users', 'POST', {
+        firstName: 'Hanna',
+        lastName: 'Bekele',
+        email: 'hanna.legacy@test.local',
+        password: 'Password1!',
+        role: 'employee',
+        department: String(deptCSE._id),
+        team: String(teamAlpha._id),
+        position: 'Assistant Lecturer',
+      })
+    );
+    assert.equal(createdRes.status, 201);
+    const createdUser = await createdRes.json();
+
+    const initAssignment = await EmploymentAssignment.findOne({
+      employee: createdUser._id,
+      changeType: 'initial',
+      isCurrent: true,
+    });
+    assert.ok(initAssignment);
+
+    const transferPutRes = await updateLegacyUserPut(
+      makeJsonReq(`http://localhost/api/users/${createdUser._id}`, 'PUT', {
+        department: String(deptHR._id),
+        team: null,
+      }),
+      { params: { id: String(createdUser._id) } }
+    );
+    assert.equal(transferPutRes.status, 200);
+
+    const transferAssignment = await EmploymentAssignment.findOne({
+      employee: createdUser._id,
+      changeType: 'department_transfer',
+      isCurrent: true,
+    });
+    assert.ok(transferAssignment);
+    assert.equal(String(transferAssignment.department), String(deptHR._id));
+  });
+
+  it('26. Department PUT enforces active parent, cascades descendant ancestors on restructure, and blocks deactivating active units', async () => {
+    setSession(adminUser);
+
+    const inactiveParentRes = await createDeptPost(
+      makeJsonReq('http://localhost/api/admin/departments', 'POST', {
+        name: 'Archived Division',
+        code: 'ARCH',
+        unitType: 'directorate',
+        isActive: true,
+      })
+    );
+    const inactiveParent = (await inactiveParentRes.json()).department;
+    const deactivateEmptyRes = await updateDeptPut(
+      makeJsonReq(`http://localhost/api/admin/departments/${inactiveParent._id}`, 'PUT', { isActive: false }),
+      { params: { id: String(inactiveParent._id) } }
+    );
+    assert.equal(deactivateEmptyRes.status, 200);
+
+    const assignInactiveParentRes = await updateDeptPut(
+      makeJsonReq(`http://localhost/api/admin/departments/${deptHR._id}`, 'PUT', {
+        parentUnit: String(inactiveParent._id),
+      }),
+      { params: { id: String(deptHR._id) } }
+    );
+    assert.equal(assignInactiveParentRes.status, 422);
+
+    // Restructure CSE (with child unit) under HRD and verify descendant ancestors cascade
+    const childUnitRes = await createDeptPost(
+      makeJsonReq('http://localhost/api/admin/departments', 'POST', {
+        name: 'Embedded Lab',
+        code: 'EMBLAB',
+        unitType: 'section',
+        parentUnit: String(deptCSE._id),
+      })
+    );
+    assert.equal(childUnitRes.status, 201);
+    const childUnit = (await childUnitRes.json()).department;
+
+    const restructureRes = await updateDeptPut(
+      makeJsonReq(`http://localhost/api/admin/departments/${deptCSE._id}`, 'PUT', {
+        parentUnit: String(deptHR._id),
+      }),
+      { params: { id: String(deptCSE._id) } }
+    );
+    assert.equal(restructureRes.status, 200);
+
+    const refreshedChild = await Department.findById(childUnit._id);
+    assert.deepEqual(
+      refreshedChild.ancestors.map((a) => String(a)),
+      [String(deptHR._id), String(deptCSE._id)]
+    );
+
+    const blockDeactivateRes = await updateDeptPut(
+      makeJsonReq(`http://localhost/api/admin/departments/${deptCSE._id}`, 'PUT', { isActive: false }),
+      { params: { id: String(deptCSE._id) } }
+    );
+    assert.equal(blockDeactivateRes.status, 400);
+
+    const blockDeleteRes = await deleteDeptDelete(
+      new Request(`http://localhost/api/admin/departments/${deptCSE._id}`, { method: 'DELETE' }),
+      { params: { id: String(deptCSE._id) } }
+    );
+    assert.equal(blockDeleteRes.status, 400);
+  });
+
+  it('27. Team creation/update syncs leader team assignment, clears previous non-member leader, and blocks mismatched dept moves', async () => {
+    setSession(adminUser);
+
+    const altLeader = await User.create({
+      firstName: 'Yonas',
+      lastName: 'Tesfaye',
+      email: 'yonas.leader@test.local',
+      password: 'Password1!',
+      role: 'team-leader',
+      employeeId: 'LDR399',
+      position: 'Lead Researcher',
+      department: deptCSE._id,
+      isActive: true,
+      approvalStatus: 'approved',
+    });
+
+    const createTeamRes = await createTeamPost(
+      makeJsonReq('http://localhost/api/admin/teams', 'POST', {
+        name: 'Cloud Systems Group',
+        code: 'CSG',
+        department: String(deptCSE._id),
+        leader: String(altLeader._id),
+        members: [],
+      })
+    );
+    assert.equal(createTeamRes.status, 201);
+    const createdTeam = (await createTeamRes.json()).team;
+
+    const syncedLeader = await User.findById(altLeader._id);
+    assert.equal(String(syncedLeader.team), String(createdTeam._id));
+
+    const badDeptMoveRes = await updateTeamPut(
+      makeJsonReq(`http://localhost/api/admin/teams/${teamAlpha._id}`, 'PUT', {
+        department: String(deptHR._id),
+      }),
+      { params: { id: String(teamAlpha._id) } }
+    );
+    assert.equal(badDeptMoveRes.status, 422);
+
+    const swapLeaderRes = await updateTeamPut(
+      makeJsonReq(`http://localhost/api/admin/teams/${createdTeam._id}`, 'PUT', {
+        leader: String(leaderUser._id),
+      }),
+      { params: { id: String(createdTeam._id) } }
+    );
+    assert.equal(swapLeaderRes.status, 200);
+
+    const clearedOldLeader = await User.findById(altLeader._id);
+    assert.equal(clearedOldLeader.team, null);
   });
 });

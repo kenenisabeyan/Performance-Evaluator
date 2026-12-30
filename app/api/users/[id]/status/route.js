@@ -35,6 +35,10 @@ export async function PATCH(request, { params }) {
       return apiError(404, 'User not found');
     }
 
+    if (isActive && ['terminated', 'retired', 'suspended'].includes(existing.employmentStatus)) {
+      return apiError(422, `Cannot activate login account while employmentStatus is "${existing.employmentStatus}"`);
+    }
+
     const updateData = {
       isActive,
     };

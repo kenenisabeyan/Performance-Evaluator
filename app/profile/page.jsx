@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react'
 import Image from 'next/image'
+import Link from 'next/link'
 import { useSession, signOut } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
 
@@ -19,18 +20,54 @@ export default function ProfilePage() {
       return
     }
 
-   
-    setUser({
-      fullName: session.user.fullName || `${session.user.firstName} ${session.user.lastName}`,
-      email: session.user.email,
-      position: session.user.position || 'Employee',
-      photo: session.user.profileImage || '/image/profile.png',
-      role: session.user.role,
-      employeeId: session.user.employeeId,
-      department: session.user.department?.name || 'Not Assigned',
-      team: session.user.team?.name || 'Not Assigned'
-    })
-    setLoading(false)
+    let cancelled = false
+    async function loadLiveProfile() {
+      try {
+        const res = await fetch('/api/employee/profile')
+        const data = await res.json().catch(() => null)
+        if (!cancelled && res.ok && data?.user) {
+          const p = data.user
+          setUser({
+            fullName: p.fullName || `${p.firstName || ''} ${p.lastName || ''}`.trim() || session.user.fullName,
+            email: p.email || session.user.email,
+            position: p.position || session.user.position || 'Employee',
+            photo: p.profileImage || session.user.profileImage || '/image/profile.png',
+            role: p.role || session.user.role,
+            employeeId: p.employeeId || session.user.employeeId,
+            department:
+              typeof p.department === 'object' && p.department?.name
+                ? p.department.name
+                : session.user.department?.name || 'Not Assigned',
+            team:
+              typeof p.team === 'object' && p.team?.name
+                ? p.team.name
+                : session.user.team?.name || 'Not Assigned',
+          })
+          setLoading(false)
+          return
+        }
+      } catch {
+        // Fallback cleanly to session payload if profile endpoint is unavailable
+      }
+      if (!cancelled) {
+        setUser({
+          fullName: session.user.fullName || `${session.user.firstName} ${session.user.lastName}`,
+          email: session.user.email,
+          position: session.user.position || 'Employee',
+          photo: session.user.profileImage || '/image/profile.png',
+          role: session.user.role,
+          employeeId: session.user.employeeId,
+          department: session.user.department?.name || 'Not Assigned',
+          team: session.user.team?.name || 'Not Assigned',
+        })
+        setLoading(false)
+      }
+    }
+
+    loadLiveProfile()
+    return () => {
+      cancelled = true
+    }
   }, [session, status, router])
 
   const handleLogout = async () => {
@@ -56,6 +93,13 @@ export default function ProfilePage() {
       </div>
     )
   }
+
+  const dashboardHref =
+    user.role === 'admin'
+      ? '/admin/dashboard'
+      : user.role === 'team-leader'
+      ? '/team-leader/dashboard'
+      : '/employee/employee-dashboard'
 
   return (
     <div className="min-h-screen bg-gray-100 flex items-center justify-center px-4 py-10">
@@ -96,12 +140,28 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        <button
-          onClick={handleLogout}
-          className="mt-8 w-full bg-red-600 hover:bg-red-700 text-white font-semibold py-2 px-4 rounded-lg transition"
-        >
-          Logout
-        </button>
+        <div className="mt-8 space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <Link
+              href={dashboardHref}
+              className="text-center border border-gray-300 hover:bg-gray-50 text-gray-700 font-semibold py-2 px-4 rounded-lg transition text-sm"
+            >
+              Dashboard
+            </Link>
+            <Link
+              href="/employee/employee_profile_edit"
+              className="text-center bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded-lg transition text-sm"
+            >
+              Edit Profile & Password
+            </Link>
+          </div>
+          <button
+            onClick={handleLogout}
+            className="w-full bg-red-600 hover:bg-red-700 text-white font-semibold py-2 px-4 rounded-lg transition"
+          >
+            Logout
+          </button>
+        </div>
       </div>
     </div>
   )

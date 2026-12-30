@@ -41,6 +41,10 @@ export async function POST(request, { params }) {
       return apiError(404, 'User not found');
     }
 
+    if (decision === 'approve' && ['terminated', 'retired', 'suspended'].includes(target.employmentStatus)) {
+      return apiError(422, `Cannot approve or activate login account while employmentStatus is "${target.employmentStatus}"`);
+    }
+
     const updateData =
       decision === 'approve'
         ? {

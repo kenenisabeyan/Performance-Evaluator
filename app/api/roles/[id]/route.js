@@ -54,6 +54,9 @@ export async function PUT(request, { params }) {
       if (id === auth.user._id.toString() && isActive === false) {
         return apiError(400, 'Cannot deactivate your own account');
       }
+      if (isActive && ['terminated', 'retired', 'suspended'].includes(user.employmentStatus)) {
+        return apiError(422, `Cannot activate login account while employmentStatus is "${user.employmentStatus}"`);
+      }
     }
 
     const updateData = {};
@@ -108,7 +111,7 @@ export async function DELETE(request, { params }) {
       return apiError(400, 'Invalid user ID');
     }
 
-    const user = await User.findById(id).select('_id tokenVersion');
+    const user = await User.findById(id).select('_id tokenVersion isActive employeeId');
     if (!user) {
       return apiError(404, 'User not found');
     }
@@ -120,6 +123,16 @@ export async function DELETE(request, { params }) {
     await User.findByIdAndUpdate(id, {
       $set: { isActive: false },
       $inc: { tokenVersion: 1 },
+    });
+
+    await recordAudit({
+      actor: auth.user,
+      action: 'USER_STATUS_CHANGED',
+      targetEntity: 'User',
+      targetId: user._id,
+      summary: `Deactivated account ${user.employeeId || user._id}`,
+      changes: { before: { isActive: user.isActive }, after: { isActive: false } },
+      correlationId: getCorrelationId(request),
     });
 
     return NextResponse.json({

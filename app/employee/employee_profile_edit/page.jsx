@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { signOut } from 'next-auth/react'
 import {
   Save,
   KeyRound,
@@ -114,6 +115,7 @@ export default function EmployeeProfileEditPage() {
       if (photoFile) {
         payload.append('photo', photoFile)
       }
+      payload.append('expectedProfileImage', profile?.profileImage || '/image/astuLogo.png')
 
       const res = await fetch('/api/employee/profile', {
         method: 'PUT',
@@ -157,8 +159,11 @@ export default function EmployeeProfileEditPage() {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to change password')
-      setPasswordNotice('Password updated cleanly.')
+      setPasswordNotice('Password updated cleanly. Active sessions revoked; redirecting to sign in...')
       setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' })
+      setTimeout(() => {
+        signOut({ callbackUrl: '/auth/login' })
+      }, 1500)
     } catch (err) {
       setPasswordError(err.message || 'Failed to change password')
     } finally {
@@ -226,7 +231,7 @@ export default function EmployeeProfileEditPage() {
           </p>
         </div>
         <Link
-          href="/employee/profile"
+          href={profile?.role === 'employee' ? '/employee/profile' : '/profile'}
           className="inline-flex items-center gap-2 text-sm font-semibold text-[#0ea5e9] hover:underline"
         >
           <ArrowLeft className="w-4 h-4" /> View Profile

@@ -150,6 +150,13 @@ export async function POST(request) {
       );
     }
 
+    if (leader && !seenMembers.has(String(leader))) {
+      await User.findByIdAndUpdate(
+        leader,
+        { $set: { team: newTeam._id, department }, $inc: { tokenVersion: 1 } }
+      );
+    }
+
     await recordAudit({
       actor: auth.user,
       action: 'TEAM_CREATED',

@@ -3,7 +3,7 @@ import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
 import Department from '@/models/Department';
 import Team from '@/models/Team';
-import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import { apiError, handleApiError, requireAuth, toIdString } from '@/lib/authz';
 import {
   escapeRegex,
   isValidObjectId,
@@ -260,13 +260,26 @@ export async function PUT(request) {
 
     await connectDB();
 
+    if (updates.isActive === true) {
+      const blockedSeparated = await User.find({
+        _id: { $in: employeeIds },
+        employmentStatus: { $in: ['terminated', 'retired', 'suspended'] },
+      }).select('employeeId employmentStatus');
+      if (blockedSeparated.length > 0) {
+        return apiError(
+          422,
+          `Cannot activate login account for separated employee(s): ${blockedSeparated.map((u) => u.employeeId || u._id).join(', ')}`
+        );
+      }
+    }
+
     if (updates.department !== undefined) {
       if (updates.department === null) {
         sanitizedUpdates.department = null;
       } else {
         if (!isValidObjectId(updates.department)) return apiError(400, 'Invalid department ID');
-        const deptExists = await Department.findById(updates.department).select('_id');
-        if (!deptExists) return apiError(404, 'Department not found');
+        const deptExists = await Department.findById(updates.department).select('_id isActive');
+        if (!deptExists || !deptExists.isActive) return apiError(404, 'Department not found or inactive');
         sanitizedUpdates.department = updates.department;
       }
     }
@@ -276,8 +289,11 @@ export async function PUT(request) {
         sanitizedUpdates.team = null;
       } else {
         if (!isValidObjectId(updates.team)) return apiError(400, 'Invalid team ID');
-        const teamExists = await Team.findById(updates.team).select('_id');
-        if (!teamExists) return apiError(404, 'Team not found');
+        const teamExists = await Team.findById(updates.team).select('_id isActive department');
+        if (!teamExists || !teamExists.isActive) return apiError(404, 'Team not found or inactive');
+        if (updates.department && toIdString(teamExists.department) !== String(updates.department)) {
+          return apiError(422, 'Team does not belong to the specified department');
+        }
         sanitizedUpdates.team = updates.team;
       }
     }

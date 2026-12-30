@@ -3,7 +3,9 @@ import connectDB from '@/lib/mongodb';
 import User from '@/models/User';
 import Department from '@/models/Department';
 import Team from '@/models/Team';
-import { apiError, handleApiError, requireAuth } from '@/lib/authz';
+import EmploymentAssignment from '@/models/EmploymentAssignment';
+import { apiError, handleApiError, requireAuth, toIdString } from '@/lib/authz';
+import { getCorrelationId, recordAudit } from '@/lib/audit';
 import {
   getDefaultPermissionsForRole,
   isValidEmail,
@@ -129,14 +131,17 @@ export async function POST(request) {
 
     if (department) {
       if (!isValidObjectId(department)) return apiError(400, 'Invalid department ID');
-      const deptExists = await Department.findById(department).select('_id');
-      if (!deptExists) return apiError(400, 'Department not found');
+      const deptExists = await Department.findById(department).select('_id isActive');
+      if (!deptExists || !deptExists.isActive) return apiError(404, 'Department not found or inactive');
     }
 
     if (team) {
       if (!isValidObjectId(team)) return apiError(400, 'Invalid team ID');
-      const teamExists = await Team.findById(team).select('_id');
-      if (!teamExists) return apiError(400, 'Team not found');
+      const teamExists = await Team.findById(team).select('_id isActive department');
+      if (!teamExists || !teamExists.isActive) return apiError(404, 'Team not found or inactive');
+      if (department && toIdString(teamExists.department) !== String(department)) {
+        return apiError(422, 'Team does not belong to the specified department');
+      }
     }
 
     const isActiveFlag = typeof body?.isActive === 'boolean' ? body.isActive : true;
@@ -164,10 +169,31 @@ export async function POST(request) {
 
     if (department) {
       await Department.findByIdAndUpdate(department, { $addToSet: { employees: user._id } });
+      await EmploymentAssignment.create({
+        employee: user._id,
+        department,
+        team: team || null,
+        position: position || '',
+        changeType: 'initial',
+        effectiveDate: new Date(),
+        isCurrent: true,
+        reason: 'Initial user creation assignment',
+        changedBy: auth.user._id,
+      });
     }
     if (team) {
       await Team.findByIdAndUpdate(team, { $addToSet: { members: user._id } });
     }
+
+    await recordAudit({
+      actor: auth.user,
+      action: 'USER_CREATED',
+      targetEntity: 'User',
+      targetId: user._id,
+      summary: `Admin created user ${user.employeeId || user._id} (${user.role})`,
+      changes: { employeeId: user.employeeId, role: user.role, department: department || null, team: team || null },
+      correlationId: getCorrelationId(request),
+    });
 
     const userResponse = user.toObject();
     delete userResponse.password;

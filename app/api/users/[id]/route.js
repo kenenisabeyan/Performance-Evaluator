@@ -3,7 +3,8 @@ import connectDB, { withTransaction } from '@/lib/mongodb';
 import User from '@/models/User';
 import Department from '@/models/Department';
 import Team from '@/models/Team';
-import { apiError, assertSelfOrRoles, handleApiError, requireAuth } from '@/lib/authz';
+import EmploymentAssignment from '@/models/EmploymentAssignment';
+import { apiError, assertSelfOrRoles, handleApiError, requireAuth, toIdString } from '@/lib/authz';
 import { getCorrelationId, recordAudit } from '@/lib/audit';
 import { retireProfileAssetInTransaction, sweepMediaAssets } from '@/lib/upload';
 import {
@@ -130,20 +131,26 @@ export async function PUT(request, { params }) {
         updateData.department = null;
       } else {
         if (!isValidObjectId(body.department)) return apiError(400, 'Invalid department ID');
-        const deptExists = await Department.findById(body.department).select('_id');
-        if (!deptExists) return apiError(404, 'Department not found');
+        const deptExists = await Department.findById(body.department).select('_id isActive');
+        if (!deptExists || !deptExists.isActive) return apiError(404, 'Department not found or inactive');
         updateData.department = body.department;
       }
       shouldBumpTokenVersion = true;
     }
+
+    const resultingDepartmentId =
+      updateData.department !== undefined ? updateData.department : toIdString(targetUser.department);
 
     if (body.team !== undefined) {
       if (body.team === null || body.team === '') {
         updateData.team = null;
       } else {
         if (!isValidObjectId(body.team)) return apiError(400, 'Invalid team ID');
-        const teamExists = await Team.findById(body.team).select('_id');
-        if (!teamExists) return apiError(404, 'Team not found');
+        const teamExists = await Team.findById(body.team).select('_id isActive department');
+        if (!teamExists || !teamExists.isActive) return apiError(404, 'Team not found or inactive');
+        if (resultingDepartmentId && toIdString(teamExists.department) !== String(resultingDepartmentId)) {
+          return apiError(422, 'Team does not belong to the employee department');
+        }
         updateData.team = body.team;
       }
       shouldBumpTokenVersion = true;
@@ -180,6 +187,10 @@ export async function PUT(request, { params }) {
       }
       if (id === auth.user._id.toString() && body.isActive === false) {
         return apiError(400, 'Cannot deactivate your own account');
+      }
+      const resultingEmpStatus = body.employmentStatus !== undefined ? body.employmentStatus : targetUser.employmentStatus;
+      if (body.isActive && ['terminated', 'retired', 'suspended'].includes(resultingEmpStatus)) {
+        return apiError(422, `Cannot activate login account while employmentStatus is "${resultingEmpStatus}"`);
       }
       updateData.isActive = body.isActive;
       if (body.isActive && targetUser.approvalStatus === 'pending') {
@@ -222,7 +233,14 @@ export async function PUT(request, { params }) {
       if (!VALID_EMPLOYMENT_STATUSES.includes(body.employmentStatus)) {
         return apiError(422, 'Invalid employmentStatus');
       }
+      if (id === auth.user._id.toString() && ['terminated', 'retired', 'suspended', 'inactive'].includes(body.employmentStatus)) {
+        return apiError(400, 'Cannot suspend or terminate your own active administrator session');
+      }
       updateData.employmentStatus = body.employmentStatus;
+      if (['terminated', 'retired', 'suspended', 'inactive'].includes(body.employmentStatus)) {
+        updateData.isActive = false;
+        shouldBumpTokenVersion = true;
+      }
     }
 
     if (shouldBumpTokenVersion) {
@@ -234,6 +252,48 @@ export async function PUT(request, { params }) {
       { $set: updateData },
       { new: true, runValidators: true }
     ).select('-password');
+
+    const prevDeptStr = toIdString(targetUser.department);
+    const nextDeptStr = toIdString(updatedUser.department);
+    const prevTeamStr = toIdString(targetUser.team);
+    const nextTeamStr = toIdString(updatedUser.team);
+
+    if (prevDeptStr !== nextDeptStr) {
+      if (prevDeptStr) {
+        await Department.findByIdAndUpdate(prevDeptStr, { $pull: { employees: updatedUser._id } });
+      }
+      if (nextDeptStr) {
+        await Department.findByIdAndUpdate(nextDeptStr, { $addToSet: { employees: updatedUser._id } });
+      }
+    }
+    if (prevTeamStr !== nextTeamStr) {
+      if (prevTeamStr) {
+        await Team.findByIdAndUpdate(prevTeamStr, { $pull: { members: updatedUser._id } });
+      }
+      if (nextTeamStr) {
+        await Team.findByIdAndUpdate(nextTeamStr, { $addToSet: { members: updatedUser._id } });
+      }
+    }
+    if ((prevDeptStr !== nextDeptStr || prevTeamStr !== nextTeamStr) && nextDeptStr) {
+      await EmploymentAssignment.findOneAndUpdate(
+        { employee: updatedUser._id, isCurrent: true },
+        { $set: { isCurrent: false, endDate: new Date() } }
+      );
+      await EmploymentAssignment.create({
+        employee: updatedUser._id,
+        department: nextDeptStr,
+        team: nextTeamStr || null,
+        position: updatedUser.position || '',
+        supervisor: updatedUser.supervisor || null,
+        employeeCategory: updatedUser.employeeCategory,
+        employmentType: updatedUser.employmentType,
+        changeType: prevDeptStr !== nextDeptStr ? 'department_transfer' : 'team_change',
+        effectiveDate: new Date(),
+        isCurrent: true,
+        reason: 'Updated via admin user management',
+        changedBy: auth.user._id,
+      });
+    }
 
     await recordAudit({
       actor: auth.user,

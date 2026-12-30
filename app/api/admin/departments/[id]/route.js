@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/mongodb';
 import Department from '@/models/Department';
+import Team from '@/models/Team';
 import User from '@/models/User';
 import { apiError, handleApiError, requireAuth, toIdString } from '@/lib/authz';
 import { getCorrelationId, recordAudit } from '@/lib/audit';
@@ -102,6 +103,9 @@ export async function PUT(request, { params }) {
       if (!parentDoc) {
         return apiError(404, 'Parent organizational unit not found');
       }
+      if (!parentDoc.isActive) {
+        return apiError(422, 'Cannot assign an inactive organizational unit as parent');
+      }
       const parentAncestors = (parentDoc.ancestors || []).map((a) => a.toString());
       if (parentAncestors.includes(id)) {
         return apiError(422, 'Circular organizational hierarchy detected');
@@ -133,7 +137,28 @@ export async function PUT(request, { params }) {
     if (unitType !== undefined) department.unitType = unitType;
     if (parentUnit !== undefined) department.parentUnit = parentUnit || null;
     if (manager !== undefined) department.manager = manager || null;
-    if (typeof isActive === 'boolean') department.isActive = isActive;
+    if (typeof isActive === 'boolean') {
+      if (isActive === false && department.isActive !== false) {
+        const [activeEmpCount, activeChildrenCount, activeTeamsCount] = await Promise.all([
+          User.countDocuments({ department: id, isActive: true }),
+          Department.countDocuments({ parentUnit: id, isActive: true }),
+          Team.countDocuments({ department: id, isActive: true }),
+        ]);
+        if (activeEmpCount > 0) {
+          return apiError(400, `Cannot deactivate department. It has ${activeEmpCount} active employee(s) assigned.`);
+        }
+        if (activeChildrenCount > 0) {
+          return apiError(400, `Cannot deactivate organizational unit with ${activeChildrenCount} active child unit(s).`);
+        }
+        if (activeTeamsCount > 0) {
+          return apiError(400, `Cannot deactivate organizational unit with ${activeTeamsCount} active team(s).`);
+        }
+        department.effectiveTo = new Date();
+      } else if (isActive === true && department.isActive === false) {
+        department.effectiveTo = null;
+      }
+      department.isActive = isActive;
+    }
 
     await department.save();
 
@@ -216,6 +241,11 @@ export async function DELETE(request, { params }) {
     const activeChildrenCount = await Department.countDocuments({ parentUnit: id, isActive: true });
     if (activeChildrenCount > 0) {
       return apiError(400, `Cannot deactivate organizational unit with ${activeChildrenCount} active child unit(s).`);
+    }
+
+    const activeTeamsCount = await Team.countDocuments({ department: id, isActive: true });
+    if (activeTeamsCount > 0) {
+      return apiError(400, `Cannot deactivate organizational unit with ${activeTeamsCount} active team(s).`);
     }
 
     await Department.findByIdAndUpdate(id, {
