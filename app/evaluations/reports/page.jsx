@@ -543,7 +543,7 @@ export default function EvaluationReportsPage() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {orgData.unitSummaries.map((u) => (
-                        <tr key={u.departmentId}>
+                        <tr key={u.departmentId || u.departmentName}>
                           <td className="py-2.5 pr-4 font-medium text-slate-900">{u.departmentName}</td>
                           <td className="py-2.5 pr-4">{u.completion?.total || 0}</td>
                           <td className="py-2.5 pr-4">{u.finalizedCount}</td>

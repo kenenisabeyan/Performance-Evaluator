@@ -17,6 +17,7 @@ import {
   Layers,
   FileClock,
   ClipboardCheck,
+  Bell,
   LogOut,
 } from 'lucide-react'
 
@@ -129,6 +130,9 @@ export default function AdminLayout({ children }) {
                 </Link>
                 <Link href="/evaluations/admin" className="flex items-center gap-3 px-4 py-2.5 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
                   <ClipboardCheck className="w-5 h-5" /> Evaluation Hub
+                </Link>
+                <Link href="/evaluations/inbox" className="flex items-center gap-3 px-4 py-2.5 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
+                  <Bell className="w-5 h-5" /> Action Inbox
                 </Link>
                 <Link href="/admin/audit-logs" className="flex items-center gap-3 px-4 py-2.5 rounded-xl text-gray-600 hover:bg-[#f0f4f8] hover:text-[#3b41c5] transition-all font-semibold text-sm">
                   <FileClock className="w-5 h-5" /> Audit Logs

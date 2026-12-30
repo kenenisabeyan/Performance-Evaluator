@@ -660,4 +660,32 @@ describe('Phase 04E: Multilingual PDFKit, Formula-Safe CSV & Analytics Governanc
     assert.ok(admBody.data.evaluationMetrics);
     assert.equal(typeof admBody.data.evaluationMetrics.totalAssignments, 'number');
   });
+
+  it('6. Delegated team-leader sees led-team & managed-unit employee transcripts while unrelated staff stay 403', async () => {
+    const teamLeader = await User.create({
+      firstName: 'Hanna',
+      lastName: 'Leader',
+      email: 'hanna.tl.rep@astu.edu.et',
+      password: 'Password123',
+      role: 'team-leader',
+      department: deptA._id,
+      employeeId: 'ASTU-TL-91',
+      isActive: true,
+      approvalStatus: 'approved',
+    });
+    await Team.findByIdAndUpdate(teamA._id, { leader: teamLeader._id });
+
+    setSessionFor(teamLeader);
+    const scopedRes = await empSummaryGet(
+      new Request(`http://localhost/api/reports/evaluations/employee/${employeeUser._id}`),
+      { params: Promise.resolve({ id: employeeUser._id.toString() }) }
+    );
+    assert.equal(scopedRes.status, 200);
+
+    const unrelatedRes = await empSummaryGet(
+      new Request(`http://localhost/api/reports/evaluations/employee/${unrelatedManagerUser._id}`),
+      { params: Promise.resolve({ id: unrelatedManagerUser._id.toString() }) }
+    );
+    assert.equal(unrelatedRes.status, 403);
+  });
 });

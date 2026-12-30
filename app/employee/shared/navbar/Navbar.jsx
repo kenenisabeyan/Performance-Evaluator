@@ -13,8 +13,9 @@ export default function Navbar() {
 
   const navLinks = [
     { name: 'Home', href: '/employee/employee-dashboard' },
+    { name: 'Evaluation Hub', href: '/evaluations' },
+    { name: 'Action Inbox', href: '/evaluations/inbox' },
     { name: 'My Result', href: '/employee/employee-result' },
-
   ]
 
   return (
@@ -32,7 +33,7 @@ export default function Navbar() {
               alt="ASTU"
             />
             <span className="text-xl md:text-2xl font-bold tracking-wide drop-shadow-sm">
-              Employer Dashboard
+              Employee Dashboard
             </span>
           </Link>
         </div>

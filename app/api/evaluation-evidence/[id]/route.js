@@ -172,6 +172,11 @@ export async function DELETE(request, { params }) {
     evidence.deletedAt = new Date();
     await evidence.save();
 
+    // Remove the unreferenced private binary so deleted draft uploads are not stranded
+    await getEvidenceStorageProvider(evidence.storageProvider)
+      .deleteObject({ storageKey: evidence.storageKey })
+      .catch(() => {});
+
     await recordAudit({
       actor: auth.user,
       action: 'EVALUATION_EVIDENCE_DELETED',

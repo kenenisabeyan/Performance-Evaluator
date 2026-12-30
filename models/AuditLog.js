@@ -50,7 +50,8 @@ export const AUDIT_ACTIONS = [
   'EVALUATION_LEGACY_REMEDIATED',
 ];
 
-const SENSITIVE_KEY_PATTERN = /password|token|secret|hash|dateOfBirth|dob|emergencyContact/i;
+const SENSITIVE_KEY_PATTERN =
+  /password|token|secret|hash|dateOfBirth|dob|emergencyContact|resetUrl|cookie|apiKey|privateKey/i;
 
 function stripSensitive(value, depth = 0) {
   if (depth > 4 || value === null || value === undefined) return value;

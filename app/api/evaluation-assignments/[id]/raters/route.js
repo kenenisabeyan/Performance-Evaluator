@@ -13,7 +13,10 @@ import {
 import { recordAudit, getCorrelationId } from '@/lib/audit';
 import { isValidObjectId } from '@/lib/validation';
 import { sanitizeAuditContext, redactAssignmentForActor } from '@/lib/evaluation/privacy';
-import { dispatchNotifications } from '@/lib/notifications/dispatcher';
+import {
+  dispatchNotifications,
+  flushQueuedNotificationEmails,
+} from '@/lib/notifications/dispatcher';
 
 function computeOverallStatusFromRaters(templateSnapshot, raters = [], currentStatus = 'pending') {
   const components = (templateSnapshot?.components || []).filter(
@@ -189,7 +192,9 @@ export async function PUT(request, { params }) {
       assignment.overallStatus
     );
 
+    let queuedNotifications = [];
     const saved = await withTransaction(async (session) => {
+      queuedNotifications = [];
       const updated = await EvaluationAssignment.findOneAndUpdate(
         {
           _id: assignment._id,
@@ -227,7 +232,7 @@ export async function PUT(request, { params }) {
       });
 
       if (addedEvaluatorIds.length > 0) {
-        await dispatchNotifications(
+        queuedNotifications = await dispatchNotifications(
           addedEvaluatorIds.map((recipient) => ({
             recipient,
             type: 'assignment_enrolled',
@@ -248,6 +253,7 @@ export async function PUT(request, { params }) {
       return apiError(409, 'Assignment lockVersion conflict; refresh and retry');
     }
 
+    await flushQueuedNotificationEmails(queuedNotifications);
     return NextResponse.json(
       redactAssignmentForActor(saved, auth.user, saved.cycle?.visibilityPolicy || {})
     );

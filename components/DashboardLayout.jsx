@@ -16,7 +16,9 @@ import {
   BarChart,
   LogOut,
   UserCog,
-  ClipboardCheck
+  ClipboardCheck,
+  Bell,
+  FileSpreadsheet,
 } from "lucide-react";
 
 export default function DashboardLayout({ children }) {
@@ -37,6 +39,8 @@ export default function DashboardLayout({ children }) {
     { name: "Edit Profile", href: "/employee/employee_profile_edit", icon: UserCog },
     { name: "Dashboard", href: "/employee/employee-dashboard", icon: Home },
     { name: "Evaluation Workspace", href: "/evaluations", icon: ClipboardCheck },
+    { name: "Action Inbox", href: "/evaluations/inbox", icon: Bell },
+    { name: "Transcripts & Exports", href: "/evaluations/reports", icon: FileSpreadsheet },
     { name: "Self Evaluation", href: "/employee/self-evaluation-form", icon: FileText },
     { name: "Peer Evaluation", href: "/employee/peer-evaluation", icon: Users },
     { name: "Evaluation Results", href: "/employee/employee-result", icon: BarChart },

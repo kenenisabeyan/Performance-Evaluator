@@ -325,7 +325,13 @@ async function handleExport(request, paramsObj) {
         emptyText: 'No assignment records found.',
       },
     ],
-    notes: [policyDisclosures.statisticalNote, policyDisclosures.bandsNote],
+    notes: [
+      policyDisclosures.statisticalNote,
+      policyDisclosures.bandsNote,
+      ...(allRowsForExport.length > 100
+        ? [`Showing first 100 of ${allRowsForExport.length} records in PDF summary; download CSV export for the complete dataset.`]
+        : []),
+    ],
     correlationId,
   });
 

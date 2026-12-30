@@ -26,7 +26,9 @@ const { default: EvaluationEvidence } = await import('@/models/EvaluationEvidenc
 const { default: EvaluationAssignment } = await import('@/models/EvaluationAssignment');
 const { default: EvaluationCycle } = await import('@/models/EvaluationCycle');
 const { filterAndRedactEvidenceForActor } = await import('@/lib/evaluation/privacy');
-const { GET: evidenceDownloadGet } = await import('@/app/api/evaluation-evidence/[id]/route');
+const { GET: evidenceDownloadGet, DELETE: evidenceDelete } = await import(
+  '@/app/api/evaluation-evidence/[id]/route'
+);
 
 const { S3ObjectStorageAdapter, getS3ConfigStatus, buildSignedS3Request } = await import(
   '@/lib/storage/s3ObjectStorage'
@@ -42,7 +44,9 @@ const {
   sendTransactionalEmail,
   sendPasswordResetEmail,
 } = await import('@/lib/notifications/emailAdapter');
-const { createNotification } = await import('@/lib/notifications/dispatcher');
+const { createNotification, flushQueuedNotificationEmails } = await import(
+  '@/lib/notifications/dispatcher'
+);
 const {
   checkDistributedRateLimit,
   extractTrustedClientIp,
@@ -1135,6 +1139,134 @@ describe('Phase 04E: Infrastructure Adapters, Rate Limiting, Security Headers & 
       else process.env.EVIDENCE_AV_WEBHOOK_URL = origWebhookUrl;
       if (origAvTimeout === undefined) delete process.env.EVIDENCE_AV_TIMEOUT_MS;
       else process.env.EVIDENCE_AV_TIMEOUT_MS = origAvTimeout;
+      fs.rmSync(evTempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+  });
+
+  it('10. Evidence DELETE cleans private binary blob, flushQueuedNotificationEmails handles SMTP failure non-fatally, and AuditLog strips apiKey/resetUrl/privateKey', async () => {
+    const evTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'astu-p4e-del-'));
+    const origLocalDir = process.env.EVIDENCE_LOCAL_DIR;
+    const origAvMode = process.env.EVIDENCE_AV_MODE;
+    const origEmail = process.env.ENABLE_EMAIL_DELIVERY;
+    const origHost = process.env.SMTP_HOST;
+    const origPort = process.env.SMTP_PORT;
+    const origFrom = process.env.SMTP_FROM;
+    const origTimeout = process.env.SMTP_TIMEOUT_MS;
+    process.env.EVIDENCE_LOCAL_DIR = evTempDir;
+    process.env.EVIDENCE_AV_MODE = 'unconfigured_dev_stub';
+
+    try {
+      const cycle = await EvaluationCycle.create({
+        code: `CYC-DEL-${Date.now()}`,
+        name: 'Evidence Deletion Cleanup Cycle',
+        cycleType: 'semester',
+        periodStart: new Date('2026-01-01T00:00:00.000Z'),
+        periodEnd: new Date('2026-06-30T23:59:59.000Z'),
+        status: 'active',
+        isActive: true,
+        createdBy: activeUser._id,
+      });
+      const assignment = await EvaluationAssignment.create({
+        cycle: cycle._id,
+        evaluatee: activeUser._id,
+        template: new mongoose.Types.ObjectId(),
+        templateVersion: 1,
+        orgSnapshot: { department: new mongoose.Types.ObjectId() },
+        templateSnapshot: {},
+        schemaVersion: 2,
+      });
+
+      globalThis.__TEST_SESSION__ = {
+        user: {
+          id: activeUser._id.toString(),
+          role: activeUser.role,
+          email: activeUser.email,
+          tokenVersion: activeUser.tokenVersion ?? 0,
+        },
+      };
+
+      const form = new FormData();
+      form.append('assignmentId', assignment._id.toString());
+      form.append('criterionKey', 'c1');
+      form.append('file', new File([Buffer.from('%PDF-1.4\n%%EOF')], 'draft-ev.pdf', { type: 'application/pdf' }));
+      const upRes = await evidenceUploadPost(
+        new Request('http://localhost/api/evaluation-evidence', { method: 'POST', body: form })
+      );
+      assert.equal(upRes.status, 201);
+      const uploaded = await upRes.json();
+
+      const evRecordBefore = await EvaluationEvidence.findById(uploaded._id).lean();
+      assert.ok(fs.existsSync(path.join(evTempDir, evRecordBefore.storageKey)));
+
+      const delRes = await evidenceDelete(
+        new Request(`http://localhost/api/evaluation-evidence/${uploaded._id}`, { method: 'DELETE' }),
+        { params: Promise.resolve({ id: uploaded._id.toString() }) }
+      );
+      assert.equal(delRes.status, 200);
+      assert.equal(
+        fs.existsSync(path.join(evTempDir, evRecordBefore.storageKey)),
+        false,
+        'Deleting draft evidence must remove orphaned private storage binary'
+      );
+
+      // Post-tx queued email flushing against dead SMTP fails safely without throwing and records emailStatus='failed'
+      process.env.ENABLE_EMAIL_DELIVERY = 'true';
+      process.env.SMTP_HOST = '127.0.0.1';
+      process.env.SMTP_PORT = '1';
+      process.env.SMTP_FROM = 'noreply@astu.edu.et';
+      process.env.SMTP_TIMEOUT_MS = '1000';
+
+      const queuedNotif = await Notification.create({
+        recipient: activeUser._id,
+        type: 'eval_finalized',
+        title: 'Post-TX Flush Test',
+        message: 'Testing transactional queue flush',
+        deliveryChannels: { inApp: true, emailStatus: 'queued' },
+      });
+      await flushQueuedNotificationEmails([queuedNotif]);
+      const refreshedNotif = await Notification.findById(queuedNotif._id).lean();
+      assert.equal(refreshedNotif.deliveryChannels.emailStatus, 'failed');
+
+      // AuditLog strips resetUrl, cookie, apiKey, privateKey automatically on save
+      const auditDoc = await AuditLog.create({
+        actor: activeUser._id,
+        actorRole: activeUser.role,
+        action: 'EVALUATION_REPORT_EXPORTED',
+        targetEntity: 'User',
+        targetId: activeUser._id,
+        summary: 'Sanitization test',
+        changes: {
+          after: {
+            safeField: 'visible',
+            apiKey: 'secret-key',
+            resetUrl: 'https://epms.local/reset?token=xyz',
+            privateKey: '---BEGIN PRIVATE KEY---',
+            cookie: 'session=abc',
+          },
+        },
+      });
+      const persistedAudit = await AuditLog.findById(auditDoc._id).lean();
+      assert.equal(persistedAudit.changes.after.safeField, 'visible');
+      assert.equal(persistedAudit.changes.after.apiKey, undefined);
+      assert.equal(persistedAudit.changes.after.resetUrl, undefined);
+      assert.equal(persistedAudit.changes.after.privateKey, undefined);
+      assert.equal(persistedAudit.changes.after.cookie, undefined);
+    } finally {
+      globalThis.__TEST_SESSION__ = null;
+      if (origLocalDir === undefined) delete process.env.EVIDENCE_LOCAL_DIR;
+      else process.env.EVIDENCE_LOCAL_DIR = origLocalDir;
+      if (origAvMode === undefined) delete process.env.EVIDENCE_AV_MODE;
+      else process.env.EVIDENCE_AV_MODE = origAvMode;
+      if (origEmail === undefined) delete process.env.ENABLE_EMAIL_DELIVERY;
+      else process.env.ENABLE_EMAIL_DELIVERY = origEmail;
+      if (origHost === undefined) delete process.env.SMTP_HOST;
+      else process.env.SMTP_HOST = origHost;
+      if (origPort === undefined) delete process.env.SMTP_PORT;
+      else process.env.SMTP_PORT = origPort;
+      if (origFrom === undefined) delete process.env.SMTP_FROM;
+      else process.env.SMTP_FROM = origFrom;
+      if (origTimeout === undefined) delete process.env.SMTP_TIMEOUT_MS;
+      else process.env.SMTP_TIMEOUT_MS = origTimeout;
       fs.rmSync(evTempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
   });
