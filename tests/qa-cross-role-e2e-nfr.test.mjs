@@ -1,6 +1,9 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -62,6 +65,70 @@ function waitForPortOpen(proc, port, label, timeoutMs = 25000, getLogs = () => '
     });
     probe();
   });
+}
+
+function derLen(len) {
+  if (len < 128) return Buffer.from([len]);
+  const bytes = [];
+  let n = len;
+  while (n > 0) {
+    bytes.unshift(n & 0xff);
+    n >>= 8;
+  }
+  return Buffer.from([0x80 | bytes.length, ...bytes]);
+}
+function derTag(tag, body) {
+  const buf = Buffer.isBuffer(body) ? body : Buffer.concat(body);
+  return Buffer.concat([Buffer.from([tag]), derLen(buf.length), buf]);
+}
+function derInt(hexOrBuf) {
+  let b = Buffer.isBuffer(hexOrBuf) ? hexOrBuf : Buffer.from(hexOrBuf, 'hex');
+  if (b[0] & 0x80) b = Buffer.concat([Buffer.from([0x00]), b]);
+  return derTag(0x02, b);
+}
+function derOid(bytes) {
+  return derTag(0x06, Buffer.from(bytes));
+}
+function derUtcTime(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const s = `${String(date.getUTCFullYear()).slice(-2)}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+  return derTag(0x17, Buffer.from(s, 'ascii'));
+}
+function createEphemeralLoopbackCert() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const spkiDer = publicKey.export({ type: 'spki', format: 'der' });
+  const sha256RsaAlg = derTag(0x30, [
+    derOid([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b]),
+    Buffer.from([0x05, 0x00]),
+  ]);
+  const cnSeq = derTag(0x30, [
+    derTag(0x31, [
+      derTag(0x30, [derOid([0x55, 0x04, 0x03]), derTag(0x0c, Buffer.from('127.0.0.1', 'utf8'))]),
+    ]),
+  ]);
+  const sanExt = derTag(0x30, [
+    derOid([0x55, 0x1d, 0x11]),
+    derTag(0x04, derTag(0x30, [derTag(0x87, Buffer.from([127, 0, 0, 1])), derTag(0x82, Buffer.from('localhost', 'ascii'))])),
+  ]);
+  const now = new Date();
+  const later = new Date(now.getTime() + 24 * 3600 * 1000);
+  const tbs = derTag(0x30, [
+    derTag(0xa0, derInt('02')),
+    derInt('01'),
+    sha256RsaAlg,
+    cnSeq,
+    derTag(0x30, [derUtcTime(now), derUtcTime(later)]),
+    cnSeq,
+    spkiDer,
+    derTag(0xa3, derTag(0x30, [sanExt])),
+  ]);
+  const sig = crypto.sign('RSA-SHA256', tbs, privateKey);
+  const certDer = derTag(0x30, [tbs, sha256RsaAlg, derTag(0x03, Buffer.concat([Buffer.from([0x00]), sig]))]);
+  const b64 = certDer.toString('base64').match(/.{1,64}/g).join('\n');
+  return {
+    cert: `-----BEGIN CERTIFICATE-----\n${b64}\n-----END CERTIFICATE-----\n`,
+    key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+  };
 }
 
 function makeJsonReq(url, method, body) {
@@ -258,7 +325,7 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
       employmentStatus: 'active',
     });
 
-    const teamLeader = await User.create({
+    let teamLeader = await User.create({
       firstName: 'Beka',
       lastName: 'Lemma',
       email: 'leader.e2e@astu.edu.et',
@@ -272,7 +339,7 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
       employmentStatus: 'active',
     });
 
-    const peerUser = await User.create({
+    let peerUser = await User.create({
       firstName: 'Kalkidan',
       lastName: 'Tadesse',
       email: 'peer.e2e@astu.edu.et',
@@ -329,8 +396,8 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
     );
     assert.equal(teamRes.status, 201);
     const team = (await teamRes.json()).team;
-    teamLeader.team = team._id;
-    peerUser.team = team._id;
+    teamLeader = await User.findById(teamLeader._id);
+    peerUser = await User.findById(peerUser._id);
 
     // Step 2: Employee registers (escalation attempt rejected 403) -> valid employee registers -> Admin approves -> assigns to Dept & Team
     const blockedEscRes = await registerPost(
@@ -528,10 +595,7 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
       }),
       { params: Promise.resolve({ id: assign._id.toString() }) }
     );
-    if (raterRes.status !== 200) {
-      const dbLdr = await User.findById(teamLeader._id).lean();
-      assert.fail(`Expected putRaters 200, got ${raterRes.status}: ${await raterRes.clone().text()} | dbLeader=${JSON.stringify({ isActive: dbLdr?.isActive, approvalStatus: dbLdr?.approvalStatus, employmentStatus: dbLdr?.employmentStatus, tokenVersion: dbLdr?.tokenVersion, role: dbLdr?.role })}`);
-    }
+    assert.equal(raterRes.status, 200);
     assign = await raterRes.json();
 
     // Custom Goal: Employee submits, Team Leader approves
@@ -1122,21 +1186,96 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
       });
 
       const appPort = await allocateFreePort(3260);
+      const proxyPort = await allocateFreePort(3310);
+      const redisPort = await allocateFreePort(3360);
+      const tlsCreds = createEphemeralLoopbackCert();
+      const caFile = path.join(tempEvDir, 'qa-local-ca.pem');
+      fs.writeFileSync(caFile, tlsCreds.cert);
+
+      // Ephemeral loopback Upstash-compatible HTTPS stub so Redis strict rate-limiting executes locally with zero network
+      const redisStub = https.createServer(tlsCreds, (req, res) => {
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          let payload = null;
+          try {
+            payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          } catch {
+            payload = null;
+          }
+          res.writeHead(200, { 'content-type': 'application/json' });
+          if (req.url?.includes('/pipeline') && Array.isArray(payload)) {
+            res.end(JSON.stringify(payload.map(() => ({ result: 1 }))));
+          } else {
+            res.end(JSON.stringify({ result: [1, 1, 900] }));
+          }
+        });
+      });
+      await new Promise((resolve) => redisStub.listen(redisPort, '127.0.0.1', resolve));
+
+      const httpsProxy = https.createServer(tlsCreds, (req, res) => {
+        const proxyReq = http.request(
+          {
+            hostname: '127.0.0.1',
+            port: appPort,
+            path: req.url,
+            method: req.method,
+            headers: {
+              ...req.headers,
+              host: `127.0.0.1:${proxyPort}`,
+              'x-forwarded-proto': 'https',
+              'x-forwarded-host': `127.0.0.1:${proxyPort}`,
+              'x-forwarded-for': '127.0.0.1',
+            },
+          },
+          (proxyRes) => {
+            res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+            proxyRes.pipe(res, { end: true });
+          }
+        );
+        proxyReq.on('error', () => {
+          if (!res.headersSent) res.writeHead(502);
+          res.end('Bad Gateway');
+        });
+        req.pipe(proxyReq, { end: true });
+      });
+      await new Promise((resolve) => httpsProxy.listen(proxyPort, '127.0.0.1', resolve));
+
       const nextSecret = 'QaE2eBrowserTestSecret_Minimum32Chars!!';
       const nextProc = spawn(
         process.execPath,
-        [path.join(process.cwd(), 'node_modules', 'next', 'dist', 'bin', 'next'), 'start', '-H', '127.0.0.1', '-p', String(appPort)],
+        [path.join(process.cwd(), 'scripts', 'start-enforced.mjs'), '--target=staging', '-p', String(appPort)],
         {
           cwd: process.cwd(),
           env: {
-            ...process.env,
+            PATH: process.env.PATH,
             NODE_ENV: 'production',
+            NODE_EXTRA_CA_CERTS: caFile,
+            STAGING_DEPLOYMENT_AUTHORIZED: 'true',
+            STAGING_AUTHORIZATION_REF: 'AUTH-QA-E2E-LOCAL-2026',
+            STAGING_MONGODB_URI: TEST_URI,
             MONGODB_URI: TEST_URI,
             NEXTAUTH_SECRET: nextSecret,
-            NEXTAUTH_URL: `http://127.0.0.1:${appPort}`,
-            EVIDENCE_STORAGE_PROVIDER: 'local_private',
-            EVIDENCE_AV_MODE: 'unconfigured_dev_stub',
-            EVIDENCE_AV_ALLOW_BYPASS: 'true',
+            NEXTAUTH_URL: `https://127.0.0.1:${proxyPort}`,
+            HEALTH_CHECK_TOKEN: 'QaE2eHealthCheckToken_24CharsMin!!',
+            TRUST_PROXY: 'true',
+            TRUSTED_PROXY_COUNT: '1',
+            ENABLE_HSTS: 'false',
+            EVIDENCE_STORAGE_PROVIDER: 'object_storage',
+            PROFILE_STORAGE_PROVIDER: 'object_storage',
+            S3_ENDPOINT: 'https://s3.internal.astu.edu.et/minio/staging',
+            S3_REGION: 'us-east-1',
+            S3_BUCKET: 'astu-epms-staging-private',
+            S3_ACCESS_KEY_ID: 'AKIAQAE2ESTAGING',
+            S3_SECRET_ACCESS_KEY: 'SuperSecretQaE2eS3KeyValueMinimum!!',
+            EVIDENCE_AV_MODE: 'clamav_tcp',
+            CLAMAV_HOST: '10.20.30.50',
+            CLAMAV_PORT: '3310',
+            REDIS_REST_URL: `https://localhost:${redisPort}`,
+            REDIS_REST_TOKEN: 'QaE2eRedisToken_24CharsMinimum!!',
+            REDIS_STRICT_MODE: 'true',
+            REDIS_ATOMIC_MODE: 'lua_eval',
+            ENABLE_EMAIL_DELIVERY: 'false',
           },
           stdio: ['ignore', 'pipe', 'pipe'],
           windowsHide: true,
@@ -1156,7 +1295,7 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
         if (nextProc.exitCode !== null) {
           throw new Error(`next-ui-e2e exited immediately after listening with code ${nextProc.exitCode}. Logs:\n${nextLogs}`);
         }
-        const baseUrl = `http://127.0.0.1:${appPort}`;
+        const baseUrl = `https://127.0.0.1:${proxyPort}`;
 
         browser = await chromium.launch({
           executablePath: CHROME_PATH,
@@ -1167,7 +1306,7 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
 
         const pageErrors = [];
         const server5xx = [];
-        const ctxEmp = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const ctxEmp = await browser.newContext({ viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true });
         const page = await ctxEmp.newPage();
         page.on('pageerror', (err) => pageErrors.push(err.message));
         page.on('response', (res) => {
@@ -1213,13 +1352,23 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
           },
           secret: nextSecret,
         });
-        const ctxAdm = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const ctxAdm = await browser.newContext({ viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true });
         await ctxAdm.addCookies([
+          {
+            name: '__Secure-next-auth.session-token',
+            value: adminCookie,
+            domain: '127.0.0.1',
+            path: '/',
+            secure: true,
+            httpOnly: true,
+            sameSite: 'Lax',
+          },
           {
             name: 'next-auth.session-token',
             value: adminCookie,
             domain: '127.0.0.1',
             path: '/',
+            secure: true,
             httpOnly: true,
             sameSite: 'Lax',
           },
@@ -1247,6 +1396,8 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
           nextProc.kill('SIGTERM');
           await new Promise((r) => setTimeout(r, 600));
         }
+        await new Promise((resolve) => httpsProxy.close(resolve));
+        await new Promise((resolve) => redisStub.close(resolve));
       }
     }
   );
