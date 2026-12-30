@@ -59,7 +59,8 @@ describe('Order 03: Dependency Compatibility, Reliability & Observability Harden
     const ci = fs.readFileSync(ciPath, 'utf8');
     assert.equal(ci.includes('npm ci --ignore-scripts'), true);
     assert.equal(ci.includes('npm audit --omit=dev'), true);
-    assert.equal(ci.includes('aquasecurity/trivy-action'), true);
+    assert.equal(ci.includes('aquasecurity/trivy-action@v0.36.0'), true);
+    assert.equal(/aquasecurity\/trivy-action@0\.\d+\.\d+/.test(ci), false);
     assert.equal(ci.includes('severity: CRITICAL,HIGH'), true);
   });
 

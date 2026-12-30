@@ -184,19 +184,17 @@ jobs:
           done
 
       - name: Generate Trivy OCI vulnerability and secret scan report (JSON)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: astu-epms:${{ github.sha }}
           scanners: vuln,secret
           format: json
           output: dist/release/trivy-image-report.json
           exit-code: "0"
-          ignore-unfixed: true
           vuln-type: os,library
-          severity: CRITICAL,HIGH
 
       - name: Trivy OCI image vulnerability and secret scan gate (CRITICAL/HIGH)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: astu-epms:${{ github.sha }}
           scanners: vuln,secret
