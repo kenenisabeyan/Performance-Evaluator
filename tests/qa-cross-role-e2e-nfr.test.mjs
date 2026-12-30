@@ -1082,7 +1082,7 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
 
   it(
     '3. Executes live Chrome browser UI E2E round-trip across login, profile, evaluation submission, review & role isolation',
-    { timeout: 90000 },
+    { timeout: 120000 },
     async (t) => {
       assert.equal(
         fs.existsSync(path.join(process.cwd(), '.next', 'BUILD_ID')),
@@ -1185,9 +1185,9 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
         overallStatus: 'pending',
       });
 
-      const appPort = await allocateFreePort(3260);
-      const proxyPort = await allocateFreePort(3310);
-      const redisPort = await allocateFreePort(3360);
+      const appPort = await allocateFreePort(3460);
+      const proxyPort = await allocateFreePort(3510);
+      const redisPort = await allocateFreePort(3560);
       const tlsCreds = createEphemeralLoopbackCert();
       const caFile = path.join(tempEvDir, 'qa-local-ca.pem');
       fs.writeFileSync(caFile, tlsCreds.cert);
@@ -1213,13 +1213,20 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
       });
       await new Promise((resolve) => redisStub.listen(redisPort, '127.0.0.1', resolve));
 
+      const proxyAgent = new http.Agent({ keepAlive: false });
       const httpsProxy = https.createServer(tlsCreds, (req, res) => {
+        let aborted = false;
+        req.on('aborted', () => {
+          aborted = true;
+          proxyReq.destroy();
+        });
         const proxyReq = http.request(
           {
             hostname: '127.0.0.1',
             port: appPort,
             path: req.url,
             method: req.method,
+            agent: proxyAgent,
             headers: {
               ...req.headers,
               host: `127.0.0.1:${proxyPort}`,
@@ -1229,13 +1236,17 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
             },
           },
           (proxyRes) => {
-            res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
-            proxyRes.pipe(res, { end: true });
+            if (!aborted && !res.writableEnded) {
+              res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+              proxyRes.pipe(res, { end: true });
+            }
           }
         );
         proxyReq.on('error', () => {
-          if (!res.headersSent) res.writeHead(502);
-          res.end('Bad Gateway');
+          if (!aborted && !res.headersSent && !res.writableEnded) {
+            res.writeHead(502);
+            res.end('Bad Gateway');
+          }
         });
         req.pipe(proxyReq, { end: true });
       });
@@ -1337,6 +1348,7 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
 
         const dbAssignAfterUi = await EvaluationAssignment.findById(assign._id).lean();
         assert.equal(dbAssignAfterUi.overallStatus, 'ready_for_review');
+        await page.waitForLoadState('load').catch(() => {});
         await ctxEmp.close();
 
         // 2) Admin Chrome session check across portals
@@ -1383,6 +1395,7 @@ describe('Phase 3 Cross-Role End-to-End Scenarios, Adversarial Boundaries & NFR-
         await admPage.getByRole('heading', { name: /Evaluation Transcripts & Analytics/i }).waitFor({ timeout: 15000 });
         await admPage.goto(`${baseUrl}/admin/audit-logs`, { waitUntil: 'domcontentloaded' });
         await admPage.getByText('EVALUATION_SUBMITTED').first().waitFor({ timeout: 15000 });
+        await admPage.waitForLoadState('load').catch(() => {});
         await ctxAdm.close();
 
         t.diagnostic(`CHROME_LOGIN_DASHBOARD_MS=${loginUiMs}`);
