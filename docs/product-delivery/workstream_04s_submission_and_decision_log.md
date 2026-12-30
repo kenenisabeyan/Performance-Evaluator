@@ -1,100 +1,73 @@
-# ASTU-EPMS — Workstream 04S Submission Control & Owner Decision Log
+# ASTU-EPMS — Institutional Submission Control & Owner Decision Tracking Log
 
 **Document ID:** `ASTU-EPMS-WS04S-SUBLOG`  
-**Date Prepared:** 2026-12-23  
-**Verified Repository `HEAD`:** `0bd40a07c6aaf60d294d98763ea0180adad16e65` (`main`)  
-**Approved Application Baseline:** `6696093` (`PHASE 04E — APPROVED, OWNER ACCEPTED, AND CLOSED`)  
-**Operational Status:** **`SUBMISSION PREPARED — OWNER RESPONSE NOT PROVIDED`**
+**Date Prepared:** 2026-12-30 *(Updated from `2026-12-23` baseline)*  
+**Submission Docs Baseline:** `c4780a1b4e68a3971fbae64b9e6a4bc96ad429d5` (`main`) | **Verified App & CI Baseline:** `e48f1fa201cfd2915d5e63dca735685d48ce3949` (`9448e45470c0`, Remote CI Run `52841704422` `success`)  
+**Operational Status:** **`SUBMISSION READY — NOT SUBMITTED / WRITTEN RECEIPT PENDING / DECISIONS A–F PENDING`**
 
 ---
 
-## 1. Formal Submission Control Record (`Unchanged Until Actual Transmission`)
+## 1. Formal Submission Control Record (`Unchanged Until Actual Institutional Receipt Exists`)
 
 > [!IMPORTANT]
-> **External Action Required by Project Team:** No actual institutional delivery channel (email address, ticket system, or signed document repository) or named submitting/receiving individual exists inside the project repository. The project team must confirm the official channel and submit the hashed authorization package below. **Zero communications have been sent.**
+> **External Action Required by Coordinator:** No automated institutional email or document-management connector is available (`list_plugin_accounts`: none connected). Zero external communications have been sent, and zero institutional receipt or approval exists.
 
 | Control Field | Verified Current Value | Governance Notes |
-|---|---|---|
-| **Submission reference** | **`PENDING`** | Assigned only when transmitted through confirmed institutional channel |
-| **Submitting authority** | **`UNCONFIRMED`** | Requires named sender authorized to transmit package to `SH-08` |
-| **Receiving authority** | **`SH-08 — Project Owner`** | Individual name remains `UNASSIGNED` until formally confirmed |
-| **Submission date** | **`PENDING`** | Recorded solely from timestamped transmission/receipt proof |
-| **Delivery channel** | **`PENDING`** | External institutional channel required (email/DMS/signed memo intake) |
-| **Package commit baseline** | **`0bd40a07c6aaf60d294d98763ea0180adad16e65`** | Git `main` commit sealing the prepared Workstream 04S submission pack |
-| **Receipt evidence** | **`PENDING`** | Written acknowledgment / ticket receipt / signed return required |
-| **Owner response** | **`PENDING`** (`NOT PROVIDED`) | Evaluated strictly via [workstream_04s_owner_response_verification.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_response_verification.md) |
+| --- | --- | --- |
+| **Submission reference** | **`PENDING`** | Assign unique institutional tracking ID upon actual manual transmission |
+| **Submitting authority** | **`UNCONFIRMED`** | Requires named sender authorized to transmit package to `SH-08` / `SH-07` / `SH-01`–`06` |
+| **Receiving authorities** | **`SH-08` / `SH-07` / `SH-01`–`06`** | Individual lead names remain `UNASSIGNED` until written acceptance exists |
+| **Submission date (UTC / EAT)** | **`PENDING`** | Recorded solely from timestamped transmission/counter-stamp receipt proof |
+| **Delivery channel** | **`PENDING`** | Confirmed institutional email, DMS/memo registry, or ticketing queue |
+| **Verified package baseline** | **`c4780a1b4e68a3971fbae64b9e6a4bc96ad429d5`** | Docs commit sealing the cover letter & submission package (`app/CI`: `e48f1fa` / `52841704422`) |
+| **Written delivery receipt** | **`PENDING` (`NOT RECEIVED`)** | Required for External Response Gate 1 (never treated as authorization) |
+| **Owner decisions (`A–F`)** | **`PENDING` (`NOT PROVIDED`)** | Evaluated strictly via [workstream_04s_owner_response_verification.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_response_verification.md) |
 
-### Submission Artifact Integrity Manifest (`SHA-256` at Commit `0bd40a0`)
+### Transmittal Package Integrity Manifest (`SHA-256` at `c4780a1b4e68a3971fbae64b9e6a4bc96ad429d5`)
 
-| File | Verified `SHA-256` Digest (`0bd40a0`) | Role in Submission Pack |
-|---|---|---|
-| [workstream_04s_owner_authorization_package.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_authorization_package.md) | `FFD1F887081B2C4DDF47D032BCA5196153896F3E2936EACB96E0C4A08510B063` | Primary decision & authorization instrument submitted to `SH-08` |
-| [workstream_04s_institutional_handoff_package.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_institutional_handoff_package.md) | `D8E8DD5341521D2C7970F49524072F202A601630EDB050DE67F96B62B9EDD735` | Companion ICT (`Track B`), DBA (`Track C`), and Engineering (`Track E`) execution specs |
-| [workstream_04s_execution_report.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_execution_report.md) | `FC24CAC2F0D826E6E0AE3DAF1F1D853F8740EFDAE74F07B7754A07057E9527F1` | Readiness summary at `0bd40a0` |
-| [workstream_04s_decision_and_assignment_register.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_decision_and_assignment_register.md) | `616D25D99EF2B584CEB827E0E89FD46C002FCAD22BC693370981A458F79A2DD2` *(`6e2addf` reconciled)* | Active 25-blocker register (`SBR-E4` reconciled; `0bd40a0` base was `0193E72D...95E`) |
-
----
-
-## 2. Owner Decision Management (`NOT PROVIDED` Until Signed Written Response)
-
-### A. Staging Authorization Decision (`AUTH-04S-01` / `SBR-A1`)
-
-| Required Decision Dimension | Current Owner Response | Mandatory Requirements for Closure |
-|---|---|---|
-| **Overall Decision Classification** | **`NOT PROVIDED`** | Must resolve explicitly to `APPROVED`, `APPROVED WITH CONDITIONS`, `REJECTED`, or `RETURNED FOR AMENDMENT` |
-| **Authorized Scope** | `NOT PROVIDED` | Explicit permission to provision isolated staging (`SBR-B1`–`B9`, `SBR-C1`–`C4`) & run Workstream 04 Stages B–F against commit `6696093` |
-| **Synthetic-Only Data Boundary** | `NOT PROVIDED` | Written mandate restricting staging to synthetic non-PII users, org units, evidence, and test mailboxes |
-| **Approved Institutional Environments** | `NOT PROVIDED` | Explicit designation of staging VPC/host/cluster scope only |
-| **Permitted Database & Infrastructure Access** | `NOT PROVIDED` | Isolated staging MongoDB `7.0/8.0+` RS + private S3/AV/Redis REST/SMTP only; additive `createIndex()` per `69`-index inventory (zero blind `syncIndexes()`) |
-| **Explicit Production Exclusions** | `NOT PROVIDED` *(Mandatory Baseline Active)* | Production MongoDB Atlas (`DEC-02` / `SBR-C5`), production PII, production deployment, `G-13` institutional pilot, and `DEC-08` student evaluation remain strictly prohibited |
-| **Security & Rollback Authority** | `NOT PROVIDED` | Written ratification of halt/revoke/preserve-logs escalation authority across `SH-07` & `SH-08` |
-| **Named Responsible Leads** | `UNASSIGNED` | Written non-empty confirmation for `SH-08` Owner plus ICT, DBA, SecOps, and Engineering leads |
-| **Limitations or Expiry Conditions** | `NOT PROVIDED` | Any Owner time window, synthetic data purge cadence, or budget/infra conditions |
-
-### B. Engineering Dispositions (`WS04-003`, `WS04-004`, `WS04-005` — Do Not Pre-Select)
-
-| Defect / Blocker ID | Summary & Unresolved Choice | Available Owner Options | Current Decision |
-|---|---|---|---|
-| **`WS04-003`** (`SBR-E1`, High) | `lib/upload.js` writes profile photos (`<=2MB`) to local `public/uploads/profiles` | **Option A:** ICT mounts shared persistent POSIX volume (`SBR-B5`) — zero code change.<br>**Option B:** Authorize separate scoped PR migrating avatar storage to `S3ObjectStorageAdapter`.<br>**Option C:** Explicit staging deferral/acceptance. | **`NOT PROVIDED`** |
-| **`WS04-004`** (`SBR-E2`, Medium) | `/api/auth/register` & `/api/auth/change-password` still use in-memory `checkRateLimit` | **Option A:** Formal Owner waiver for isolated single/sticky staging verification.<br>**Option B:** Authorize separate scoped PR switching both routes to `checkDistributedRateLimit`. | **`NOT PROVIDED`** |
-| **`WS04-005`** (`SBR-E3`, Low) | `validateAndParseS3Endpoint()` calls `decodeURIComponent()` without catching invalid `%` sequences | **Option A:** Enforce preflight `S3_ENDPOINT` validation without code changes.<br>**Option B:** Include bounded `try/catch` inside an Owner-authorized maintenance PR. | **`NOT PROVIDED`** |
-
-### C. Institutional Assignment Confirmation Register (`SBR-A2`)
-
-| Functional Responsibility | Governance Office | Confirmed Individual | Acceptance Recorded? | Target Date | Status |
-|---|---|---|---|---|---|
-| **Project Owner / Final Authority** | `SH-08` | **`UNASSIGNED`** | `No` | `NOT AGREED` | `NOT PROVIDED` |
-| **ICT Infrastructure Lead** | `SH-07` | **`UNASSIGNED`** | `No` | `NOT AGREED` | `NOT PROVIDED` |
-| **DBA / Database Operations Lead** | `SH-07` | **`UNASSIGNED`** | `No` | `NOT AGREED` | `NOT PROVIDED` |
-| **Security Operations (SecOps) Lead** | `SH-07` / `SH-08` | **`UNASSIGNED`** | `No` | `NOT AGREED` | `NOT PROVIDED` |
-| **Application Engineering Lead** | `SH-08` | **`UNASSIGNED`** | `No` | `NOT AGREED` | `NOT PROVIDED` |
+| File | Verified `SHA-256` Digest | Target Recipient |
+| --- | --- | --- |
+| [workstream_04s_owner_submission_cover_letter.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_submission_cover_letter.md) | `AA0FA02528A7D734248BADE8C9E3E97A6CBAD9702EC2A3E7A13BAC7F25F4061C` | All Recipients (`SH-08`, `SH-07`, `SH-01`–`06`) |
+| [institutional_staging_handoff_package.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/institutional_staging_handoff_package.md) | `D7DD99C7D5CD160681BF58772BCEE4314906050636D0A4AC829CD7500C615278` | `SH-08` Owner + Cross-Department Brief |
+| [staging_authorization_and_infra_request.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/staging_authorization_and_infra_request.md) | `0FFF6B97547C2BBA6E3A12F96F68F0F7654D3BC0336FAC8876B0E4F488EF054E` | `SH-08` Owner + `SH-07` ICT/DBA Specs |
+| [workstream_04s_owner_decision_sheet.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_decision_sheet.md) | `DCFE7369403AAA5CD2DD00707D75EDF6AADBE0F6ECDE84A39C12255E9D266852` | `SH-08` Project Owner (`Decisions A–F`) |
+| [ict_provisioning_handoff_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/ict_provisioning_handoff_checklist.md) | `A035DD3AB294EC9153ADDAC803AF179CD6E5F591F5C2E2F0FA790D4F1B918B74` | `SH-07` Campus ICT & SecOps |
+| [database_dba_execution_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/database_dba_execution_checklist.md) | `5BD7CC9A1B5FC8161E824A2D0F3F8FC139CCAF3890659508C9C9387D6161D736` | `SH-07` DBA |
+| [database_backup_and_restore_acceptance.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/database_backup_and_restore_acceptance.md) | `7BF5C4973633E887BB73E3453C9DE8826830204EFF358BC7A224F6698356CA97` | `SH-07` DBA / ICT + `SH-08` |
+| [hr_policy_cover_letter_and_submission_pack.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/hr_policy_cover_letter_and_submission_pack.md) | `2362EC4F00D65089885014EFEB809190ABBC0271764D71405836CEC4E3B70BF2` | `SH-01`–`SH-06` HR / Academic / QA / Legal |
+| [hr_policy_requirements_register.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/hr_policy_requirements_register.md) | `CED7DE459E80B4BD0EEEA63F8B5E14BFD4054D1E32E54A1BB38C9061F924C7EC` | `SH-01`–`SH-06` HR / Academic / QA / Legal |
 
 ---
 
-## 3. Independent Decision & Lead Response Tracking (`Workstream 05A`)
+## 2. Independent Decision A–F Tracking Ledger (`All PENDING Until Institutional Evidence Received`)
 
-Allowed tracking states per item: `NOT SUBMITTED` | `SUBMITTED` | `RESPONSE RECEIVED` | `VERIFIED` | `APPROVED` | `REJECTED` | `NEEDS CLARIFICATION`
-
-| Decision / Appointment Item | Current Lifecycle State | Responsible Authority | Target Evidence Required Before Advancement |
-|---|---|---|---|
-| **Decision A — Synthetic Staging Authz (`SBR-A1`)** | **`NOT SUBMITTED`** | `SH-08` Project Owner (`UNASSIGNED`) | Confirmed transmission receipt + signed Decision Sheet `Decision A` |
-| **Decision B — Scope, Limits & Rollback (`SBR-A1`)** | **`NOT SUBMITTED`** | `SH-08` Project Owner (`UNASSIGNED`) | Signed boundaries, synthetic-only clause, exclusions, & rollback authority |
-| **Decision C — `WS04-003`/`008` (`MediaAsset` vs POSIX)** | **`NOT SUBMITTED`** | `SH-08` Owner + ICT (`UNASSIGNED`) | Signed `Decision C` option incl. WS04T.4 RS CAS / rollback conditions |
-| **Decision D — `WS04-004` (Redis Limiter Scope)** | **`NOT SUBMITTED`** | `SH-08` Owner + Eng (`UNASSIGNED`) | Signed `Decision D` option incl. `lua_eval`/`v7` probe & fail-closed reqs |
-| **Decision E — `WS04-005` (S3 Endpoint Grammar)** | **`NOT SUBMITTED`** | `SH-08` Owner + Eng (`UNASSIGNED`) | Signed `Decision E` option (`pre-URL` check + sanitized error PR vs preflight) |
-| **Decision F1 — Named Engineering Lead (`SBR-A2`)** | **`NOT SUBMITTED`** | `SH-08` (`UNASSIGNED`) | Written name + role acceptance |
-| **Decision F2 — Named Campus ICT Lead (`SBR-A2`)** | **`NOT SUBMITTED`** | `SH-07` / `SH-08` (`UNASSIGNED`) | Written name + role acceptance |
-| **Decision F3 — Named DBA Lead (`SBR-A2`)** | **`NOT SUBMITTED`** | `SH-07` (`UNASSIGNED`) | Written name + role acceptance |
-| **Decision F4 — Named SecOps Lead (`SBR-A2`)** | **`NOT SUBMITTED`** | `SH-07` / `SH-08` (`UNASSIGNED`) | Written name + role acceptance |
+| Decision | Scope | Actual Status | Authorized Decision-Maker | Evidence Document | Signature / Approval Date | Outstanding Clarification / Closure Requirement |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Decision A** | Isolated synthetic-only staging authorization (`AUTH-04S-01` / `SBR-A1`) | **`PENDING`** *(`NOT SUBMITTED`)* | `SH-08` Project Owner (`UNASSIGNED`) | [workstream_04s_owner_decision_sheet.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_decision_sheet.md) (unsigned) | `NOT PROVIDED` | Explicit written selection (`Approve`/`Approve w/ conditions`/`Reject`/`Amend`) + valid non-placeholder `STAGING_AUTHORIZATION_REF` |
+| **Decision B** | Production & Atlas exclusions (`DEC-02`, `G-13`, `DEC-08`), expiry window, & emergency halt/rollback authority | **`PENDING`** *(`NOT SUBMITTED`)* | `SH-08` Project Owner (`UNASSIGNED`) | [workstream_04s_owner_decision_sheet.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_decision_sheet.md) (unsigned) | `NOT PROVIDED` | Signed ratification of synthetic-only boundary, Atlas/prod exclusion, expiry/review window, and halt authority |
+| **Decision C** | `WS04-003` (`SBR-E1`) S3 `MediaAsset` replica-set transactional profile storage ratification (`object_storage`) | **`PENDING`** *(`NOT SUBMITTED`)* | `SH-08` Project Owner (`UNASSIGNED`) | [workstream_04s_owner_decision_sheet.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_decision_sheet.md) (unsigned) | `NOT PROVIDED` | Signed Owner ratification for staging use (`local_private` blocked by preflight); live `IAT-04` pending staging S3 |
+| **Decision D** | `WS04-004` (`SBR-E2`) atomic Redis REST rate-limit ratification (`lua_eval` / `multi_exec_v7`, `REDIS_STRICT_MODE=true`) | **`PENDING`** *(`NOT SUBMITTED`)* | `SH-08` Project Owner (`UNASSIGNED`) | [workstream_04s_owner_decision_sheet.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_decision_sheet.md) (unsigned) | `NOT PROVIDED` | Signed Owner ratification for staging use; live `IAT-06` probe pending staging Redis REST |
+| **Decision E** | `WS04-005` S3 raw-path `%` parser hardening & `WS04-006` additive `75`-index rollout (`autoIndex: false`) ratification | **`PENDING`** *(`NOT SUBMITTED`)* | `SH-08` Project Owner (`UNASSIGNED`) | [workstream_04s_owner_decision_sheet.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_decision_sheet.md) (unsigned) | `NOT PROVIDED` | Signed Owner ratification; additive `ensure-staging-indexes.mjs --apply` pending staging RS |
+| **Decision F** | Responsible institutional & technical lead appointments (`F1` Owner, `F2` ICT, `F3` DBA, `F4` SecOps, `F5` Engineering) | **`PENDING`** *(`UNASSIGNED`)* | `SH-08` Owner + `SH-07` Directorate (`UNASSIGNED`) | [staging_authorization_and_infra_request.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/staging_authorization_and_infra_request.md) §B (blank) | `NOT PROVIDED` | Confirmed full names, titles, offices, acceptance marks (`Yes`), and agreed target dates |
 
 ---
 
-## 4. Staging Execution Boundary (`Workstream 04T` Strictly Held)
+## 3. Appointment & Downstream Infrastructure / Policy Status Ledger
 
-Even after a verified `APPROVED` Owner response arrives, **staging provisioning does NOT auto-start**. Each operational step below remains a gated Workstream 04T activity requiring verified Owner authorization, confirmed named leads, and prerequisite evidence:
-- Creating/modifying staging compute, VPC, S3, AV, Redis REST, SMTP, proxy, or monitoring resources;
-- Generating or injecting staging secrets/credentials;
-- Connecting to staging MongoDB, deploying additive database indexes, or executing backup/restore drills;
-- Deploying application code or running `IAT-01`–`IAT-10` / integration tests.
+| Track / Gate | Governance Office | Assigned Individual | Actual Status | Required Evidence Before Transition |
+| --- | --- | --- | --- | --- |
+| **F1 — Project Owner Lead** | `SH-08` | **`UNASSIGNED`** | **`PENDING`** | Written appointment & signature on Decision Sheet |
+| **F2 — Campus ICT Lead** | `SH-07` | **`UNASSIGNED`** | **`PENDING`** | Written name + role acceptance + `SBR-B1`–`B9` execution ownership |
+| **F3 — DBA Lead** | `SH-07` | **`UNASSIGNED`** | **`PENDING`** | Written name + role acceptance + `SBR-C1`–`C4` execution ownership |
+| **F4 — SecOps Lead** | `SH-07` / `SH-08` | **`UNASSIGNED`** | **`PENDING`** | Written name + role acceptance + `.env.staging` / AV / Redis / TLS sign-off ownership |
+| **F5 — Application Engineering Lead** | `SH-08` | **`UNASSIGNED`** | **`PENDING`** | Written name + role acceptance + staging smoke / E2E verification ownership |
+| **Gate 5 — ICT Infra (`SBR-B1`–`B9`)** | `SH-07` | **`UNASSIGNED`** | **`BLOCKED`** | `npm run preflight:staging -- --live-probes` exit `0` + `IAT-04`–`IAT-10` logs |
+| **Gate 6 — DBA Staging DB & Restore** | `SH-07` | **`UNASSIGNED`** | **`BLOCKED`** | Isolated `STAGING_MONGODB_URI` (`?replicaSet=...`), `rs.status()`, `--apply` `75/75`, `IAT-03` restore parity |
+| **Gate 7 — HR Policies (`REQ-01`–`17`)** | `SH-01`–`SH-06` | **`UNASSIGNED`** | **`PENDING`** | Signed `HR-DEC-01`–`17` & source `EVD-DOC-01`–`13` *(required before live pilot/production)* |
+| **Production Atlas (`DEC-02`) & Launch (`Phase G`)** | `SH-08` / `SH-07` | **`UNASSIGNED`** | **`BLOCKED`** | Separate written production authorization + `:27017` audit + PITR restore proof |
 
-Production Atlas (`DEC-02` / `SBR-C5`), production PII, production deployment, and institutional pilot launch (`G-13` / `DEC-08`) remain **excluded** unless separately authorized.
+---
+
+## 4. Staging Execution Protection Boundary
+
+Even after written receipt (Gate 1) and Owner signature (Gates 2–4), **no deployment, database index write, secret generation, or staging service start may execute** until named ICT and DBA leads provision isolated staging infrastructure and archive Gate 5 & Gate 6 proof. Production Atlas (`DEC-02`), production PII, and production deployment remain **strictly prohibited**.
