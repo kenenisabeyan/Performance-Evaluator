@@ -5,7 +5,10 @@ import User from '@/models/User';
 import Team from '@/models/Team';
 import Department from '@/models/Department';
 import { apiError, assertTeamScope, handleApiError, requireAuth, toIdString } from '@/lib/authz';
-import { isValidObjectId, sanitizeString } from '@/lib/validation';
+import { parsePagination } from '@/lib/pagination';
+import { escapeRegex, isValidObjectId, sanitizeString } from '@/lib/validation';
+
+const ALLOWED_TASK_SORT_FIELDS = new Set(['createdAt', 'dueDate', 'title', 'status', 'priority']);
 
 // GET tasks based on user role, team scope, and permissions
 export async function GET(request) {
@@ -18,11 +21,22 @@ export async function GET(request) {
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
     const category = searchParams.get('category');
+    const priority = searchParams.get('priority');
     const assignedTo = searchParams.get('assignedTo');
     const team = searchParams.get('team');
     const department = searchParams.get('department');
-    const limitParam = parseInt(searchParams.get('limit') || '100', 10);
-    const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 200) : 100;
+    const searchRaw = searchParams.get('search') ?? searchParams.get('q') ?? '';
+    const searchTerm = sanitizeString(searchRaw, 100);
+    const paginated = searchParams.get('paginated') === 'true';
+    const sortByRaw = searchParams.get('sortBy') || 'createdAt';
+    const sortOrderRaw = searchParams.get('sortOrder') || 'desc';
+    const sortBy = ALLOWED_TASK_SORT_FIELDS.has(sortByRaw) ? sortByRaw : 'createdAt';
+    const sortOrder = sortOrderRaw === 'asc' ? 1 : -1;
+
+    const { page, limit, skip } = parsePagination(searchParams, {
+      defaultLimit: paginated ? 10 : 100,
+      maxLimit: 200,
+    });
 
     const query = { isActive: true };
 
@@ -37,6 +51,12 @@ export async function GET(request) {
         return apiError(400, 'Invalid task category');
       }
       query.category = category;
+    }
+    if (priority) {
+      if (!['low', 'medium', 'high', 'urgent'].includes(priority)) {
+        return apiError(400, 'Invalid task priority');
+      }
+      query.priority = priority;
     }
     if (assignedTo) {
       if (!isValidObjectId(assignedTo)) return apiError(400, 'Invalid assignedTo ID');
@@ -54,6 +74,9 @@ export async function GET(request) {
     const actor = auth.user;
     if (actor.role === 'employee') {
       const actorTeamId = toIdString(actor.team);
+      if (team && (!actorTeamId || team !== actorTeamId)) {
+        return apiError(403, 'Access denied outside your team scope');
+      }
       // Employees may view their own tasks OR peer_evaluation criteria for teammates in the same team
       if (category === 'peer_evaluation' && assignedTo && assignedTo !== toIdString(actor._id)) {
         if (!actorTeamId) return apiError(403, 'Forbidden');
@@ -70,17 +93,76 @@ export async function GET(request) {
       if (!actorTeamId) {
         return apiError(403, 'Team leader has no assigned team');
       }
+      if (team && team !== actorTeamId) {
+        return apiError(403, 'Access denied outside your team scope');
+      }
+      const actorDeptId = toIdString(actor.department);
+      if (department && actorDeptId && department !== actorDeptId) {
+        return apiError(403, 'Access denied outside your department scope');
+      }
       query.team = actorTeamId;
     }
 
-    const tasks = await Task.find(query)
+    if (searchTerm) {
+      const rx = new RegExp(escapeRegex(searchTerm), 'i');
+      const userSearchFilter = {
+        $or: [
+          { firstName: rx },
+          { lastName: rx },
+          { email: rx },
+          { employeeId: rx },
+        ],
+      };
+      if (actor.role === 'team-leader') {
+        userSearchFilter.team = query.team;
+      } else if (actor.role === 'employee') {
+        userSearchFilter._id = query.assignedTo;
+      } else if (query.team) {
+        userSearchFilter.team = query.team;
+      }
+
+      const matchingAssignees = await User.find(userSearchFilter).select('_id').limit(50).lean();
+      const searchClauses = [
+        { title: rx },
+        { description: rx },
+        { category: rx },
+        { priority: rx },
+        { status: rx },
+        { 'evaluationCriteria.criterion': rx },
+      ];
+      if (matchingAssignees.length > 0) {
+        searchClauses.push({ assignedTo: { $in: matchingAssignees.map((u) => u._id) } });
+      }
+      query.$or = searchClauses;
+    }
+
+    const baseFind = Task.find(query)
       .populate('assignedTo', 'firstName lastName email employeeId')
       .populate('assignedBy', 'firstName lastName email')
       .populate('team', 'name code')
       .populate('department', 'name code')
-      .sort({ createdAt: -1 })
-      .limit(limit);
+      .sort({ [sortBy]: sortOrder });
 
+    if (paginated) {
+      const [tasks, total] = await Promise.all([
+        baseFind.skip(skip).limit(limit),
+        Task.countDocuments(query),
+      ]);
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      return NextResponse.json({
+        items: tasks,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages,
+          hasNext: page < totalPages,
+          hasPrev: page > 1,
+        },
+      });
+    }
+
+    const tasks = await baseFind.limit(limit);
     return NextResponse.json(tasks);
   } catch (error) {
     return handleApiError(error);
