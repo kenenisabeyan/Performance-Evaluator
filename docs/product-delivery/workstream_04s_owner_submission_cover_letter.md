@@ -1,61 +1,59 @@
-# ASTU-EPMS — Formal Submission Cover Letter for Isolated Staging Authorization
+# ASTU-EPMS — Official Institutional Submission Cover Letter & Handoff Instructions
 
-*(Institutional Governance Transmittal Draft — No ASTU Letterhead, Official Logo, Signatory, or Approval Implied)*
+*(Institutional Governance Transmittal Draft — No ASTU Letterhead, Official Logo, Signatory, Approval, or Deployment Implied)*
 
 ---
 
-## Transmittal Control Block *(Complete Upon Actual Institutional Submission)*
+## Transmittal Control Block *(Complete Upon Actual Institutional Delivery)*
 
-- **Submission Reference:** `PENDING` *(Assign official tracking ID upon transmission)*
+- **Submission Reference:** `PENDING` *(Assign official tracking ID upon manual transmission)*
 - **Submission Date:** `PENDING`
 - **Submitting Authority / Sender:** `UNCONFIRMED` *(Confirmed authorized sender name & office)*
-- **Receiving Authority / Recipient:** `SH-08 — Project Owner` *(Named individual: `UNASSIGNED`)*
-- **Delivery Channel:** `PENDING` *(Official institutional channel)*
+- **Receiving Authorities:**
+  - `SH-08` — ASTU Project Owner *(Individual: `UNASSIGNED`)*
+  - `SH-07` — Campus ICT Infrastructure, SecOps & Database Administration *(Individuals: `UNASSIGNED`)*
+  - `SH-01`–`SH-06` — ASTU HR Directorate, Academic Affairs, Unit Leaders, Quality Assurance & Legal *(Individuals: `UNASSIGNED`)*
+- **Delivery Channel:** `PENDING` *(Confirmed manual/institutional channel — no automated email or DMS integration connected)*
 - **Receipt Acknowledgement:** `PENDING`
-- **Package Baseline:** Git `main` HEAD `6e2addfaf4e6ad0058a0da4d2d523487167980ed` *(with synced WS05A manifest)* | Approved App Baseline `6696093`
+- **Verified Engineering & CI Baseline:** `main` commit `e48f1fa201cfd2915d5e63dca735685d48ce3949` | Release Candidate `9448e45470c0` | Remote CI Run `52841704422` (`success`) | Handoff Docs `c87ba4de351b22a50e8cc191e1952e3eac1bf3a4`
 
 ---
 
-**To:** Project Owner (`SH-08`) — ASTU Employee Management & Performance Evaluation System (ASTU-EPMS)  
-**Subject:** Formal Request for Isolated Synthetic-Data Staging Authorization, Engineering Triage Directives (`WS04-003`–`005`), and Institutional Track Lead Confirmations
+**To:** ASTU Project Owner (`SH-08`), Campus ICT & Database Administration (`SH-07`), and ASTU HR / Academic / QA / Legal Representatives (`SH-01`–`SH-06`)  
+**Subject:** Formal Submission of ASTU-EPMS Institutional Handoff Package for Staging Authorization (`AUTH-04S` A–F), Lead Appointments, Isolated Staging Provisioning, and HR Policy Validation (`REQ-01`–`REQ-17`)
 
 ---
 
-### 1. Purpose of This Request
+## 1. Executive Summary & Verified Evidence
 
-This submission requests formal written authorization from the Project Owner (`SH-08`) to begin **isolated staging infrastructure provisioning and integration verification** for ASTU-EPMS. No staging provisioning, secret injection, or deployment has been started; Workstream 04 remains `C — BLOCKED — INFRASTRUCTURE OR AUTHORIZATION NOT READY` pending your written authorization and confirmed team assignments.
+The ASTU Employee Performance Management System (**ASTU-EPMS**) application engineering, security hardening, dependency remediation, release packaging, and connected GitHub Actions verification are complete locally and in CI. **ASTU-EPMS is NOT deployed, NOT staging-ready (`npm run preflight:staging` exits `1` with `13` missing environment/authorization prerequisites), and NOT yet accepted by ASTU.**
 
-### 2. Business & Technical Readiness Summary
-
-- **Closed & Accepted Software Baseline (`6696093`):** Phases 01 through 04E have been formally accepted and closed by the Project Owner following independent verification (`97/97` automated tests passed, `86/86` production Next.js outputs built cleanly, `npm audit --omit=dev` verified `0` vulnerabilities, and Chrome E2E verification passed).
-- **Preparation Complete, Infrastructure Unprovisioned:** Workstreams 01 (`A`), 02 (`A`), 03 (`A`), 04R (`A`), and 04S (`B`) have translated application requirements into concrete ICT provisioning specifications, database readiness checklists, and acceptance tests (`IAT-01`–`IAT-10`). However, actual staging servers, storage, scanning, Redis, SMTP, secrets, and replica-set database instances are **NOT PROVISIONED**.
-
-### 3. Strictly Bounded Scope & Explicit Exclusions
-
-If authorized, staging provisioning and testing will operate strictly within the following non-negotiable boundaries:
-- **Synthetic-Only Staging Boundary:** Only synthetic test employee accounts, synthetic organizational units, synthetic appraisal fixtures, synthetic evidence files, and test email recipients will be used.
-- **Explicit Exclusion of Production MongoDB Atlas (`DEC-02` / `SBR-C5`):** Zero access, queries, migrations, or index operations against production MongoDB Atlas are requested or permitted under this authorization.
-- **Explicit Exclusion of Production PII:** Zero real ASTU employee records or production exports may be copied into staging.
-- **Explicit Exclusion of Production Deployment:** Zero production DNS, hosting, or secret cutover is authorized.
-- **Explicit Exclusion of Institutional Pilot & Student Evaluation (`G-13` / `DEC-08`):** Institutional HR pilot launch remains on hold (`REQ-01`–`REQ-17` pending formal ASTU HR confirmation), and student evaluation remains disabled (`DEC-08`).
-
-### 4. Specific Decisions & Confirmations Requested (`SH-08`)
-
-Using the enclosed **Owner Decision Sheet**, we formally request your written determination on:
-1. **Isolated Synthetic-Data Staging Authorization (`Decision A` & `Decision B`):** Explicit approval (or conditions/amendment/rejection) for isolated staging provisioning and Workstream 04 execution, including approved boundaries and incident/rollback authority.
-2. **Engineering Triage Directives (`Decisions C, D, E`):** Written selection among documented options for:
-   - `WS04-003` (`SBR-E1`): Profile-image storage persistence (`lib/upload.js` shared POSIX volume vs. scoped S3 PR vs. deferral);
-   - `WS04-004` (`SBR-E2`): Distributed Redis rate limiting on `/api/auth/register` and `/api/auth/change-password` (staging waiver vs. scoped Redis PR);
-   - `WS04-005` (`SBR-E3`): Malformed `%` percent-escape handling in `validateAndParseS3Endpoint()` (preflight syntax validation vs. scoped maintenance PR).
-3. **Institutional Track Lead Confirmations (`Decision F`):** Written naming and confirmation of accountable leads for **Campus ICT**, **DBA / Database Operations**, **Security Operations (SecOps)**, and **Application Engineering** (all currently `UNASSIGNED`).
+Verified baseline evidence enclosed with this submission:
+- **Remote Release CI (`52841704422`):** GitHub Actions workflow `ASTU-EPMS Release CI & OCI Scan` (#21 on `e48f1fa201cfd2915d5e63dca735685d48ce3949`) passed both jobs (`Application Verification & Audit Gate` and `Immutable Bundle, SBOM & Hardened OCI Build/Scan`), confirming strict `npm ci --ignore-scripts`, `0` production audit vulnerabilities, secret-free build, non-root `1001:1001` OCI execution, live `/api/health?probe=live` health check, and Trivy Critical/High + secret scan enforcement (`astu-epms-release-metadata-e48f1fa201cfd2915d5e63dca735685d48ce3949`, Artifact ID `18279020742`).
+- **Release Bundle, SBOM & Security (`9448e45470c0`):** Immutable archive `astu-epms-v0.1.0-9448e45470c0.tar.gz` (`147,554,425` bytes, SHA-256 `4bba3b7d198ac1193e46ef3e0855a8b993da8011aa4aca631aaac1e2a08bba74`), CycloneDX `1.5` SBOM (`180` components / `25` direct dependencies, SHA-256 `b2720828f596cf2600c02bcf19f516d3d107e610b21a7907ecaaa4fa802eccdd`), `0` ESLint errors, `0` npm audit vulnerabilities (`prod` + `dev`), `15` models / `75` declared schema indexes (`autoIndex: false`), and local OCI digest `sha256:c3b1286422f876a56796848e5c0537ee3a042909e301ce929302a1388c67d57a` (Trivy `0` Critical / High / Medium / Low / Secrets).
+- **Mandatory Safety & Separation Boundaries:** Staging is restricted exclusively to synthetic non-PII data. Production MongoDB Atlas (`DEC-02`), real employee PII, production deployment, campus pilot (`G-13`), and student evaluations (`DEC-08`) remain **strictly prohibited** and require separate authorization.
 
 ---
 
-### 5. Attached & Referenced Submission Package
+## 2. Formal Requests & Actions Required
 
-1. [workstream_04s_owner_decision_sheet.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_decision_sheet.md) (`SHA-256: 36C6376A...96F5AB`) — Actionable 6-part Owner response form (`Decisions A–F`).
-2. [workstream_04s_owner_authorization_package.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_authorization_package.md) (`SHA-256: FFD1F887...10B063`) — Full authorization scope, exclusions, and escalation charter.
-3. [workstream_04s_institutional_handoff_package.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_institutional_handoff_package.md) (`SHA-256: D8E8DD53...EDD735`) — Track B (ICT), Track C (DBA), and Track E (Engineering) execution handoffs.
-4. [workstream_04s_submission_and_decision_log.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_submission_and_decision_log.md) (`SHA-256: B520B877...626005`) & [workstream_04s_owner_response_verification.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_response_verification.md) (`SHA-256: ACCF38CB...ECDC5D`) — Submission control, response lifecycle tracker, and 6-point verification gate.
-5. [workstream_04s_decision_and_assignment_register.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_decision_and_assignment_register.md) (`SHA-256: 616D25D9...9A2DD2`) — 25-blocker lifecycle tracker (`SBR-A1`–`SBR-E5`, `WS04-006` reconciled).
-6. [workstream_04s_submission_delivery_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_submission_delivery_checklist.md) — Operational delivery, follow-up, and team handoff checklist.
+This transmittal formally requests:
+1. **Review and signature of Owner Decisions A–F (`SH-08`)** authorizing isolated synthetic-data staging and ratifying implemented controls (`WS04-003`, `WS04-004`, `WS04-005`, `75`-index additive rollout).
+2. **Appointment of responsible institutional and technical leads (`SH-08` / `SH-07`)** with written acceptance and target schedules for Owner, ICT, DBA, SecOps, and Engineering slots (all currently `UNASSIGNED`).
+3. **Issuance of a valid written staging authorization reference (`STAGING_AUTHORIZATION_REF`, `>= 6` non-placeholder characters)** before any staging host, secret, or database step starts.
+4. **ICT staging infrastructure provisioning (`SH-07`)** covering isolated host (`Node.js 22 LTS` / OCI `1001:1001`), HTTPS reverse proxy overwriting `X-Forwarded-For`, encrypted `.env.staging`, private S3-compatible bucket (`evidence/` and `profiles/`), ClamAV/AV webhook, atomic Redis REST (`lua_eval` or Redis `>= 7.0` `multi_exec_v7`), restricted SMTP test relay, and `/api/health` monitoring (`IAT-04`–`IAT-10`).
+5. **DBA staging replica-set and backup/restore preparation (`SH-07`)** provisioning an isolated non-Atlas MongoDB `7.0/8.0+` replica set (`STAGING_MONGODB_URI`), applying additive `75`-index parity (`scripts/ensure-staging-indexes.mjs`, never `syncIndexes()`), and executing the `IAT-03` backup/restore parity drill (`DEC-02` Production Atlas remains excluded).
+6. **HR policy review and official responses (`SH-01`–`SH-06`)** confirming `REQ-01` through `REQ-17` with authoritative institutional directives (`HR-DEC-01`–`17` / `EVD-DOC-01`–`13`) prior to live pilot or production configuration.
+
+---
+
+## 3. Recipient-Specific Manual Submission Instructions
+
+Because no automated institutional email or document-management integration is connected, the Project Coordinator must transmit the applicable files via the confirmed official ASTU channel and record receipt before execution advances:
+
+| Recipient Office | Transmitted Files | Required Return Action Before Next Gate |
+| --- | --- | --- |
+| **ASTU Project Owner (`SH-08`)** | 1. This cover letter<br>2. [institutional_staging_handoff_package.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/institutional_staging_handoff_package.md)<br>3. [staging_authorization_and_infra_request.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/staging_authorization_and_infra_request.md)<br>4. [workstream_04s_owner_decision_sheet.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/workstream_04s_owner_decision_sheet.md) | Complete and sign Decisions **A–F**, name accountable leads in Section B / Decision F, issue non-placeholder `STAGING_AUTHORIZATION_REF`, and return via confirmed channel. |
+| **Campus ICT & SecOps (`SH-07`)** | 1. [ict_provisioning_handoff_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/ict_provisioning_handoff_checklist.md)<br>2. [infrastructure_acceptance_test_procedures.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/infrastructure_acceptance_test_procedures.md)<br>3. [staging_deployment_runbook.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/staging_deployment_runbook.md)<br>4. [.env.staging.example](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/.env.staging.example) | **Wait for signed Owner Decisions A–F.** Then provision `SBR-B1`–`B9`, inject staging secrets outside Git, confirm `npm run preflight:staging -- --live-probes` exits `0`, and archive `IAT-04`–`IAT-10` logs. |
+| **Database Administration (`SH-07`)** | 1. [database_dba_execution_checklist.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/database_dba_execution_checklist.md)<br>2. [database_backup_and_restore_acceptance.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/database_backup_and_restore_acceptance.md)<br>3. [production_database_index_inventory.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/product-delivery/production_database_index_inventory.md) | **Wait for signed Owner Decisions A–F.** Then provision isolated non-Atlas staging RS, run `ensure-staging-indexes.mjs --dry-run` -> `--apply` (`75/75`), execute `IAT-01`–`IAT-03` restore parity, and submit proposed RPO/RTO/retention for approval. **Keep Production Atlas (`DEC-02`) untouched.** |
+| **ASTU HR, Academic, QA & Legal (`SH-01`–`SH-06`)** | 1. [hr_policy_cover_letter_and_submission_pack.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/hr_policy_cover_letter_and_submission_pack.md)<br>2. [hr_policy_requirements_register.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/hr_policy_requirements_register.md)<br>3. [astU_hr_policy_validation_questionnaire.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/astU_hr_policy_validation_questionnaire.md)<br>4. [hr_policy_decision_log_template.md](file:///c:/Users/kenenisa/Desktop/Performance%20Evaluator/docs/hr-policy-validation/hr_policy_decision_log_template.md) | Designate unit focal representatives, review `REQ-01`–`REQ-17`, and submit signed policy resolutions (`HR-DEC-01`–`17` + source directives `EVD-DOC-01`–`13`). *(Non-blocking for synthetic staging; mandatory before Phase `E`/`I` campus pilot or production.)* |
