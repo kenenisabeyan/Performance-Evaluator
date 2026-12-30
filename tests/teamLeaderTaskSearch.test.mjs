@@ -1,6 +1,9 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -365,6 +368,48 @@ describe('Team Leader Task Search & Dashboard Isolation Regression Suite', () =>
     assert.equal((await empSearchRes.json()).pagination.total, 0);
   });
 
+  function derLen(len) {
+    if (len < 128) return Buffer.from([len]);
+    const bytes = [];
+    let tmp = len;
+    while (tmp > 0) {
+      bytes.unshift(tmp & 0xff);
+      tmp >>= 8;
+    }
+    return Buffer.from([0x80 | bytes.length, ...bytes]);
+  }
+  function derTag(tag, body) {
+    const buf = Buffer.isBuffer(body) ? body : Buffer.concat(body);
+    return Buffer.concat([Buffer.from([tag]), derLen(buf.length), buf]);
+  }
+  function derInt(hexOrBuf) {
+    let b = Buffer.isBuffer(hexOrBuf) ? hexOrBuf : Buffer.from(hexOrBuf, 'hex');
+    if (b[0] & 0x80) b = Buffer.concat([Buffer.from([0x00]), b]);
+    return derTag(0x02, b);
+  }
+  function derOid(bytes) {
+    return derTag(0x06, Buffer.from(bytes));
+  }
+  function derUtcTime(date) {
+    const pad = (n) => String(n).padStart(2, '0');
+    const s = `${String(date.getUTCFullYear()).slice(-2)}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+    return derTag(0x17, Buffer.from(s, 'ascii'));
+  }
+  function createLoopbackTlsCert() {
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const spkiDer = publicKey.export({ type: 'spki', format: 'der' });
+    const sha256RsaAlg = derTag(0x30, [derOid([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b]), Buffer.from([0x05, 0x00])]);
+    const cnSeq = derTag(0x30, [derTag(0x31, [derTag(0x30, [derOid([0x55, 0x04, 0x03]), derTag(0x0c, Buffer.from('127.0.0.1', 'utf8'))])])]);
+    const sanExt = derTag(0x30, [derOid([0x55, 0x1d, 0x11]), derTag(0x04, derTag(0x30, [derTag(0x87, Buffer.from([127, 0, 0, 1]))]))]);
+    const now = new Date();
+    const later = new Date(now.getTime() + 24 * 3600 * 1000);
+    const tbs = derTag(0x30, [derTag(0xa0, derInt('02')), derInt('01'), sha256RsaAlg, cnSeq, derTag(0x30, [derUtcTime(now), derUtcTime(later)]), cnSeq, spkiDer, derTag(0xa3, derTag(0x30, [sanExt]))]);
+    const sig = crypto.sign('RSA-SHA256', tbs, privateKey);
+    const certDer = derTag(0x30, [tbs, sha256RsaAlg, derTag(0x03, Buffer.concat([Buffer.from([0x00]), sig]))]);
+    const b64 = certDer.toString('base64').match(/.{1,64}/g).join('\n');
+    return { cert: `-----BEGIN CERTIFICATE-----\n${b64}\n-----END CERTIFICATE-----\n`, key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+  }
+
   it(
     '4. Verifies live Chromium UI task search, case-insensitivity, empty state, clear button, and mobile layout on /team-leader/dashboard',
     { timeout: 90000 },
@@ -375,31 +420,115 @@ describe('Team Leader Task Search & Dashboard Isolation Regression Suite', () =>
       }
 
       const appPort = await allocateFreePort(3610);
+      const proxyPort = await allocateFreePort(appPort + 40);
       const nextSecret = process.env.NEXTAUTH_SECRET;
+      const nextLogs = [];
       const nextProc = spawn(
         process.execPath,
-        [path.join(process.cwd(), 'node_modules', 'next', 'dist', 'bin', 'next'), 'start', '-H', '127.0.0.1', '-p', String(appPort)],
+        [path.join(process.cwd(), 'scripts', 'start-enforced.mjs'), '--target=staging', '-p', String(appPort)],
         {
           cwd: process.cwd(),
           env: {
-            PATH: process.env.PATH,
+            ...process.env,
             NODE_ENV: 'production',
+            STAGING_DEPLOYMENT_AUTHORIZED: 'true',
+            STAGING_AUTHORIZATION_REF: 'AUTH-TASKSEARCH-LOCAL-2026',
+            STAGING_MONGODB_URI: testUri,
             MONGODB_URI: testUri,
             NEXTAUTH_SECRET: nextSecret,
-            NEXTAUTH_URL: `http://127.0.0.1:${appPort}`,
+            NEXTAUTH_URL: 'https://epms-staging.astu.edu.et',
+            HEALTH_CHECK_TOKEN: 'TaskSearchHealthToken_24CharsMin!!',
+            TRUST_PROXY: 'true',
+            TRUSTED_PROXY_COUNT: '1',
+            ENABLE_HSTS: 'false',
+            EVIDENCE_STORAGE_PROVIDER: 'object_storage',
+            PROFILE_STORAGE_PROVIDER: 'object_storage',
+            S3_ENDPOINT: 'https://s3.internal.astu.edu.et/minio/staging',
+            S3_REGION: 'us-east-1',
+            S3_BUCKET: 'astu-epms-staging-private',
+            S3_ACCESS_KEY_ID: 'AKIATESTLOCALKEY',
+            S3_SECRET_ACCESS_KEY: 'SuperSecretTaskSearchS3KeyValueMin!!',
+            EVIDENCE_AV_MODE: 'clamav_tcp',
+            CLAMAV_HOST: '10.20.30.50',
+            CLAMAV_PORT: '3310',
+            REDIS_REST_URL: 'https://redis-staging.internal.astu.edu.et',
+            REDIS_REST_TOKEN: 'TaskSearchRedisToken_24CharsMin!!',
+            REDIS_STRICT_MODE: 'true',
+            REDIS_ATOMIC_MODE: 'lua_eval',
+            ENABLE_EMAIL_DELIVERY: 'false',
           },
           stdio: ['ignore', 'pipe', 'pipe'],
           windowsHide: true,
         }
       );
+      nextProc.stdout?.on('data', (chunk) => nextLogs.push(String(chunk)));
+      nextProc.stderr?.on('data', (chunk) => nextLogs.push(String(chunk)));
+
+      const tlsCreds = createLoopbackTlsCert();
+      const httpsProxy = https.createServer(tlsCreds, (req, res) => {
+        const proxyReq = http.request(
+          {
+            hostname: '127.0.0.1',
+            port: appPort,
+            path: req.url,
+            method: req.method,
+            headers: {
+              ...req.headers,
+              'x-forwarded-proto': 'https',
+              'x-forwarded-for': '127.0.0.1',
+            },
+          },
+          (proxyRes) => {
+            res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+            proxyRes.pipe(res, { end: true });
+          }
+        );
+        proxyReq.on('error', () => {
+          if (!res.headersSent) res.writeHead(502);
+          res.end('Bad Gateway');
+        });
+        req.pipe(proxyReq, { end: true });
+      });
+      await new Promise((resolve) => httpsProxy.listen(proxyPort, '127.0.0.1', resolve));
 
       let browser = null;
       try {
-        await waitForPortOpen(nextProc, appPort, 'next-tl-search', 30000);
+        const deadline = Date.now() + 30000;
+        let serverReady = false;
+        while (Date.now() < deadline) {
+          if (nextProc.exitCode !== null) {
+            throw new Error(`Next.js exited early (${nextProc.exitCode}): ${nextLogs.join('')}`);
+          }
+          const status = await new Promise((resolve) => {
+            const req = https.get(
+              `https://127.0.0.1:${proxyPort}/api/health?probe=live`,
+              { rejectUnauthorized: false },
+              (res) => {
+                res.resume();
+                resolve(res.statusCode || 0);
+              }
+            );
+            req.on('error', () => resolve(0));
+            req.setTimeout(1500, () => {
+              req.destroy();
+              resolve(0);
+            });
+          });
+          if (status === 200) {
+            serverReady = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        if (!serverReady) {
+          throw new Error(`Next.js did not become ready on port ${appPort}: ${nextLogs.join('')}`);
+        }
 
         const leaderToken = await encode({
           token: {
             sub: String(leaderA._id),
+            id: String(leaderA._id),
+            name: `${leaderA.firstName} ${leaderA.lastName}`,
             email: leaderA.email,
             role: 'team-leader',
             departmentId: String(deptA._id),
@@ -416,6 +545,8 @@ describe('Team Leader Task Search & Dashboard Isolation Regression Suite', () =>
         const emptyLeaderToken = await encode({
           token: {
             sub: String(leaderEmpty._id),
+            id: String(leaderEmpty._id),
+            name: `${leaderEmpty.firstName} ${leaderEmpty.lastName}`,
             email: leaderEmpty.email,
             role: 'team-leader',
             departmentId: String(deptA._id),
@@ -432,19 +563,29 @@ describe('Team Leader Task Search & Dashboard Isolation Regression Suite', () =>
         browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true });
 
         // Leader A scenario: matching, case-insensitive, no-match, clear search, cross-team never rendered, mobile overflow 0
-        const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+        const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, ignoreHTTPSErrors: true });
         await ctx.addCookies([
+          {
+            name: '__Secure-next-auth.session-token',
+            value: leaderToken,
+            domain: '127.0.0.1',
+            path: '/',
+            secure: true,
+            httpOnly: true,
+            sameSite: 'Lax',
+          },
           {
             name: 'next-auth.session-token',
             value: leaderToken,
             domain: '127.0.0.1',
             path: '/',
+            secure: true,
             httpOnly: true,
             sameSite: 'Lax',
           },
         ]);
         const page = await ctx.newPage();
-        await page.goto(`http://127.0.0.1:${appPort}/team-leader/dashboard`, { waitUntil: 'networkidle' });
+        await page.goto(`https://127.0.0.1:${proxyPort}/team-leader/dashboard`, { waitUntil: 'networkidle' });
 
         await page.waitForSelector('[data-testid="team-leader-task-item"]');
         let visibleTitles = await page.locator('[data-testid="team-leader-task-item"] h3').allTextContents();
@@ -476,23 +617,34 @@ describe('Team Leader Task Search & Dashboard Isolation Regression Suite', () =>
         await ctx.close();
 
         // Empty Team C scenario
-        const emptyCtx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+        const emptyCtx = await browser.newContext({ viewport: { width: 1366, height: 900 }, ignoreHTTPSErrors: true });
         await emptyCtx.addCookies([
+          {
+            name: '__Secure-next-auth.session-token',
+            value: emptyLeaderToken,
+            domain: '127.0.0.1',
+            path: '/',
+            secure: true,
+            httpOnly: true,
+            sameSite: 'Lax',
+          },
           {
             name: 'next-auth.session-token',
             value: emptyLeaderToken,
             domain: '127.0.0.1',
             path: '/',
+            secure: true,
             httpOnly: true,
             sameSite: 'Lax',
           },
         ]);
         const emptyPage = await emptyCtx.newPage();
-        await emptyPage.goto(`http://127.0.0.1:${appPort}/team-leader/dashboard`, { waitUntil: 'networkidle' });
+        await emptyPage.goto(`https://127.0.0.1:${proxyPort}/team-leader/dashboard`, { waitUntil: 'networkidle' });
         await emptyPage.getByText('No tasks have been created for your team yet.').waitFor({ state: 'visible' });
         await emptyCtx.close();
       } finally {
         if (browser) await browser.close().catch(() => {});
+        await new Promise((resolve) => httpsProxy.close(resolve));
         nextProc.kill('SIGTERM');
       }
     }
