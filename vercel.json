@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "buildCommand": "npm run build",
+  "functions": {
+    "app/api/reports/**/*.js": {
+      "maxDuration": 60
+    },
+    "app/api/evaluation-evidence/**/*.js": {
+      "maxDuration": 60
+    }
+  }
+}
